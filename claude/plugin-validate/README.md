@@ -10,6 +10,18 @@ On each root it validates `.claude-plugin/plugin.json`, which covers the plugin 
 file of the plugin, and `.claude-plugin/marketplace.json` where the root holds one, which covers
 the marketplace manifest alone.
 
+## Why
+
+`claude plugin validate` type-checks a plugin's TypeScript, but reads no plugin file over 1048576
+bytes (1 MiB). Claude Code writes its own API types into a plugin as `types/claude-code.d.ts`, and
+in 2.1.336 that file is 1,050,109 bytes. validate then skips it and warns `not type-checked: … is
+over 1048576 bytes and was not read`, so `--strict`, which validate's help recommends for CI, fails
+on Claude Code's own file. The warning's `code` is null, so the report offers no stable way to
+accept this one warning. The ignore list below lets a plugin accept it for the file it names, and
+every other warning still fails. Once Claude Code fixes the limit, the check stays and only the
+entry `types/claude-code.d.ts` can go:
+[anthropics/claude-code#114001](https://github.com/anthropics/claude-code/issues/114001).
+
 ## The ignore list
 
 A plugin lists the files whose warnings the check ignores in its `package.json`, relative to the
