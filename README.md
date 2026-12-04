@@ -9,6 +9,13 @@ Keeps local links and unsafe pnpm settings out of a repository: before its insta
 dependency only from an allow-list, after the install it refuses a symlink that leaves the
 checkout. How to run it as an action or a package: [supply-check/README.md](supply-check/README.md).
 
+## claude/plugin-validate
+
+Runs `claude plugin validate` on each plugin root and fails on every error and on every warning,
+except a warning about a file the plugin's `package.json` lists as ignored: validate's `--strict`,
+minus the listed files. How to run it as an action or a package:
+[claude/plugin-validate/README.md](claude/plugin-validate/README.md).
+
 ## Development
 
 ```sh

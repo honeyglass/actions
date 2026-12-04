@@ -8,15 +8,20 @@
     "./supply-check": {
       "types": "./dist/supply-check/index.d.ts",
       "default": "./dist/supply-check/index.js"
+    },
+    "./claude/plugin-validate": {
+      "types": "./dist/claude/plugin-validate/index.d.ts",
+      "default": "./dist/claude/plugin-validate/index.js"
     }
   },
   "bin": {
-    "supply-check": "dist/supply-check/ci/index.js"
+    "supply-check": "dist/supply-check/ci/index.js",
+    "claude-plugin-validate": "dist/claude/plugin-validate/ci/index.js"
   },
   "scripts": {
     "build": "tsc6 -p .",
     "typecheck": "tsc6 -p . --noEmit && tsc6 -p tests",
-    "test": "! git ls-files ':(glob)**/.gitattributes' | grep . || { echo 'remove the .gitattributes listed above: it changes the archive codeload.github.com serves' >&2; exit 1; }; out=$(mktemp -d \"${TMPDIR:-/tmp}/build.XXXXXX\") && tsc6 -p . --outDir \"$out\" && { diff -r dist/supply-check \"$out\"; s=$?; rm -r \"$out\"; test $s -eq 0; } && node --test 'tests/api/*.api.spec.ts'",
+    "test": "! git ls-files ':(glob)**/.gitattributes' | grep . || { echo 'remove the .gitattributes listed above: it changes the archive codeload.github.com serves' >&2; exit 1; }; out=$(mktemp -d \"${TMPDIR:-/tmp}/build.XXXXXX\") && tsc6 -p . --outDir \"$out\" && { diff -r dist \"$out\"; s=$?; rm -r \"$out\"; test $s -eq 0; } && node --test 'tests/api/*.api.spec.ts'",
     "test:e2e": "bash tests/e2e/supplycheck.e2e.sh",
     "format": "prettier --write .",
     "format:check": "prettier --check ."

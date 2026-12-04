@@ -8,8 +8,8 @@
     "skipLibCheck": true,
     "rewriteRelativeImportExtensions": true,
     "declaration": true,
-    "rootDir": "supply-check",
-    "outDir": "dist/supply-check"
+    "rootDir": ".",
+    "outDir": "dist"
   },
-  "include": ["supply-check"]
+  "include": ["supply-check", "claude"]
 }
