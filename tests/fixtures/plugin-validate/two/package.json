@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "claude-plugin-validate": {
+    "ignore": [
+      "types/claude-code.d.ts"
+    ]
+  }
+}

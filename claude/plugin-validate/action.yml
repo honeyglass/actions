@@ -37,10 +37,14 @@ runs:
         pnpm install --frozen-lockfile --prod --ignore-scripts --ignore-pnpmfile
     # The targets reach the script as a variable, never as text inside it, so no value runs as
     # code; each line is one root, empty lines dropped, and every root stands after '--', so none
-    # is read as an option. The step gets no token.
+    # is read as an option. The step gets no token. The loop runs in bash 3.2, the /bin/bash of
+    # GitHub's macOS runners, which has no mapfile.
     - shell: bash
       env:
         TARGETS: ${{ inputs.targets }}
       run: |
-        mapfile -t roots < <(printf '%s\n' "$TARGETS" | sed '/^$/d')
+        roots=()
+        while IFS= read -r root; do
+          if [ -n "$root" ]; then roots+=("$root"); fi
+        done <<< "$TARGETS"
         node "$GITHUB_ACTION_PATH/../../dist/claude/plugin-validate/ci/index.js" -- "${roots[@]}"

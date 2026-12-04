@@ -54,3 +54,47 @@ jobs:
       - run: pnpm run --if-present lint
       - run: pnpm run --if-present typecheck
       - run: pnpm run --if-present test
+
+  # The action claude/plugin-validate itself, as a caller's job runs it, on both runners its
+  # callers use: macOS runs a step's bash as /bin/bash 3.2, so a bash 4 feature fails there.
+  # The api tests run its program alone, never its action.yml.
+  plugin-validate:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A fake claude on PATH in place of Claude Code: it answers each fixture plugin with a
+      # warning about its types/claude-code.d.ts, which each one lists as ignored, and logs each
+      # target, so the job needs no Claude Code.
+      - run: |
+          mkdir "$RUNNER_TEMP/bin"
+          install -m 755 tests/fixtures/plugin-validate/claude.sh "$RUNNER_TEMP/bin/claude"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      # The checkout's own action, as the job tests the commit it runs on; it gets no token. The
+      # action drops the empty line between the roots, and '|-' leaves the last root without a
+      # final newline, which it still reads.
+      - uses: ./claude/plugin-validate
+        with:
+          targets: |-
+            tests/fixtures/plugin-validate/one
+
+            tests/fixtures/plugin-validate/two
+      # The action passed both roots, in their order, and nothing else.
+      - run: |
+          printf '%s/tests/fixtures/plugin-validate/%s/.claude-plugin/plugin.json\n' \
+            "$GITHUB_WORKSPACE" one "$GITHUB_WORKSPACE" two | diff - "$RUNNER_TEMP/bin/claude.log"
+      # The same warning about a file the plugin does not list fails the action; the next step
+      # fails unless it did.
+      - id: unlisted
+        uses: ./claude/plugin-validate
+        continue-on-error: true
+        with:
+          targets: tests/fixtures/plugin-validate/unlisted
+      - env:
+          OUTCOME: ${{ steps.unlisted.outcome }}
+        run: test "$OUTCOME" = failure
