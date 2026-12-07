@@ -1,7 +1,7 @@
 # TODO
 
 Open work on honeyglass/actions, the GitHub Actions of the honeyglass repositories.
-<!-- last item number: 7 -->
+<!-- last item number: 8 -->
 
 ## Next
 
@@ -25,3 +25,5 @@ Open work on honeyglass/actions, the GitHub Actions of the honeyglass repositori
       'supply-check/core/files.ts', 'supply-check/core/paths.ts'
 - [ ] #7 Find why the mode staged grows about quadratically with the packages of a lockfile, then make it linear: a sound pnpm-lock.yaml of 5000 packages took 1 s, of 10000 took 4 s and of 20000 took 13 s, and one of 150000 had not ended after 5.5 minutes; lean-code's commit tool gives the whole bin 30 s, so past about 30000 packages a commit ends as a bug refusal, never as a pass; the timed test in 'tests/api/supplycheck.api.spec.ts' covers 32000 pins, not 32000 packages; measured by the negative test of lean-code's call of the bin (2026-11-27), fixtures under its scratch folder only, so build the fixture anew (added 2026-11-27)
       'supply-check/core/lockfile.ts', 'tests/api/supplycheck.api.spec.ts'
+- [ ] #8 Find out whether the check and pnpm 12.9.0 read a lone CR (a `\r` without `\n`) in pnpm-workspace.yaml the same way: the red team of the allowBuilds-false property (HARMLESS_ENTRIES) reported "a divergence: a lone CR inside a comment" before the API's safeguards stopped it, so one parser may end the comment at the CR and read what follows as YAML while the other reads it as comment; unmeasured, and likely older than that change ('supply-check/core/parse.ts'); if it holds, close the cause, so both read lines the same way, not the one spelling; waits for the person's answer from Anthropic on the stopped red-team runs (the person, 2026-12-07) (added 2026-12-07)
+      'supply-check/core/parse.ts', 'supply-check/core/workspace.ts'
