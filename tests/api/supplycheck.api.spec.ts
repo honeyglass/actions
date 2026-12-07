@@ -638,6 +638,40 @@ const passing: Omit<Row, 'hits'>[] = [
     },
     repository: 'honeyglass/blog',
   },
+  // pnpm 12.9.0 reads each of these as false, and runs no build script for it
+  ...[
+    { builds: 'a build set to false', directive: '', entries: 'nx: false' },
+    { builds: 'two builds set to false', directive: '', entries: 'nx: false\n  esbuild: false' },
+    { builds: 'a build set to False', directive: '', entries: 'nx: False' },
+    { builds: 'a build set to FALSE', directive: '', entries: 'nx: FALSE' },
+    {
+      builds: 'a build set to off under a %YAML 1.1 directive',
+      directive: '%YAML 1.1\n---\n',
+      entries: 'nx: off',
+    },
+  ].map(({ builds, directive, entries }) => ({
+    what: `${builds}, which runs no script, in a repository without exceptions`,
+    files: {
+      'pnpm-workspace.yaml': `${directive}${SETTINGS.replace('allowBuilds: {}', `allowBuilds:\n  ${entries}`)}`,
+    },
+  })),
+  {
+    what: "blog's approved builds with a build set to false beside them",
+    files: {
+      'pnpm-workspace.yaml': SETTINGS.replace(
+        'allowBuilds: {}',
+        'allowBuilds:\n  esbuild: true\n  workerd: true\n  nx: false',
+      ),
+    },
+    repository: 'honeyglass/blog',
+  },
+  {
+    what: "blog's approved build sharp set to false, which only takes back its approval",
+    files: {
+      'pnpm-workspace.yaml': SETTINGS.replace('allowBuilds: {}', 'allowBuilds:\n  sharp: false'),
+    },
+    repository: 'honeyglass/blog',
+  },
   {
     what: "lab's symlink to a script in the repository",
     ...symlinked(
@@ -844,6 +878,37 @@ const refused: Row[] = [
     },
     repository: 'honeyglass/blog',
     hits: [{ field: 'allowBuilds', value: '{"esbuild":true}' }],
+  },
+  {
+    what: "templates/repo's own pnpm-workspace.yaml with a build set to false",
+    files: {
+      'templates/repo/pnpm-workspace.yaml': SETTINGS.replace(
+        'allowBuilds: {}',
+        'allowBuilds:\n  nx: false',
+      ),
+    },
+    hits: [{ field: 'allowBuilds', value: '{"nx":false}' }],
+  },
+  // without a %YAML 1.1 directive the check's yaml reads off, no and n as text, as no boolean false
+  ...[
+    { spelling: "'false'", value: '"false"' },
+    { spelling: '0', value: '0' },
+    { spelling: 'null', value: 'null' },
+    { spelling: 'off', value: '"off"' },
+    { spelling: 'no', value: '"no"' },
+    { spelling: 'n', value: '"n"' },
+    { spelling: '[false]', value: '[false]' },
+  ].map(({ spelling, value }) => ({
+    what: `a build set to ${spelling}, which is no boolean false`,
+    files: {
+      'pnpm-workspace.yaml': SETTINGS.replace('allowBuilds: {}', `allowBuilds:\n  nx: ${spelling}`),
+    },
+    hits: [{ field: 'allowBuilds.nx', value, reason: 'a value the template does not allow' }],
+  })),
+  {
+    what: 'allowBuilds itself set to false, which is no map of builds',
+    files: { 'pnpm-workspace.yaml': SETTINGS.replace('allowBuilds: {}', 'allowBuilds: false') },
+    hits: [{ field: 'allowBuilds', value: 'false' }],
   },
   {
     what: "templates/repo's own pnpm-workspace.yaml with workspace packages",
