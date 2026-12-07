@@ -13,7 +13,9 @@ version or a snapshot key. A package's own peer range there passes only as regis
 dist-tags, an npm: alias to a registry range or such a commit, the name of an importer's, a
 snapshot's or a peer dependency only as an npm package name whose parts start with no dot, and
 a package's integrity only as a sha512. A pnpm setting passes only as lean-code's template sets
-it, widened by the exceptions the person approved for a repository, and every
+it, widened by the exceptions the person approved for a repository; an `allowBuilds` entry
+`false`, which tells pnpm never to run that package's build script, passes in every repository
+outside lean-code's `templates/repo`, which holds the template exactly. Every
 `pnpm-workspace.yaml` holds each setting of the template, `ignorePnpmfile: true` among them. A
 pnpmfile, a `.npmrc` key, a dependency file tracked as a symlink and a tracked path in a
 `node_modules` folder never pass.
