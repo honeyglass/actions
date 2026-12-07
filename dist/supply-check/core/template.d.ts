@@ -9,6 +9,13 @@ export declare const TEMPLATE: {
     packageManager: string;
 };
 export declare const EXCEPTIONS: Map<string, Record<string, unknown>>;
+/**
+ * The harmless entries: per map setting, the entry value that passes in every pnpm-workspace.yaml
+ * outside templates/repo, whatever the repository's exceptions.
+ *
+ * Each value is a JSON scalar, as the check compares an entry with it by ===.
+ */
+export declare const HARMLESS_ENTRIES: Readonly<Record<string, boolean | string | number | null>>;
 export declare const widened: (settings: Readonly<Record<string, unknown>>, exceptions: Record<string, unknown>) => {
     [k: string]: unknown;
 };

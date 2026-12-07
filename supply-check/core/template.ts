@@ -3,6 +3,8 @@
  *
  * TEMPLATE: the settings every pnpm-workspace.yaml holds, and the packageManager.
  * EXCEPTIONS, widened: the approved exceptions by repository, and the settings they widen.
+ * HARMLESS_ENTRIES: per map setting, the entry value that passes in every workspace outside
+ * templates/repo.
  * isTemplateFile: whether a file lies in lean-code's templates/repo, which holds TEMPLATE exactly.
  *
  * The template lives here as code, with the check's own trust, so no file the check reads can
@@ -45,6 +47,22 @@ export const EXCEPTIONS = new Map<string, Record<string, unknown>>([
   // its builds wait for the install that shows them
   ['honeyglass/mock.man', {}],
 ]);
+
+/**
+ * The harmless entries: per map setting, the entry value that passes in every pnpm-workspace.yaml
+ * outside templates/repo, whatever the repository's exceptions.
+ *
+ * Each value is a JSON scalar, as the check compares an entry with it by ===.
+ */
+export const HARMLESS_ENTRIES: Readonly<Record<string, boolean | string | number | null>> = {
+  // pnpm never runs the build script of a package whose entry is false; the entry only keeps
+  // strictDepBuilds from failing the install over it. The check passes what its yaml reads as a
+  // boolean false: false, False and FALSE, and under a %YAML 1.1 directive off, no and n in any
+  // case too. pnpm 12.9.0 reads each of them as false, and a tagged false as an error, so no script
+  // runs. Without the directive the check's yaml reads off, no, n, yes, on and y as text, which no
+  // setting allows, while pnpm reads them as booleans.
+  allowBuilds: false,
+};
 
 // Each setting with its exception merged in: a list's items and a map's entries added, any other value replaced.
 export const widened = (

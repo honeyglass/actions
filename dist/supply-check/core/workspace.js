@@ -12,7 +12,7 @@ import { folderOf, landing } from "./paths.js";
 import { UNALLOWED_VALUE, UNKNOWN_SETTING } from "./reasons.js";
 import { registryFault } from "./specifier.js";
 import { WorkspaceSchema } from "./supply.schema.js";
-import { isTemplateFile, TEMPLATE } from "./template.js";
+import { HARMLESS_ENTRIES, isTemplateFile, TEMPLATE } from "./template.js";
 import { isList, isMap, isSame } from "./values.js";
 /**
  * A pnpm-workspace.yaml: globs that stay in the repository, catalog values from the registry, and
@@ -65,13 +65,16 @@ const globFault = (base, glob) => {
 /**
  * A setting's hits: a key the template lacks, or each entry of a map or item of a list it does not
  * allow, since fewer approved builds or hoisted names only narrow the template; else its value.
+ * A map's entry of the value HARMLESS_ENTRIES holds for the setting passes too.
  */
 const settingHits = (file, key, value, allowed) => {
     if (Object.hasOwn(allowed, key) === false)
         return [hitOf(file, [key], value, UNKNOWN_SETTING)];
     const permitted = allowed[key];
     if (isMap(permitted) && isMap(value)) {
-        return Object.entries(value).flatMap(([entry, item]) => Object.hasOwn(permitted, entry) && isSame(permitted[entry], item)
+        const isApproved = (entry, item) => Object.hasOwn(permitted, entry) && isSame(permitted[entry], item);
+        const isHarmless = (item) => Object.hasOwn(HARMLESS_ENTRIES, key) && HARMLESS_ENTRIES[key] === item;
+        return Object.entries(value).flatMap(([entry, item]) => isApproved(entry, item) || isHarmless(item)
             ? []
             : [hitOf(file, [key, entry], item, UNALLOWED_VALUE)]);
     }

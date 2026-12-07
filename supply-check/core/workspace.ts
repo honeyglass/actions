@@ -12,7 +12,7 @@ import { folderOf, landing } from './paths.ts';
 import { UNALLOWED_VALUE, UNKNOWN_SETTING } from './reasons.ts';
 import { registryFault } from './specifier.ts';
 import { WorkspaceSchema } from './supply.schema.ts';
-import { isTemplateFile, TEMPLATE } from './template.ts';
+import { HARMLESS_ENTRIES, isTemplateFile, TEMPLATE } from './template.ts';
 import type { Check } from './types.ts';
 import { isList, isMap, isSame } from './values.ts';
 
@@ -84,6 +84,7 @@ const globFault = (base: string, glob: string) => {
 /**
  * A setting's hits: a key the template lacks, or each entry of a map or item of a list it does not
  * allow, since fewer approved builds or hoisted names only narrow the template; else its value.
+ * A map's entry of the value HARMLESS_ENTRIES holds for the setting passes too.
  */
 const settingHits = (
   file: string,
@@ -94,8 +95,12 @@ const settingHits = (
   if (Object.hasOwn(allowed, key) === false) return [hitOf(file, [key], value, UNKNOWN_SETTING)];
   const permitted = allowed[key];
   if (isMap(permitted) && isMap(value)) {
+    const isApproved = (entry: string, item: unknown) =>
+      Object.hasOwn(permitted, entry) && isSame(permitted[entry], item);
+    const isHarmless = (item: unknown) =>
+      Object.hasOwn(HARMLESS_ENTRIES, key) && HARMLESS_ENTRIES[key] === item;
     return Object.entries(value).flatMap(([entry, item]) =>
-      Object.hasOwn(permitted, entry) && isSame(permitted[entry], item)
+      isApproved(entry, item) || isHarmless(item)
         ? []
         : [hitOf(file, [key, entry], item, UNALLOWED_VALUE)],
     );
