@@ -5,6 +5,11 @@ pattern. Something the workflow depends on is replaced, and the workflow hands i
 token. These are the rules this repository follows. A rule that acts at one line of a
 workflow, of `supply-check/action.yml`, of `claude/plugin-validate/action.yml`, of
 `pnpm-workspace.yaml` or of `.github/dependabot.yml` also stands there as a comment.
+The settings of the organization honeyglass act on GitHub, not in a file of this repository:
+the two rulesets, the workflow token's default, the pinning by commit id and pull requests by
+GitHub Actions. The program `organization` of
+[honeyglass/actions](https://github.com/honeyglass/actions/tree/main/organization) writes them,
+and its README lists them with the steps only the person does in the browser.
 
 - **Every dependency is pinned.** `package.json` names each package at an exact version,
   and a package from GitHub at a full 40-character commit sha. No range, no tag and no
@@ -17,8 +22,21 @@ workflow, of `supply-check/action.yml`, of `claude/plugin-validate/action.yml`, 
   compromised in March 2025. A commit id addresses the content and cannot be moved. A
   caller pins this repository's actions the same way, and so does this repository's own
   CI, which runs the supply check of a pushed commit.
+  The organization honeyglass has GitHub enforce this with `sha_pinning_required`: an action
+  from another repository that a workflow names runs only when a full commit id names it.
+  A reusable workflow is not covered and can still be named by a tag, so its pin stays the
+  author's rule.
 - **`permissions: contents: read` stands at the top of every workflow.** A token that
   cannot write cannot push, tag or publish a release.
+  The organization's default for the token is read as well, and no repository can choose
+  write instead, so a workflow that lacks the line still gets a token that cannot write.
+- **No workflow token opens or approves a pull request.** The organization honeyglass does not
+  let GitHub Actions create or approve pull requests, not even for a workflow that asks for
+  `pull-requests: write`. No workflow here needs either, so both stay closed: code that runs in
+  a job cannot put a change up for merge, or approve one, in the name of GitHub Actions.
+  A workflow that must open a pull request uses a GitHub App of its own, installed on that
+  repository alone, whose key is shared with that repository only. A stolen key then opens
+  no pull request anywhere else.
 - **`pull_request`, never `pull_request_target`.** The second one runs in the context
   of the target repository, with a writable token and the secrets in reach, while it
   checks out the fork's code. That is the pattern known as Pwn Request.
@@ -35,8 +53,7 @@ workflow, of `supply-check/action.yml`, of `claude/plugin-validate/action.yml`, 
   honeyglass-dependabot-auto-merge bypasses the first one through a pull request only, in the
   repositories the person installed it on. Otherwise a stolen token with write access, or a
   workflow whose token can write, could put code on the default branch or move a tag to other
-  code, and every workflow that pins it would run that code. The program `rulesets` of
-  [honeyglass/actions](https://github.com/honeyglass/actions/tree/main/rulesets) writes both.
+  code, and every workflow that pins it would run that code.
 - **Dependabot moves the pins forward weekly.** A pin nobody updates rots, and a rotten
   pin is an action that no longer gets its fixes.
 - **The package manager is pinned by hash.** `packageManager` in `package.json` names
