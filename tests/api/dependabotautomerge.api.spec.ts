@@ -578,26 +578,24 @@ describe('merge.sh', () => {
 
 describe('setup', () => {
   const setup = (...checks: string[]) =>
-    run(['setup', REPOSITORY, '1234567', '--', ...checks], { GITHUB_OUTPUT: '' });
+    run(['setup', REPOSITORY, '--', ...checks], { GITHUB_OUTPUT: '' });
 
-  test('creates both rulesets', async () => {
+  test('creates the ruleset of the required checks', async () => {
     answers.set(`GET ${RULESETS}?includes_parents=false&per_page=100`, { status: 200, body: [] });
     answers.set(`POST ${RULESETS}`, { status: 201, body: { id: 1, name: 'any' } });
     const result = await setup('checks (ubuntu-latest)', 'checks (macos-latest)');
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(result.stdout.trim().split('\n'), [
-      'honeyglass/oriko: ruleset "main: only the person" created',
       'honeyglass/oriko: ruleset "main: required checks" created',
     ]);
-    const [, person, checks] = requests;
-    assert.deepEqual(
-      z.object({ bypass_actors: z.array(z.unknown()) }).parse(person?.body).bypass_actors,
-      [
-        { actor_id: 1, actor_type: 'OrganizationAdmin', bypass_mode: 'always' },
-        { actor_id: 1234567, actor_type: 'Integration', bypass_mode: 'pull_request' },
-      ],
-    );
-    assert.deepEqual(z.object({ rules: z.array(z.unknown()) }).parse(checks?.body).rules, [
+    const [, checks] = requests;
+    const body = z
+      .object({ rules: z.array(z.unknown()), bypass_actors: z.array(z.unknown()) })
+      .parse(checks?.body);
+    assert.deepEqual(body.bypass_actors, [
+      { actor_id: 1, actor_type: 'OrganizationAdmin', bypass_mode: 'always' },
+    ]);
+    assert.deepEqual(body.rules, [
       {
         type: 'required_status_checks',
         parameters: {
@@ -615,20 +613,25 @@ describe('setup', () => {
   test('replaces a ruleset of the same name', async () => {
     answers.set(`GET ${RULESETS}?includes_parents=false&per_page=100`, {
       status: 200,
-      body: [{ id: 26521478, name: 'main: only the person' }],
+      body: [
+        { id: 26521478, name: 'main: only the person' },
+        { id: 26521479, name: 'main: required checks' },
+      ],
     });
-    answers.set(`PUT ${RULESETS}/26521478`, { status: 200, body: { id: 26521478, name: 'any' } });
-    answers.set(`POST ${RULESETS}`, { status: 201, body: { id: 2, name: 'any' } });
+    answers.set(`PUT ${RULESETS}/26521479`, { status: 200, body: { id: 26521479, name: 'any' } });
     const result = await setup('checks (ubuntu-latest)');
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /ruleset "main: only the person" replaced\n/);
-    assert.match(result.stdout, /ruleset "main: required checks" created\n/);
+    assert.equal(result.stdout, 'honeyglass/oriko: ruleset "main: required checks" replaced\n');
+    assert.deepEqual(
+      requests.map(({ key }) => key),
+      [`GET ${RULESETS}?includes_parents=false&per_page=100`, `PUT ${RULESETS}/26521479`],
+    );
   });
 
   const refused: [string, string[]][] = [
-    ['no check', ['setup', REPOSITORY, '1234567', '--']],
-    ['an app id that is no number', ['setup', REPOSITORY, 'app', '--', 'checks']],
-    ['a repository that is no owner/name', ['setup', 'oriko', '1234567', '--', 'checks']],
+    ['no check', ['setup', REPOSITORY, '--']],
+    ['an app id before the checks', ['setup', REPOSITORY, '1234567', '--', 'checks']],
+    ['a repository that is no owner/name', ['setup', 'oriko', '--', 'checks']],
     ['an unknown command', ['merge']],
   ];
   for (const [name, args] of refused) {

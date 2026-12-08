@@ -6,7 +6,6 @@
  * Commit, ChangedFile: one commit and one changed file of the pull request, as GitHub's API lists them.
  * Update: one dependency the commit's metadata names, and how its version moves.
  * Verdict: merge once the required checks pass, or leave the pull request to the person, and why.
- * Ruleset: the body of a ruleset as GitHub's API takes it.
  * CheckRun, ChecksState: one check run of a commit, and where the required checks stand.
  *
  * @example import type { Verdict } from '@honeyglass/actions/dependabot-auto-merge'
@@ -35,16 +34,6 @@ export type Update = { name: string; updateType: string | undefined };
 
 /** Merge, with the updates that allow it; or no merge, with the reason the person reads. */
 export type Verdict = { merge: true; updates: Update[] } | { merge: false; reason: string };
-
-/** A ruleset's body: its name, the branch it targets, its rules, and who may bypass them. */
-export type Ruleset = {
-  name: string;
-  target: 'branch';
-  enforcement: 'active';
-  conditions: { ref_name: { include: string[]; exclude: string[] } };
-  rules: { type: string; parameters?: Record<string, unknown> }[];
-  bypass_actors: { actor_id: number; actor_type: string; bypass_mode: string }[];
-};
 
 /** A check run: its id, its name, whether it finished, its outcome, and the app that reported it. */
 export type CheckRun = {

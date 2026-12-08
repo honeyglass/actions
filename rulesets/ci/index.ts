@@ -1,0 +1,84 @@
+#!/usr/bin/env node
+/**
+ * The rulesets of the organization as a program, the package's bin rulesets.
+ *
+ * `setup <org> <app id>` runs once per organization, with the GITHUB_TOKEN of one of its admins:
+ * it writes the rulesets 'main: only the person' and 'tags: only the person', one line each, and
+ * replaces a ruleset of the same name. They cover every repository of the organization, a new one
+ * included, so no repository waits for its own setup.
+ *
+ * Any other argument list, an organization that is no login, an app id that is no number and an
+ * API URL that is neither GitHub's nor this machine's are refused. A refusal exits 2 and goes to
+ * stderr, fenced off from GitHub's workflow commands; every other answer exits 0.
+ *
+ * @example GITHUB_TOKEN=$(gh auth token) rulesets setup honeyglass 1234567
+ */
+import { $try, isRefusal, quoted } from '@honeyglass/utils/ts';
+import type { Refusal } from '@honeyglass/utils/ts';
+import { apiOf } from '../../dependabot-auto-merge/ci/github.ts';
+import { fenced } from '../../supply-check/ci/fence.ts';
+import { rulesetsOf } from '../core/rulesets.ts';
+import { setUp } from './setup.ts';
+
+const STEP = 'rulesets';
+const USAGE = "'rulesets setup <org> <app id>'";
+// The exit code of a refusal; every other answer exits 0.
+const REFUSED = 2;
+const ORGANIZATION = /^[A-Za-z0-9-]+$/;
+const APP_ID = /^[1-9]\d{0,11}$/;
+
+/**
+ * Runs the command the arguments name and answers the exit code: 2 for a refusal, else 0.
+ *
+ * Every throw becomes a refusal of kind bug, so a crash never reads as rulesets written.
+ *
+ * @param args - the arguments after the program
+ * @param env - the environment
+ * @returns the exit code
+ */
+const main = async (args: readonly string[], env: NodeJS.ProcessEnv) => {
+  const { data, error } = await $try(linesOf(args, env));
+  const answer = error === null ? data : bugRefusal(error);
+  if (isRefusal(answer)) {
+    process.stderr.write(fenced(answer));
+    return REFUSED;
+  }
+  for (const line of answer) process.stdout.write(`${line}\n`);
+  return 0;
+};
+
+// The lines the command answers, or its refusal.
+const linesOf = async (
+  args: readonly string[],
+  env: NodeJS.ProcessEnv,
+): Promise<string[] | Refusal> => {
+  const [command, organization = '', appId = '', ...rest] = args;
+  const isSetup =
+    command === 'setup' &&
+    ORGANIZATION.test(organization) &&
+    APP_ID.test(appId) &&
+    rest.length === 0;
+  if (isSetup === false) return usageRefusal(args);
+  const api = apiOf(env, STEP);
+  if (isRefusal(api)) return api;
+  const path = `/orgs/${organization}/rulesets`;
+  return setUp(api, path, organization, rulesetsOf(Number(appId)));
+};
+
+const usageRefusal = (args: readonly string[]): Refusal => ({
+  kind: 'fix',
+  step: STEP,
+  reason: `the arguments [${args.map(quoted).join(',')}] name no command`,
+  next: `run ${USAGE}`,
+});
+
+// The maintainer's to fix: the program threw, so it is unknown which rulesets were written.
+const bugRefusal = (cause: Error): Refusal => ({
+  kind: 'bug',
+  step: STEP,
+  reason: 'the program threw, so it is unknown which rulesets were written',
+  next: 'tell the person, who reports it at honeyglass/actions with the cause',
+  cause,
+});
+
+process.exitCode = await main(process.argv.slice(2), process.env);

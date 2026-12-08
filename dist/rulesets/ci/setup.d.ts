@@ -1,0 +1,17 @@
+import type { Refusal } from '@honeyglass/utils/ts';
+import type { Api } from '../../dependabot-auto-merge/ci/github.ts';
+import type { Ruleset } from '../types.ts';
+/**
+ * Creates or replaces each ruleset by its name.
+ *
+ * The list reads the owner's own rulesets only: a repository's list leaves out its
+ * organization's, so a ruleset of the organization is never replaced from a repository.
+ * A refusal stops at the step that failed; the lines it did not reach were not written.
+ *
+ * @param api - the base URL and a token of an admin of the owner
+ * @param path - the owner's rulesets, as /orgs/<org>/rulesets or /repos/<owner>/<name>/rulesets
+ * @param owner - the organization or the repository as owner/name, as each line names it
+ * @param rulesets - the bodies to write
+ * @returns one line per ruleset written, or the refusal
+ */
+export declare const setUp: (api: Api, path: string, owner: string, rulesets: readonly Ruleset[]) => Promise<string[] | Refusal>;

@@ -4,7 +4,6 @@
  * EventSchema: the pull request event, for the fields the verdict decides by.
  * CommitsSchema, FilesSchema: the commits and the changed files of a pull request.
  * BranchRulesSchema: the rules in force on a branch, with the checks a status check rule requires.
- * RulesetSchema, RulesetListSchema: a ruleset by id and name, and a repository's rulesets.
  * CheckRunsSchema: the check runs of a commit, each with its app, state and outcome.
  * Event: the event as the schema leaves it.
  *
@@ -44,10 +43,6 @@ export const BranchRulesSchema = z.array(
       .optional(),
   }),
 );
-
-export const RulesetSchema = z.object({ id: z.number().int(), name: z.string() });
-
-export const RulesetListSchema = z.array(RulesetSchema);
 
 export const CheckRunsSchema = z.object({
   check_runs: z.array(

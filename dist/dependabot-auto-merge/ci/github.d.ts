@@ -3,11 +3,20 @@ import type { z } from 'zod';
 export declare const STEP = "dependabot auto-merge";
 /** Thirty seconds, so an API that hangs fails the job instead of holding it. */
 export declare const FETCH_MS = 30000;
-/** Where the API answers, and the token that authorizes the requests. */
+/** Where the API answers, the token that authorizes the requests, and the step a refusal names. */
 export type Api = {
     url: string;
     token: string | undefined;
+    step: string;
 };
+/**
+ * The API's base URL and the token, or a refusal for a URL that would send the token elsewhere.
+ *
+ * @param env - the environment, with GITHUB_API_URL and GITHUB_TOKEN
+ * @param step - the step every refusal of the program names
+ * @returns the API, or the refusal
+ */
+export declare const apiOf: (env: NodeJS.ProcessEnv, step: string) => Api | Refusal;
 /**
  * The answer GitHub gives to `method` on `path`, checked by `schema`, or a refusal.
  *

@@ -16,12 +16,17 @@
     "./dependabot-auto-merge": {
       "types": "./dist/dependabot-auto-merge/index.d.ts",
       "default": "./dist/dependabot-auto-merge/index.js"
+    },
+    "./rulesets": {
+      "types": "./dist/rulesets/index.d.ts",
+      "default": "./dist/rulesets/index.js"
     }
   },
   "bin": {
     "supply-check": "dist/supply-check/ci/index.js",
     "claude-plugin-validate": "dist/claude/plugin-validate/ci/index.js",
-    "dependabot-auto-merge": "dist/dependabot-auto-merge/ci/index.js"
+    "dependabot-auto-merge": "dist/dependabot-auto-merge/ci/index.js",
+    "rulesets": "dist/rulesets/ci/index.js"
   },
   "scripts": {
     "build": "tsc6 -p .",

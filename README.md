@@ -23,6 +23,12 @@ checks pass; a GitHub App of its own merges, as the default branch's ruleset let
 How to run it, and the repository settings it needs:
 [dependabot-auto-merge/README.md](dependabot-auto-merge/README.md).
 
+## rulesets
+
+Writes the organization's two rulesets, which let only the person change a default branch or a
+tag, in every repository, a new one included. How to run it:
+[rulesets/README.md](rulesets/README.md).
+
 ## Development
 
 ```sh

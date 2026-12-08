@@ -8,31 +8,28 @@
  * `wait [--interval-ms <ms>] [--timeout-ms <ms>]` waits for the required checks of the head commit
  * and appends `passed=true` or `passed=false`. The merge is not this program's: merge/merge.sh
  * runs it in a job of its own, where no npm code runs beside the merge app's key.
- * `setup <owner/name> <app id> -- <check>...` runs once per repository, with an admin's
- * GITHUB_TOKEN: it writes the two rulesets, one line each.
+ * `setup <owner/name> -- <check>...` runs once per repository, with an admin's GITHUB_TOKEN: it
+ * writes the ruleset 'main: required checks', one line. The organization's rulesets come from the
+ * program rulesets.
  *
- * Any other argument list, a repository that is no owner/name, an app id that is no number and an
- * API URL that is neither GitHub's nor this machine's are refused. A refusal exits 2 and goes to
+ * Any other argument list, a repository that is no owner/name and an API URL that is neither GitHub's nor this machine's are refused. A refusal exits 2 and goes to
  * stderr, fenced off from GitHub's workflow commands; every other answer exits 0.
  *
- * @example GITHUB_TOKEN=$(gh auth token) dependabot-auto-merge setup honeyglass/oriko 1234567 -- 'checks (ubuntu-latest)'
+ * @example GITHUB_TOKEN=$(gh auth token) dependabot-auto-merge setup honeyglass/oriko -- 'checks (ubuntu-latest)'
  */
 import { appendFile, readFile } from 'node:fs/promises';
 import { $try, isRefusal, parseJson, quoted } from '@honeyglass/utils/ts';
+import { setUp } from "../../rulesets/ci/setup.js";
 import { fenced } from "../../supply-check/ci/fence.js";
+import { rulesetsOf } from "../core/rulesets.js";
 import { checked } from "./check.js";
-import { STEP } from "./github.js";
+import { apiOf, STEP } from "./github.js";
 import { EventSchema } from "./github.schema.js";
-import { setUp } from "./setup.js";
 import { waited } from "./wait.js";
-const USAGE = "'dependabot-auto-merge check|wait [--interval-ms <ms>] [--timeout-ms <ms>]' in a pull request's job, or 'dependabot-auto-merge setup <owner/name> <app id> -- <check>...'";
+const USAGE = "'dependabot-auto-merge check|wait [--interval-ms <ms>] [--timeout-ms <ms>]' in a pull request's job, or 'dependabot-auto-merge setup <owner/name> -- <check>...'";
 // The exit code of a refusal; every other answer exits 0.
 const REFUSED = 2;
-const GITHUB_API = 'https://api.github.com';
-// The token goes to GitHub, or to a server on this machine, as a test runs one.
-const LOOPBACK = /^http:\/\/127\.0\.0\.1:\d{1,5}$/;
 const REPOSITORY = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
-const APP_ID = /^[1-9]\d{0,11}$/;
 const MS = /^[1-9]\d{0,8}$/;
 // Thirty seconds between two looks, a few requests a minute; thirty minutes in all, longer than
 // the slowest CI of the repositories that run the action.
@@ -59,7 +56,7 @@ const main = async (args, env) => {
 };
 // The lines the command answers, or its refusal.
 const linesOf = async (args, env) => {
-    const api = apiOf(env);
+    const api = apiOf(env, STEP);
     if (isRefusal(api))
         return api;
     const [command, ...rest] = args;
@@ -75,18 +72,6 @@ const linesOf = async (args, env) => {
         default:
             return usageRefusal(args);
     }
-};
-// The API's base URL and the token, or a refusal for a URL that would send the token elsewhere.
-const apiOf = (env) => {
-    const url = env['GITHUB_API_URL'] ?? GITHUB_API;
-    if (url === GITHUB_API || LOOPBACK.test(url))
-        return { url, token: env['GITHUB_TOKEN'] };
-    return {
-        kind: 'ask',
-        step: STEP,
-        reason: `GITHUB_API_URL is ${quoted(url)}, and the token goes only to ${GITHUB_API}`,
-        next: 'ask the person why GITHUB_API_URL names another server',
-    };
 };
 // The verdict on the event's pull request as one line, written to the step's outputs too.
 const checkLines = async (api, env) => {
@@ -116,11 +101,11 @@ const waitLines = async (api, env, timing) => {
     ];
 };
 const setupLines = async (api, args) => {
-    const [, repository = '', appId = '', end, ...checks] = args;
-    const isValid = REPOSITORY.test(repository) && APP_ID.test(appId) && end === '--' && checks.length > 0;
-    if (isValid && !checks.includes(''))
-        return setUp(api, repository, Number(appId), checks);
-    return usageRefusal(args);
+    const [, repository = '', end, ...checks] = args;
+    const isValid = REPOSITORY.test(repository) && end === '--' && checks.length > 0;
+    if (isValid === false || checks.includes(''))
+        return usageRefusal(args);
+    return setUp(api, `/repos/${repository}/rulesets`, repository, rulesetsOf(checks));
 };
 // The interval and the limit, each at most once and a whole number of milliseconds; undefined for
 // any other list.

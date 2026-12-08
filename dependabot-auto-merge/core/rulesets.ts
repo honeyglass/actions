@@ -1,52 +1,37 @@
 /**
- * The two rulesets on the default branch that let the merge app merge only what the checks passed.
+ * The ruleset on the default branch that holds the merge app back until the checks passed.
  *
  * ACTIONS_APP_ID: the id of the GitHub Actions app, the only app whose checks count.
- * rulesetsOf: the bodies of both rulesets for a repository, by the merge app's id and its checks.
+ * rulesetsOf: the body of the ruleset 'main: required checks' for a repository, by its checks.
  *
- * GitHub lets a bypass actor skip every rule of the ruleset that names it. The first ruleset lets
- * only an organization admin and, through a pull request, the merge app change the default
- * branch; the second requires the checks and names no app, so the merge app waits for them too.
+ * GitHub lets a bypass actor skip every rule of the ruleset that names it. The organization's
+ * ruleset 'main: only the person', which the program rulesets writes, lets only an organization
+ * admin and, through a pull request, the merge app change the default branch; this one requires
+ * the checks and names no app, so the merge app waits for them too.
  *
- * @example const [person, checks] = rulesetsOf(1234567, ['checks (ubuntu-latest)'])
+ * @example const [checks] = rulesetsOf(['checks (ubuntu-latest)'])
  */
-import type { Ruleset } from '../types.ts';
+import { ORGANIZATION_ADMIN } from '../../rulesets/core/rulesets.ts';
+import type { Ruleset } from '../../rulesets/types.ts';
 
 /** GitHub Actions' app id; a check that another app reports under the same name does not count. */
 export const ACTIONS_APP_ID = 15368;
 
-// GitHub's actor id for the role OrganizationAdmin, which names no single user.
-const ORGANIZATION_ADMIN = { actor_id: 1, actor_type: 'OrganizationAdmin', bypass_mode: 'always' };
-const DEFAULT_BRANCH = { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } };
-
 /**
- * The ruleset 'main: only the person', with the merge app as a bypass for pull requests only,
- * and the ruleset 'main: required checks', with each check bound to GitHub Actions.
+ * The ruleset 'main: required checks', with each check bound to GitHub Actions.
  *
  * The checks need not be up to date with the default branch, so one merge does not hold back
  * every other Dependabot pull request until Dependabot rebases it.
  *
- * @param appId - the merge app's id
  * @param checks - the names of the checks the default branch requires, as GitHub names each job
- * @returns both rulesets
+ * @returns the rulesets a repository needs: this one
  */
-export const rulesetsOf = (appId: number, checks: readonly string[]): Ruleset[] => [
-  {
-    name: 'main: only the person',
-    target: 'branch',
-    enforcement: 'active',
-    conditions: DEFAULT_BRANCH,
-    rules: [{ type: 'update' }, { type: 'deletion' }, { type: 'non_fast_forward' }],
-    bypass_actors: [
-      ORGANIZATION_ADMIN,
-      { actor_id: appId, actor_type: 'Integration', bypass_mode: 'pull_request' },
-    ],
-  },
+export const rulesetsOf = (checks: readonly string[]): Ruleset[] => [
   {
     name: 'main: required checks',
     target: 'branch',
     enforcement: 'active',
-    conditions: DEFAULT_BRANCH,
+    conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } },
     rules: [
       {
         type: 'required_status_checks',
