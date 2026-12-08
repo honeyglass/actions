@@ -16,6 +16,13 @@ except a warning about a file the plugin's `package.json` lists as ignored: vali
 minus the listed files. How to run it as an action or a package:
 [claude/plugin-validate/README.md](claude/plugin-validate/README.md).
 
+## dependabot-auto-merge
+
+Turns on auto-merge for a Dependabot pull request whose updates are all minor or patch versions,
+so it merges once the required checks pass; a GitHub App of its own merges, as the default
+branch's ruleset lets no one else. How to run it, and the repository settings it needs:
+[dependabot-auto-merge/README.md](dependabot-auto-merge/README.md).
+
 ## Development
 
 ```sh
