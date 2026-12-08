@@ -2,11 +2,10 @@
  * The schemas of what the program reads from GitHub: the event file and the API's answers.
  *
  * EventSchema: the pull request event, for the fields the verdict decides by.
- * CommitsSchema: the commits of a pull request.
+ * CommitsSchema, FilesSchema: the commits and the changed files of a pull request.
  * BranchRulesSchema: the rules in force on a branch, with the checks a status check rule requires.
  * RulesetSchema, RulesetListSchema: a ruleset by id and name, and a repository's rulesets.
  * CheckRunsSchema: the check runs of a commit, each with its app, state and outcome.
- * MergedSchema: GitHub's answer to a merge.
  * Event: the event as the schema leaves it.
  *
  * @example const event = await parseJson(text, EventSchema)
@@ -20,7 +19,6 @@ export declare const EventSchema: z.ZodObject<{
         }, z.core.$strip>;
         head: z.ZodObject<{
             sha: z.ZodString;
-            ref: z.ZodString;
         }, z.core.$strip>;
         base: z.ZodObject<{
             ref: z.ZodString;
@@ -29,7 +27,14 @@ export declare const EventSchema: z.ZodObject<{
     repository: z.ZodObject<{
         default_branch: z.ZodString;
     }, z.core.$strip>;
+    sender: z.ZodObject<{
+        login: z.ZodString;
+    }, z.core.$strip>;
 }, z.core.$strip>;
+export declare const FilesSchema: z.ZodArray<z.ZodObject<{
+    filename: z.ZodString;
+    status: z.ZodString;
+}, z.core.$strip>>;
 export declare const CommitsSchema: z.ZodArray<z.ZodObject<{
     sha: z.ZodString;
     author: z.ZodNullable<z.ZodObject<{
@@ -68,9 +73,5 @@ export declare const CheckRunsSchema: z.ZodObject<{
             id: z.ZodNumber;
         }, z.core.$strip>>;
     }, z.core.$strip>>;
-}, z.core.$strip>;
-export declare const MergedSchema: z.ZodObject<{
-    merged: z.ZodBoolean;
-    sha: z.ZodString;
 }, z.core.$strip>;
 export type Event = z.output<typeof EventSchema>;

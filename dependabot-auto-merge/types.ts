@@ -3,7 +3,7 @@
  * answers.
  *
  * PullRequest: the fields of the pull request event the check decides by.
- * Commit: one commit of the pull request, as GitHub's API lists it.
+ * Commit, ChangedFile: one commit and one changed file of the pull request, as GitHub's API lists them.
  * Update: one dependency the commit's metadata names, and how its version moves.
  * Verdict: merge once the required checks pass, or leave the pull request to the person, and why.
  * Ruleset: the body of a ruleset as GitHub's API takes it.
@@ -12,11 +12,23 @@
  * @example import type { Verdict } from '@honeyglass/actions/dependabot-auto-merge'
  */
 
-/** The pull request's author, the branch it targets, its head commit, and the repository's default branch. */
-export type PullRequest = { author: string; base: string; head: string; defaultBranch: string };
+/**
+ * Who opened the pull request and who sent the event, the branch it targets, its head commit, and
+ * the repository's default branch.
+ */
+export type PullRequest = {
+  author: string;
+  sender: string;
+  base: string;
+  head: string;
+  defaultBranch: string;
+};
 
 /** A commit: its id, the GitHub login of its author or null, whether GitHub verified its signature, its message. */
 export type Commit = { sha: string; author: string | null; verified: boolean; message: string };
+
+/** A changed file: its path in the repository, and whether it was added, modified, removed or renamed. */
+export type ChangedFile = { path: string; status: string };
 
 /** A dependency of the commit's metadata, and its update type, such as 'version-update:semver-patch'. */
 export type Update = { name: string; updateType: string | undefined };

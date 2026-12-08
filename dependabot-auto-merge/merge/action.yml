@@ -1,0 +1,41 @@
+# The merge of Dependabot auto-merge as a step: it merges the head commit the check judged, then
+# deletes the pull request's branch under 'dependabot/'.
+#
+# It runs in a job of its own, after the check's job allowed the merge, so no npm code ran on this
+# machine where the merge app's key is. It installs nothing: gh, which GitHub's runner ships, does
+# both requests, from merge.sh. GitHub's auto-merge never uses the merge app's bypass of the ruleset
+# 'main: only the person', so the step merges through the API, which does; GitHub still refuses
+# the merge until every check the second ruleset requires passed.
+name: dependabot-auto-merge-merge
+description: Merges the head commit of a Dependabot pull request the check allowed, then deletes its branch.
+
+inputs:
+  client-id:
+    description: The client id of the merge app, the GitHub App the ruleset lets merge.
+    required: true
+  private-key:
+    description: The private key of the merge app.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # The token can write this repository's contents and pull requests, and nothing else, and is
+    # revoked when the job ends.
+    - id: token
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      with:
+        client-id: ${{ inputs.client-id }}
+        private-key: ${{ inputs.private-key }}
+        repositories: ${{ github.event.repository.name }}
+        permission-contents: write
+        permission-pull-requests: write
+    # The values reach the script as variables, never as text inside it, so no value runs as code.
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ steps.token.outputs.token }}
+        REPOSITORY: ${{ github.repository }}
+        NUMBER: ${{ github.event.pull_request.number }}
+        HEAD: ${{ github.event.pull_request.head.sha }}
+        BRANCH: ${{ github.event.pull_request.head.ref }}
+      run: bash "$GITHUB_ACTION_PATH/merge.sh"

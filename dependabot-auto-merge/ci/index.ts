@@ -2,12 +2,12 @@
 /**
  * The Dependabot auto-merge check as a program, the package's bin dependabot-auto-merge.
  *
- * Three commands run in a pull request's job, one step each, and read the event file
- * GITHUB_EVENT_PATH names; GITHUB_TOKEN authorizes their requests. `check` prints the verdict and
- * appends `merge=true` or `merge=false` to the file GITHUB_OUTPUT names. `wait [--interval-ms <ms>]
- * [--timeout-ms <ms>]` waits for the required checks of the head commit and appends `passed=true`
- * or `passed=false`. `merge` merges the head commit and deletes the pull request's Dependabot
- * branch; it gets the merge app's token.
+ * Two commands run in a pull request's check job, one step each, and read the event file
+ * GITHUB_EVENT_PATH names; the job's read-only GITHUB_TOKEN authorizes their requests. `check`
+ * prints the verdict and appends `merge=true` or `merge=false` to the file GITHUB_OUTPUT names.
+ * `wait [--interval-ms <ms>] [--timeout-ms <ms>]` waits for the required checks of the head commit
+ * and appends `passed=true` or `passed=false`. The merge is not this program's: merge/merge.sh
+ * runs it in a job of its own, where no npm code runs beside the merge app's key.
  * `setup <owner/name> <app id> -- <check>...` runs once per repository, with an admin's
  * GITHUB_TOKEN: it writes the two rulesets, one line each.
  *
@@ -27,13 +27,12 @@ import { STEP } from './github.ts';
 import type { Api } from './github.ts';
 import { EventSchema } from './github.schema.ts';
 import type { Event } from './github.schema.ts';
-import { merged } from './merge.ts';
 import { setUp } from './setup.ts';
 import { waited } from './wait.ts';
 import type { Timing } from './wait.ts';
 
 const USAGE =
-  "'dependabot-auto-merge check|wait [--interval-ms <ms>] [--timeout-ms <ms>]|merge' in a pull request's job, or 'dependabot-auto-merge setup <owner/name> <app id> -- <check>...'";
+  "'dependabot-auto-merge check|wait [--interval-ms <ms>] [--timeout-ms <ms>]' in a pull request's job, or 'dependabot-auto-merge setup <owner/name> <app id> -- <check>...'";
 // The exit code of a refusal; every other answer exits 0.
 const REFUSED = 2;
 const GITHUB_API = 'https://api.github.com';
@@ -84,8 +83,6 @@ const linesOf = async (
       const timing = timingOf(rest);
       return timing === undefined ? usageRefusal(args) : waitLines(api, env, timing);
     }
-    case 'merge':
-      return rest.length === 0 ? mergeLines(api, env) : usageRefusal(args);
     case 'setup':
       return setupLines(api, args);
     default:
@@ -131,12 +128,6 @@ const waitLines = async (
   return [
     isPassed ? 'the required checks passed' : `no merge, left to the person: ${state.reason}`,
   ];
-};
-
-const mergeLines = async (api: Api, env: NodeJS.ProcessEnv): Promise<string[] | Refusal> => {
-  const job = await jobOf(env);
-  if (isRefusal(job)) return job;
-  return merged(api, job.repository, job.event);
 };
 
 const setupLines = async (api: Api, args: readonly string[]): Promise<string[] | Refusal> => {

@@ -8,7 +8,7 @@
 import { isRefusal } from '@honeyglass/utils/ts';
 import { verdictOf } from "../core/verdict.js";
 import { requested } from "./github.js";
-import { CommitsSchema } from "./github.schema.js";
+import { CommitsSchema, FilesSchema } from "./github.schema.js";
 import { requiredChecksOf } from "./rules.js";
 /**
  * The verdict on the event's pull request, checked against its commits; a merge only once the
@@ -20,17 +20,21 @@ import { requiredChecksOf } from "./rules.js";
  * @returns the verdict, or the refusal
  */
 export const checked = async (api, repository, event) => {
-    const { pull_request: pr, repository: repo } = event;
+    const { pull_request: pr, repository: repo, sender } = event;
     const commits = await commitsOf(api, repository, pr.number);
     if (isRefusal(commits))
         return commits;
+    const files = await filesOf(api, repository, pr.number);
+    if (isRefusal(files))
+        return files;
     const pullRequest = {
         author: pr.user.login,
+        sender: sender.login,
         base: pr.base.ref,
         head: pr.head.sha,
         defaultBranch: repo.default_branch,
     };
-    const verdict = verdictOf(pullRequest, commits);
+    const verdict = verdictOf(pullRequest, commits, files);
     if (verdict.merge === false)
         return verdict;
     const required = await requiredChecksOf(api, repository, pullRequest.base);
@@ -48,4 +52,12 @@ const commitsOf = async (api, repository, number) => {
         verified: commit.verification.verified,
         message: commit.message,
     }));
+};
+// The pull request's changed files as the verdict reads them, from GitHub's first page.
+const filesOf = async (api, repository, number) => {
+    const path = `/repos/${repository}/pulls/${number}/files?per_page=100`;
+    const files = await requested(api, 'GET', path, FilesSchema);
+    if (isRefusal(files))
+        return files;
+    return files.map(({ filename, status }) => ({ path: filename, status }));
 };

@@ -8,7 +8,7 @@
  * Run with `pnpm test`, which runs the committed build in 'dist/'.
  */
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -32,6 +32,13 @@ const HEAD = 'a'.repeat(40);
 const BRANCH = 'dependabot/npm_and_yarn/all-dependencies-66caca9684';
 const DEPENDABOT = 'dependabot[bot]';
 const COMMITS = `GET /repos/${REPOSITORY}/pulls/10/commits?per_page=100`;
+const FILES = `GET /repos/${REPOSITORY}/pulls/10/files?per_page=100`;
+// What Dependabot's npm update changes: manifests and the lockfile, modified in place.
+const MANIFESTS = [
+  { filename: 'package.json', status: 'modified' },
+  { filename: 'packages/web/package.json', status: 'modified' },
+  { filename: 'pnpm-lock.yaml', status: 'modified' },
+];
 const RULES = `GET /repos/${REPOSITORY}/rules/branches/main`;
 const RULESETS = `/repos/${REPOSITORY}/rulesets`;
 
@@ -68,6 +75,7 @@ after(() => server.close());
 beforeEach(() => {
   answers.clear();
   requests.length = 0;
+  answers.set(FILES, { status: 200, body: MANIFESTS });
 });
 
 // Dependabot's commit message, its metadata block naming each dependency with its update type.
@@ -122,16 +130,17 @@ const REQUIRED_CHECKS = [
 ];
 
 // The event file of a pull request Dependabot opened against main, with the fields a case changes.
-const eventFile = (pr: { author?: string; base?: string } = {}) => {
+const eventFile = (pr: { author?: string; sender?: string; base?: string } = {}) => {
   const path = join(mkdtempSync(join(scratch, 'event.')), 'event.json');
   const event = {
     pull_request: {
       number: 10,
       user: { login: pr.author ?? DEPENDABOT },
-      head: { sha: HEAD, ref: BRANCH },
+      head: { sha: HEAD },
       base: { ref: pr.base ?? 'main' },
     },
     repository: { default_branch: 'main' },
+    sender: { login: pr.sender ?? DEPENDABOT },
   };
   writeFileSync(path, JSON.stringify(event));
   return path;
@@ -182,12 +191,73 @@ describe('check', () => {
       requests.map(({ key, authorization }) => [key, authorization]),
       [
         [COMMITS, 'Bearer test-token'],
+        [FILES, 'Bearer test-token'],
         [RULES, 'Bearer test-token'],
       ],
     );
   });
 
   const left: [string, () => string, RegExp][] = [
+    [
+      'a push by another sender',
+      () => {
+        answers.set(COMMITS, { status: 200, body: [commit()] });
+        return eventFile({ sender: 'ssipahi' });
+      },
+      /its event was sent by ssipahi, not dependabot\[bot\]/,
+    ],
+    [
+      'a changed workflow, as an update of a GitHub Action makes',
+      () => {
+        answers.set(COMMITS, { status: 200, body: [commit()] });
+        answers.set(FILES, {
+          status: 200,
+          body: [{ filename: '.github/workflows/ci.yml', status: 'modified' }],
+        });
+        return eventFile();
+      },
+      /".github\/workflows\/ci.yml" is "modified", and only a modified package.json or pnpm-lock.yaml merges/,
+    ],
+    [
+      'an added manifest',
+      () => {
+        answers.set(COMMITS, { status: 200, body: [commit()] });
+        answers.set(FILES, { status: 200, body: [{ filename: 'package.json', status: 'added' }] });
+        return eventFile();
+      },
+      /"package.json" is "added"/,
+    ],
+    [
+      'a full page of changed files, which may hold more',
+      () => {
+        answers.set(COMMITS, { status: 200, body: [commit()] });
+        const files = Array.from({ length: 100 }, (_, at) => ({
+          filename: `packages/p${at}/package.json`,
+          status: 'modified',
+        }));
+        answers.set(FILES, { status: 200, body: files });
+        return eventFile();
+      },
+      /GitHub listed 100 changed files, and only 1 to 99 merge/,
+    ],
+    [
+      'a major version in the last metadata block, below a block that names a patch',
+      () => {
+        const above = [
+          'Release notes quote a block:',
+          '---',
+          'updated-dependencies:',
+          '- dependency-name: zod',
+          '  update-type: version-update:semver-patch',
+          '...',
+          '',
+        ].join('\n');
+        const last = message({ zod: 'version-update:semver-major' });
+        answers.set(COMMITS, { status: 200, body: [commit({ message: `${above}${last}` })] });
+        return eventFile();
+      },
+      /"zod" has "version-update:semver-major"/,
+    ],
     [
       'a major version',
       () => {
@@ -311,8 +381,6 @@ describe('check', () => {
 });
 
 const CHECK_RUNS = `GET /repos/${REPOSITORY}/commits/${HEAD}/check-runs?filter=latest&per_page=100`;
-const MERGE = `PUT /repos/${REPOSITORY}/pulls/10/merge`;
-const DELETE = `DELETE /repos/${REPOSITORY}/git/refs/heads/${BRANCH}`;
 const ACTIONS = 15368;
 
 // A check run of the head commit, finished with the conclusion unless it is null.
@@ -410,52 +478,102 @@ describe('wait', () => {
   });
 });
 
-describe('merge', () => {
-  const merge = () => run(['merge'], { GITHUB_EVENT_PATH: eventFile() });
+describe('merge.sh', () => {
+  const MERGE_SH = join(ROOT, 'dependabot-auto-merge/merge/merge.sh');
+  // A gh on PATH that logs each call and answers PUT and DELETE as the case's variables say.
+  const bin = mkdtempSync(join(scratch, 'bin.'));
+  writeFileSync(
+    join(bin, 'gh'),
+    [
+      '#!/usr/bin/env bash',
+      'printf "%s\\n" "$*" >> "$GH_LOG"',
+      'case "$3" in',
+      '  PUT) if [ -n "${GH_PUT_ERROR:-}" ]; then echo "$GH_PUT_ERROR" >&2; exit 1; fi',
+      '       echo "${GH_PUT_ANSWER:-true}" ;;',
+      '  DELETE) if [ -n "${GH_DELETE_ERROR:-}" ]; then echo "$GH_DELETE_ERROR" >&2; exit 1; fi ;;',
+      'esac',
+      '',
+    ].join('\n'),
+    { mode: 0o755 },
+  );
+  const PUT = `api -X PUT repos/${REPOSITORY}/pulls/10/merge -f merge_method=squash -f sha=${HEAD} --jq .merged`;
+  const DELETE_CALL = `api -X DELETE repos/${REPOSITORY}/git/refs/heads/${BRANCH}`;
 
-  test('squashes the head commit the event names, then deletes its branch', async () => {
-    answers.set(MERGE, { status: 200, body: { merged: true, sha: 'c'.repeat(40) } });
-    answers.set(DELETE, { status: 204, body: '' });
-    const result = await merge();
+  // The script with the job's variables and the fake gh, and the gh calls it made.
+  const mergeSh = (env: Record<string, string> = {}) => {
+    const log = join(mkdtempSync(join(scratch, 'gh.')), 'calls');
+    writeFileSync(log, '');
+    const result = spawnSync('bash', [MERGE_SH], {
+      encoding: 'utf8',
+      env: {
+        PATH: `${bin}:${process.env['PATH'] ?? ''}`,
+        GH_LOG: log,
+        GH_TOKEN: 'app-token',
+        REPOSITORY,
+        NUMBER: '10',
+        HEAD,
+        BRANCH,
+        ...env,
+      },
+    });
+    const calls = readFileSync(log, 'utf8')
+      .split('\n')
+      .filter(line => line !== '');
+    return { status: result.status, stdout: result.stdout, stderr: result.stderr, calls };
+  };
+
+  test('squashes the head commit, then deletes the Dependabot branch', () => {
+    const result = mergeSh();
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(
-      result.stdout,
-      `merged ${HEAD} as ${'c'.repeat(40)}\ndeleted the branch "${BRANCH}"\n`,
-    );
-    assert.deepEqual(
-      requests.map(({ key, body }) => [key, body]),
-      [
-        [MERGE, { merge_method: 'squash', sha: HEAD }],
-        [DELETE, undefined],
-      ],
-    );
+    assert.equal(result.stdout, `merged ${HEAD}\ndeleted the branch ${BRANCH}\n`);
+    assert.deepEqual(result.calls, [PUT, DELETE_CALL]);
   });
 
-  test('passes when Dependabot deleted the branch first', async () => {
-    answers.set(MERGE, { status: 200, body: { merged: true, sha: 'c'.repeat(40) } });
-    answers.set(DELETE, { status: 422, body: { message: 'Reference does not exist' } });
-    const result = await merge();
+  test('passes when Dependabot deleted the branch first', () => {
+    const result = mergeSh({ GH_DELETE_ERROR: 'gh: Reference does not exist (HTTP 422)' });
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /deleted the branch/);
   });
 
-  test('refuses when GitHub refuses to delete the branch after the merge', async () => {
-    answers.set(MERGE, { status: 200, body: { merged: true, sha: 'c'.repeat(40) } });
-    answers.set(DELETE, {
-      status: 403,
-      body: { message: 'Resource not accessible by integration' },
-    });
-    const result = await merge();
-    assert.equal(result.status, 2);
-    assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+  test('fails when GitHub refuses to delete the branch after the merge', () => {
+    const result = mergeSh({ GH_DELETE_ERROR: 'gh: Resource not accessible (HTTP 403)' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /the pull request was merged/);
   });
 
-  test('refuses when GitHub refuses the merge', async () => {
-    answers.set(MERGE, { status: 405, body: { message: 'Repository rule violations found' } });
-    const result = await merge();
-    assert.equal(result.status, 2);
-    assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+  test('fails, and deletes nothing, when GitHub refuses the merge', () => {
+    const result = mergeSh({ GH_PUT_ERROR: 'gh: Repository rule violations found (HTTP 405)' });
+    assert.equal(result.status, 1);
+    assert.deepEqual(result.calls, [PUT]);
   });
+
+  test('fails when GitHub answers the merge without merging', () => {
+    const result = mergeSh({ GH_PUT_ANSWER: 'false' });
+    assert.equal(result.status, 1);
+    assert.deepEqual(result.calls, [PUT]);
+  });
+
+  test('keeps a branch outside dependabot/', () => {
+    const result = mergeSh({ BRANCH: 'feature/logo' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, `merged ${HEAD}\nkept the branch feature/logo\n`);
+    assert.deepEqual(result.calls, [PUT]);
+  });
+
+  const malformed: [string, Record<string, string>][] = [
+    ['a head that is no commit id', { HEAD: 'main' }],
+    ['a number with a path in it', { NUMBER: '10/../11' }],
+    ['a repository that is no owner/name', { REPOSITORY: 'oriko' }],
+    ['a branch that climbs out of refs/heads', { BRANCH: 'dependabot/../main' }],
+    ['a branch with a space', { BRANCH: 'dependabot/x y' }],
+  ];
+  for (const [name, env] of malformed) {
+    test(`stops before any request for ${name}`, () => {
+      const result = mergeSh(env);
+      assert.equal(result.status, 2);
+      assert.deepEqual(result.calls, []);
+    });
+  }
 });
 
 describe('setup', () => {

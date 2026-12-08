@@ -9,13 +9,14 @@
 version: 2
 updates:
   - package-ecosystem: github-actions
-    # '/' covers the workflows in .github/workflows, '/supply-check', '/claude/plugin-validate' and
-    # '/dependabot-auto-merge' the steps each action.yml runs in every caller's job.
+    # '/' covers the workflows in .github/workflows, the other entries the steps each action.yml
+    # runs in every caller's job.
     directories:
       - /
       - /supply-check
       - /claude/plugin-validate
-      - /dependabot-auto-merge
+      - /dependabot-auto-merge/check
+      - /dependabot-auto-merge/merge
     # Same fixed time in every repository, Sunday 11:00 in Berlin, so pull requests arrive together.
     schedule:
       interval: weekly

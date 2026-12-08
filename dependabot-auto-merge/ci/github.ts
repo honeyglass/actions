@@ -4,7 +4,6 @@
  * STEP: the step every refusal of the program names.
  * FETCH_MS: how long a request may wait for GitHub's answer.
  * requested: the answer of one request, or the refusal.
- * deleted: true once a request that answers no body took the thing away, or found it gone.
  *
  * The API's base URL comes from GITHUB_API_URL, which GitHub's runner sets, so a test can point
  * the program at a server of its own.
@@ -52,25 +51,6 @@ export const requested = async <Value>(
     return { ...answer, step: STEP, reason: `${method} ${url}: ${answer.reason}` };
   return answer;
 };
-
-/**
- * True once GitHub answered DELETE on `path` with 204, or with 404 or 422 for a thing already gone,
- * as when Dependabot deleted its branch first; else the refusal.
- *
- * @param api - the base URL and the token
- * @param path - the path below the base URL, its values encoded by the caller
- * @returns true, or the refusal
- */
-export const deleted = async (api: Api, path: string): Promise<true | Refusal> => {
-  const url = `${api.url}${path}`;
-  const answered = await answerOf(api, 'DELETE', url);
-  if (isRefusal(answered)) return answered;
-  if (GONE.includes(answered.status)) return true;
-  return statusRefusal('DELETE', url, answered);
-};
-
-// 204 for the thing taken away; 404 and 422 for one GitHub no longer holds.
-const GONE = [204, 404, 422];
 
 // GitHub's status and text for one request, or the refusal when no answer came.
 const answerOf = async (

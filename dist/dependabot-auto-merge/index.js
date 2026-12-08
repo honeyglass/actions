@@ -1,3 +1,3 @@
-export { ALLOWED_UPDATES, DEPENDABOT, verdictOf } from "./core/verdict.js";
+export { ALLOWED_FILES, ALLOWED_UPDATES, DEPENDABOT, verdictOf } from "./core/verdict.js";
 export { updatesOf } from "./core/metadata.js";
 export { ACTIONS_APP_ID, rulesetsOf } from "./core/rulesets.js";
