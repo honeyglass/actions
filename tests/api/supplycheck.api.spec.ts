@@ -673,7 +673,7 @@ const passing: Omit<Row, 'hits'>[] = [
     repository: 'honeyglass/blog',
   },
   {
-    what: "lab's symlink to a script in the repository",
+    what: "a plugin's symlink to a script in the repository",
     ...symlinked(
       'plugins/astro/skills/deploy/scripts/port-check.sh',
       '../../../scripts/port-check.sh',
@@ -857,7 +857,7 @@ const refused: Row[] = [
     files: {
       'pnpm-workspace.yaml': SETTINGS.replace('allowBuilds: {}', 'allowBuilds:\n  esbuild: true'),
     },
-    repository: 'honeyglass/nix',
+    repository: 'honeyglass/oriko',
     hits: [{ field: 'allowBuilds.esbuild', value: 'true' }],
   },
   {

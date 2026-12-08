@@ -4,8 +4,8 @@
  *
  * Each case builds plugin roots in a temp folder, runs the file the bin names with node and
  * `--claude <fake>`, as pnpm's shim runs it, and asserts the exit code and the lines. The real
- * warnings are the texts Claude Code 2.1.336's validate wrote for stamina, lean-code and lab's
- * compactor, show-impact and todo, with each plugin's root in place of its path.
+ * warnings are the texts Claude Code 2.1.336's validate wrote for five plugins, with each
+ * plugin's root in place of its path.
  * Run with `pnpm test`, which runs the committed build in 'dist/'.
  */
 import assert from 'node:assert/strict';
@@ -179,13 +179,13 @@ describe('a plugin whose warnings all name listed files', () => {
   // The warnings validate wrote for each real plugin, its root put in for its path.
   const REAL: [string, string[], [string, string, string][]][] = [
     [
-      'stamina',
+      'status-line',
       [TYPES],
       [
         [
           'hooks/hooks.json',
           'modules../dashboard.tsx',
-          'not type-checked: stamina: ${root}/types/claude-code.d.ts is over 1048576 bytes and was not read',
+          'not type-checked: status-line: ${root}/types/claude-code.d.ts is over 1048576 bytes and was not read',
         ],
       ],
     ],
@@ -257,7 +257,7 @@ describe('a plugin whose warnings all name listed files', () => {
   }
 
   test('validates the marketplace manifest too where the root holds one, without --strict', () => {
-    const root = plugin('stamina', { [MARKETPLACE]: '{}\n' });
+    const root = plugin('status-line', { [MARKETPLACE]: '{}\n' });
     const claude = fakeClaude({
       ...passing([root, []]),
       [join(root, MARKETPLACE)]: { status: 0, stdout: report(root, []) },

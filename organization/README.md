@@ -65,7 +65,7 @@ were not written, and a run of `setup` writes them all again.
 >
 > - every workflow of every repository pins each action by a full commit sha, as GitHub refuses
 >   to run one that does not;
-> - every workflow that opens a pull request does so with an app's token, such as blog's baseline
+> - every workflow that opens a pull request does so with an app's token, such as the baseline
 >   update with `honeyglass-baseline-update`, as the job's `GITHUB_TOKEN` may no longer.
 
 ## Done by the person in the browser
@@ -73,10 +73,13 @@ were not written, and a run of `setup` writes them all again.
 Code cannot create a GitHub App, install it or make its private key, and the key never passes
 through code, so the person does these steps. Both apps exist today:
 
-| App | App id | Installation | Installed on | Secrets |
-| :-- | :-- | :-- | :-- | :-- |
-| `honeyglass-dependabot-auto-merge` | 6112728 | 190376848 | adx, hairsis, lean-code-next, nix, oriko, stamina, utils | `DEPENDABOT_AUTO_MERGE_CLIENT_ID`, `DEPENDABOT_AUTO_MERGE_PRIVATE_KEY`, Dependabot secrets |
-| `honeyglass-baseline-update` | 6120786 | 190564996 | blog | `BASELINE_UPDATE_CLIENT_ID`, `BASELINE_UPDATE_PRIVATE_KEY`, Actions secrets |
+| App | App id | Installation | Secrets |
+| :-- | :-- | :-- | :-- |
+| `honeyglass-dependabot-auto-merge` | 6112728 | [190376848](https://github.com/organizations/honeyglass/settings/installations/190376848) | `DEPENDABOT_AUTO_MERGE_CLIENT_ID`, `DEPENDABOT_AUTO_MERGE_PRIVATE_KEY`, Dependabot secrets |
+| `honeyglass-baseline-update` | 6120786 | [190564996](https://github.com/organizations/honeyglass/settings/installations/190564996) | `BASELINE_UPDATE_CLIENT_ID`, `BASELINE_UPDATE_PRIVATE_KEY`, Actions secrets |
+
+An installation's page lists the repositories the app is installed on; only the organization's
+owners can open it.
 
 The merge app's are Dependabot secrets for the reason
 [dependabot-auto-merge](../dependabot-auto-merge/README.md#as-an-action) names; the baseline
@@ -88,23 +91,26 @@ update runs in an ordinary workflow, so its are Actions secrets.
    Pull requests, both read and write; Metadata read comes with them.
 2. [Install it](https://docs.github.com/en/apps/using-github-apps/installing-your-own-github-app)
    from the app's settings → Install App → honeyglass → Only select repositories, and pick the
-   repositories of the table. A repository it is not installed on gives it no token.
+   repositories that need it: the merge app every repository whose workflows run
+   dependabot-auto-merge, the baseline app every repository with a workflow that opens a pull
+   request, today the baseline update. A repository it is not installed on gives it no token.
 3. [Generate its private key](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps)
    under the app's settings → Credentials → Key pairs. The browser downloads it as a `.pem` file.
 4. Set the organization's secrets from the app's client id, which its settings show, and the
-   `.pem`; `rm` runs only after the secret was set, so a failed upload keeps the key:
+   `.pem`, with `<repositories>` the repositories of its installation, comma-separated; `rm`
+   runs only after the secret was set, so a failed upload keeps the key:
 
 ```sh
-REPOS=adx,hairsis,lean-code-next,nix,oriko,stamina,utils
+REPOS='<repositories>'
 gh secret set DEPENDABOT_AUTO_MERGE_CLIENT_ID --org honeyglass --app dependabot \
   --visibility selected --repos "$REPOS" --body '<client id>'
 gh secret set DEPENDABOT_AUTO_MERGE_PRIVATE_KEY --org honeyglass --app dependabot \
   --visibility selected --repos "$REPOS" < ~/Downloads/<key>.pem && rm ~/Downloads/<key>.pem
 
 gh secret set BASELINE_UPDATE_CLIENT_ID --org honeyglass --app actions \
-  --visibility selected --repos blog --body '<client id>'
+  --visibility selected --repos '<repositories>' --body '<client id>'
 gh secret set BASELINE_UPDATE_PRIVATE_KEY --org honeyglass --app actions \
-  --visibility selected --repos blog < ~/Downloads/<key>.pem && rm ~/Downloads/<key>.pem
+  --visibility selected --repos '<repositories>' < ~/Downloads/<key>.pem && rm ~/Downloads/<key>.pem
 ```
 
 A repository added to an app later needs both steps 2 and 4: the installation, and the
