@@ -1,4 +1,4 @@
-import type { Ruleset } from '../../rulesets/types.ts';
+import type { Ruleset } from '../../organization/types.ts';
 /** GitHub Actions' app id; a check that another app reports under the same name does not count. */
 export declare const ACTIONS_APP_ID = 15368;
 /**

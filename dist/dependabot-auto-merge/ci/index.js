@@ -10,7 +10,7 @@
  * runs it in a job of its own, where no npm code runs beside the merge app's key.
  * `setup <owner/name> -- <check>...` runs once per repository, with an admin's GITHUB_TOKEN: it
  * writes the ruleset 'main: required checks', one line. The organization's rulesets come from the
- * program rulesets.
+ * program organization.
  *
  * Any other argument list, a repository that is no owner/name and an API URL that is neither GitHub's nor this machine's are refused. A refusal exits 2 and goes to
  * stderr, fenced off from GitHub's workflow commands; every other answer exits 0.
@@ -19,7 +19,7 @@
  */
 import { appendFile, readFile } from 'node:fs/promises';
 import { $try, isRefusal, parseJson, quoted } from '@honeyglass/utils/ts';
-import { setUp } from "../../rulesets/ci/setup.js";
+import { setUp } from "../../organization/ci/setup.js";
 import { fenced } from "../../supply-check/ci/fence.js";
 import { rulesetsOf } from "../core/rulesets.js";
 import { checked } from "./check.js";

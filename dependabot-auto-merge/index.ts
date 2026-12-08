@@ -7,12 +7,12 @@
  * updatesOf: the dependencies a Dependabot commit message names.
  * rulesetsOf, ACTIONS_APP_ID: the ruleset a repository needs, as GitHub's API takes it.
  * PullRequest, Commit, ChangedFile, Update, Verdict: what the check reads and answers.
- * Ruleset: a ruleset's body, the type of the package's subpath './rulesets'.
+ * Ruleset: a ruleset's body, the type of the package's subpath './organization'.
  *
  * @example import { rulesetsOf } from '@honeyglass/actions/dependabot-auto-merge'
  */
 export type { ChangedFile, Commit, PullRequest, Update, Verdict } from './types.ts';
-export type { Ruleset } from '../rulesets/types.ts';
+export type { Ruleset } from '../organization/types.ts';
 export { ALLOWED_FILES, ALLOWED_UPDATES, DEPENDABOT, verdictOf } from './core/verdict.ts';
 export { updatesOf } from './core/metadata.ts';
 export { ACTIONS_APP_ID, rulesetsOf } from './core/rulesets.ts';

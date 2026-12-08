@@ -7,8 +7,8 @@
  * requested: the answer of one request, or the refusal.
  *
  * The API's base URL comes from GITHUB_API_URL, which GitHub's runner sets, so a test can point
- * the program at a server of its own. The program rulesets makes its requests through it too, and
- * each refusal names the step of the program that asked.
+ * the program at a server of its own. The program organization makes its requests through it too,
+ * and each refusal names the step of the program that asked.
  *
  * @example const commits = await requested(api, 'GET', `/repos/${repository}/pulls/7/commits`, CommitsSchema)
  */
@@ -50,7 +50,9 @@ export const apiOf = (env: NodeJS.ProcessEnv, step: string): Api | Refusal => {
  * The answer GitHub gives to `method` on `path`, checked by `schema`, or a refusal.
  *
  * A 5xx answer and a request that does not reach GitHub are the agent's to retry; any other answer
- * outside 2xx says the token or the repository's settings are wrong, which the person decides.
+ * outside 2xx says the token or the settings of the repository or organization are wrong, which
+ * the person decides.
+ * A 204 answer has no body, which the schema reads as null.
  *
  * @param api - the base URL and the token
  * @param method - the HTTP method
@@ -70,7 +72,8 @@ export const requested = async <Value>(
   const answered = await answerOf(api, method, url, body);
   if (isRefusal(answered)) return answered;
   if (answered.status >= 300) return statusRefusal(api.step, method, url, answered);
-  const answer = await parseJson(answered.text, schema);
+  const text = answered.status === 204 ? 'null' : answered.text;
+  const answer = await parseJson(text, schema);
   if (isRefusal(answer))
     return { ...answer, step: api.step, reason: `${method} ${url}: ${answer.reason}` };
   return answer;
@@ -128,7 +131,7 @@ const statusRefusal = (
     kind: 'ask',
     step,
     reason,
-    next: "ask the person to check the token's permissions and the repository's settings",
+    next: "ask the person to check the token's permissions and the settings of the repository or organization",
     cause: text,
   };
 };

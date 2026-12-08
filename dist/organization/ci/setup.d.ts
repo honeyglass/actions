@@ -6,7 +6,7 @@ import type { Ruleset } from '../types.ts';
  *
  * The list reads the owner's own rulesets only: a repository's list leaves out its
  * organization's, so a ruleset of the organization is never replaced from a repository.
- * A refusal stops at the step that failed; the lines it did not reach were not written.
+ * A refusal stops at the step that failed and names, as its state, the rulesets written before.
  *
  * @param api - the base URL and a token of an admin of the owner
  * @param path - the owner's rulesets, as /orgs/<org>/rulesets or /repos/<owner>/<name>/rulesets
@@ -15,3 +15,10 @@ import type { Ruleset } from '../types.ts';
  * @returns one line per ruleset written, or the refusal
  */
 export declare const setUp: (api: Api, path: string, owner: string, rulesets: readonly Ruleset[]) => Promise<string[] | Refusal>;
+/**
+ * What a refusal of a setup left: the settings written before it, or nothing.
+ *
+ * @param written - the lines of the settings written before the refusal
+ * @returns the refusal's state
+ */
+export declare const stateOf: (written: readonly string[]) => string;

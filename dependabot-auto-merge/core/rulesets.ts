@@ -5,14 +5,14 @@
  * rulesetsOf: the body of the ruleset 'main: required checks' for a repository, by its checks.
  *
  * GitHub lets a bypass actor skip every rule of the ruleset that names it. The organization's
- * ruleset 'main: only the person', which the program rulesets writes, lets only an organization
- * admin and, through a pull request, the merge app change the default branch; this one requires
- * the checks and names no app, so the merge app waits for them too.
+ * ruleset 'main: only the person', which the program organization writes, lets only an
+ * organization admin and, through a pull request, the merge app change the default branch; this
+ * one requires the checks and names no app, so the merge app waits for them too.
  *
  * @example const [checks] = rulesetsOf(['checks (ubuntu-latest)'])
  */
-import { ORGANIZATION_ADMIN } from '../../rulesets/core/rulesets.ts';
-import type { Ruleset } from '../../rulesets/types.ts';
+import { ORGANIZATION_ADMIN } from '../../organization/core/rulesets.ts';
+import type { Ruleset } from '../../organization/types.ts';
 
 /** GitHub Actions' app id; a check that another app reports under the same name does not count. */
 export const ACTIONS_APP_ID = 15368;

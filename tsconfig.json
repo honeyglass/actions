@@ -11,5 +11,5 @@
     "rootDir": ".",
     "outDir": "dist"
   },
-  "include": ["supply-check", "claude", "dependabot-auto-merge", "rulesets"]
+  "include": ["supply-check", "claude", "dependabot-auto-merge", "organization"]
 }

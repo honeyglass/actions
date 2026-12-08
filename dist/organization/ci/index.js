@@ -1,25 +1,27 @@
 #!/usr/bin/env node
 /**
- * The rulesets of the organization as a program, the package's bin rulesets.
+ * The settings of the organization as a program, the package's bin organization.
  *
  * `setup <org> <app id>` runs once per organization, with the GITHUB_TOKEN of one of its admins:
- * it writes the rulesets 'main: only the person' and 'tags: only the person', one line each, and
- * replaces a ruleset of the same name. They cover every repository of the organization, a new one
- * included, so no repository waits for its own setup.
+ * it writes the rulesets 'main: only the person' and 'tags: only the person', replacing a ruleset
+ * of the same name, then the settings of GitHub Actions, one line each. They cover every
+ * repository of the organization, a new one included, so no repository waits for its own setup.
+ * Run again, it restores a setting changed by hand.
  *
  * Any other argument list, an organization that is no login, an app id that is no number and an
  * API URL that is neither GitHub's nor this machine's are refused. A refusal exits 2 and goes to
  * stderr, fenced off from GitHub's workflow commands; every other answer exits 0.
  *
- * @example GITHUB_TOKEN=$(gh auth token) rulesets setup honeyglass 1234567
+ * @example GITHUB_TOKEN=$(gh auth token) organization setup honeyglass 1234567
  */
 import { $try, isRefusal, quoted } from '@honeyglass/utils/ts';
 import { apiOf } from "../../dependabot-auto-merge/ci/github.js";
 import { fenced } from "../../supply-check/ci/fence.js";
 import { rulesetsOf } from "../core/rulesets.js";
+import { setUpPermissions } from "./permissions.js";
 import { setUp } from "./setup.js";
-const STEP = 'rulesets';
-const USAGE = "'rulesets setup <org> <app id>'";
+const STEP = 'organization';
+const USAGE = "'organization setup <org> <app id>'";
 // The exit code of a refusal; every other answer exits 0.
 const REFUSED = 2;
 const ORGANIZATION = /^[A-Za-z0-9-]+$/;
@@ -27,7 +29,7 @@ const APP_ID = /^[1-9]\d{0,11}$/;
 /**
  * Runs the command the arguments name and answers the exit code: 2 for a refusal, else 0.
  *
- * Every throw becomes a refusal of kind bug, so a crash never reads as rulesets written.
+ * Every throw becomes a refusal of kind bug, so a crash never reads as settings written.
  *
  * @param args - the arguments after the program
  * @param env - the environment
@@ -57,7 +59,13 @@ const linesOf = async (args, env) => {
     if (isRefusal(api))
         return api;
     const path = `/orgs/${organization}/rulesets`;
-    return setUp(api, path, organization, rulesetsOf(Number(appId)));
+    const rulesets = await setUp(api, path, organization, rulesetsOf(Number(appId)));
+    if (isRefusal(rulesets))
+        return rulesets;
+    const permissions = await setUpPermissions(api, organization, rulesets);
+    if (isRefusal(permissions))
+        return permissions;
+    return [...rulesets, ...permissions];
 };
 const usageRefusal = (args) => ({
     kind: 'fix',
@@ -65,11 +73,11 @@ const usageRefusal = (args) => ({
     reason: `the arguments [${args.map(quoted).join(',')}] name no command`,
     next: `run ${USAGE}`,
 });
-// The maintainer's to fix: the program threw, so it is unknown which rulesets were written.
+// The maintainer's to fix: the program threw, so it is unknown which settings were written.
 const bugRefusal = (cause) => ({
     kind: 'bug',
     step: STEP,
-    reason: 'the program threw, so it is unknown which rulesets were written',
+    reason: 'the program threw, so it is unknown which settings were written',
     next: 'tell the person, who reports it at honeyglass/actions with the cause',
     cause,
 });

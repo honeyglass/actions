@@ -12,7 +12,7 @@ check that failed.
 The organization's ruleset `main: only the person` lets only an organization admin change the
 default branch, so neither Dependabot nor the job's `GITHUB_TOKEN` can merge. A GitHub App of its
 own, the merge app, is the one exception: it may bypass that ruleset through a pull request only,
-in the repositories the person installed it on. The program [`rulesets`](../rulesets/README.md)
+in the repositories the person installed it on. The program [`organization`](../organization/README.md)
 writes that ruleset. The repository's ruleset `main: required checks` requires the checks and
 names no app as a bypass, so the merge app waits for them like everyone else.
 
@@ -89,7 +89,7 @@ GITHUB_TOKEN=$(gh auth token) node dist/dependabot-auto-merge/ci/index.js \
 It creates the ruleset `main: required checks`, or replaces the one of that name. Each check is
 named as GitHub names the job, with its matrix values, and binds to the GitHub Actions app, so a
 status another app reports under the same name does not count. The merge app's bypass comes from
-the organization's ruleset, which [`rulesets`](../rulesets/README.md) writes once for every
+the organization's ruleset, which [`organization`](../organization/README.md) writes once for every
 repository.
 
 > [!WARNING]

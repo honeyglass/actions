@@ -2,6 +2,7 @@
  * Rulesets written to an organization or a repository, each replacing the one of its name.
  *
  * setUp: the rulesets written, one line each, or a refusal.
+ * stateOf: what a refusal of a setup left, by the lines written before it.
  *
  * It runs again without harm: a ruleset of the same name is replaced, never added twice, so each
  * name has one writer, the code that builds its body.
@@ -22,7 +23,7 @@ const RulesetSchema = z.object({ id: z.number().int(), name: z.string() });
  *
  * The list reads the owner's own rulesets only: a repository's list leaves out its
  * organization's, so a ruleset of the organization is never replaced from a repository.
- * A refusal stops at the step that failed; the lines it did not reach were not written.
+ * A refusal stops at the step that failed and names, as its state, the rulesets written before.
  *
  * @param api - the base URL and a token of an admin of the owner
  * @param path - the owner's rulesets, as /orgs/<org>/rulesets or /repos/<owner>/<name>/rulesets
@@ -43,17 +44,28 @@ export const setUp = async (
     `${path}?includes_parents=false&per_page=100`,
     z.array(RulesetSchema),
   );
-  if (isRefusal(existing)) return existing;
+  if (isRefusal(existing)) return { ...existing, state: stateOf(lines) };
   for (const ruleset of rulesets) {
     const id = existing.find(({ name }) => name === ruleset.name)?.id;
     const saved =
       id === undefined
         ? await requested(api, 'POST', path, RulesetSchema, ruleset)
         : await requested(api, 'PUT', `${path}/${id}`, RulesetSchema, ruleset);
-    if (isRefusal(saved)) return saved;
+    if (isRefusal(saved)) return { ...saved, state: stateOf(lines) };
     lines.push(
       `${owner}: ruleset ${quoted(ruleset.name)} ${id === undefined ? 'created' : 'replaced'}`,
     );
   }
   return lines;
 };
+
+/**
+ * What a refusal of a setup left: the settings written before it, or nothing.
+ *
+ * @param written - the lines of the settings written before the refusal
+ * @returns the refusal's state
+ */
+export const stateOf = (written: readonly string[]): string =>
+  written.length === 0
+    ? 'Nothing was written.'
+    : `Written before the failure: ${written.join('; ')}. A re-run of setup writes them all again.`;

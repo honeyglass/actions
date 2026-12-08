@@ -3,7 +3,7 @@
  *
  * Ruleset: the body of a ruleset of an organization or of a repository.
  *
- * @example import type { Ruleset } from '@honeyglass/actions/rulesets'
+ * @example import type { Ruleset } from '@honeyglass/actions/organization'
  */
 
 /**
