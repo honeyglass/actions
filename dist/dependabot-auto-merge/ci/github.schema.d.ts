@@ -20,6 +20,7 @@ export declare const EventSchema: z.ZodObject<{
         }, z.core.$strip>;
         head: z.ZodObject<{
             sha: z.ZodString;
+            ref: z.ZodString;
         }, z.core.$strip>;
         base: z.ZodObject<{
             ref: z.ZodString;

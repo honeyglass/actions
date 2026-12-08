@@ -16,7 +16,7 @@ export const EventSchema = z.object({
     pull_request: z.object({
         number: z.number().int().positive(),
         user: z.object({ login: z.string() }),
-        head: z.object({ sha: z.string().regex(/^[0-9a-f]{40}$/) }),
+        head: z.object({ sha: z.string().regex(/^[0-9a-f]{40}$/), ref: z.string() }),
         base: z.object({ ref: z.string() }),
     }),
     repository: z.object({ default_branch: z.string() }),

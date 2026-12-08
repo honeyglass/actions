@@ -16,7 +16,8 @@ for them like everyone else.
 The check runs with the job's read-only token, and so does the wait for the required checks. Only
 once they passed does the step make a token of the merge app, limited to the repository's contents
 and pull requests, and merge through the API the head commit it checked: a commit pushed after the
-check does not merge.
+check does not merge. Then it deletes the pull request's branch, as Dependabot leaves some behind;
+only a branch under `dependabot/` goes.
 
 > [!WARNING]
 > GitHub's auto-merge never uses the merge app's bypass, so it would wait for ever. The job waits

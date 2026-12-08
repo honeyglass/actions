@@ -22,3 +22,12 @@ export type Api = {
  * @returns the answer, or the refusal
  */
 export declare const requested: <Value>(api: Api, method: string, path: string, schema: z.ZodType<Value>, body?: unknown) => Promise<Value | Refusal>;
+/**
+ * True once GitHub answered DELETE on `path` with 204, or with 404 or 422 for a thing already gone,
+ * as when Dependabot deleted its branch first; else the refusal.
+ *
+ * @param api - the base URL and the token
+ * @param path - the path below the base URL, its values encoded by the caller
+ * @returns true, or the refusal
+ */
+export declare const deleted: (api: Api, path: string) => Promise<true | Refusal>;

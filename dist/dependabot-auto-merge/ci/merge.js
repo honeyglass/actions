@@ -1,23 +1,24 @@
 /**
  * The merge of the pull request's head commit through GitHub's API, with the merge app's token.
  *
- * merged: the line that names the merge commit, or a refusal.
+ * merged: the lines that name the merge commit and the deleted branch, or a refusal.
  *
  * The API merges only the head commit it names, so a commit pushed after the check never merges,
- * and GitHub refuses the merge while a check the second ruleset requires has not passed.
+ * and GitHub refuses the merge while a check the second ruleset requires has not passed. After the
+ * merge the branch goes, as Dependabot leaves some behind; only a branch under 'dependabot/' does.
  *
  * @example const line = await merged(api, 'honeyglass/oriko', event)
  */
-import { isRefusal } from '@honeyglass/utils/ts';
-import { requested, STEP } from "./github.js";
+import { isRefusal, quoted } from '@honeyglass/utils/ts';
+import { deleted, requested, STEP } from "./github.js";
 import { MergedSchema } from "./github.schema.js";
 /**
- * Squashes the pull request's head commit into its base branch.
+ * Squashes the pull request's head commit into its base branch, then deletes its branch.
  *
  * @param api - the base URL and the merge app's token
  * @param repository - the repository as owner/name
  * @param event - the pull request event
- * @returns the line, or the refusal
+ * @returns the lines, or the refusal
  */
 export const merged = async (api, repository, event) => {
     const { number, head } = event.pull_request;
@@ -26,8 +27,10 @@ export const merged = async (api, repository, event) => {
     const answer = await requested(api, 'PUT', path, MergedSchema, body);
     if (isRefusal(answer))
         return { ...answer, state: 'Nothing was merged.' };
-    if (answer.merged)
-        return `merged ${head.sha} as ${answer.sha}`;
+    if (answer.merged) {
+        const branch = await branchDeleted(api, repository, head.ref);
+        return isRefusal(branch) ? branch : [`merged ${head.sha} as ${answer.sha}`, branch];
+    }
     return {
         kind: 'ask',
         step: STEP,
@@ -36,3 +39,15 @@ export const merged = async (api, repository, event) => {
         state: 'Nothing was merged.',
     };
 };
+// The line on the pull request's branch once it went, or the refusal; a branch outside
+// 'dependabot/' stays, as the app deletes only what Dependabot made.
+const branchDeleted = async (api, repository, branch) => {
+    if (branch.startsWith(DEPENDABOT_BRANCHES) === false)
+        return `kept the branch ${quoted(branch)}`;
+    const path = `/repos/${repository}/git/refs/heads/${branch.split('/').map(encodeURIComponent).join('/')}`;
+    const answer = await deleted(api, path);
+    if (isRefusal(answer))
+        return { ...answer, state: `The pull request was merged; its branch ${quoted(branch)} stays.` };
+    return `deleted the branch ${quoted(branch)}`;
+};
+const DEPENDABOT_BRANCHES = 'dependabot/';

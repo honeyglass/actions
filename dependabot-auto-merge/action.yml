@@ -6,8 +6,9 @@
 # waits for those checks itself, as GitHub's auto-merge never uses the merge app's bypass of the
 # ruleset 'main: only the person'. Only once they passed does the step make a token of the merge
 # app, limited to this repository's contents and pull requests, and merge through the API the head
-# commit it checked: a commit pushed later does not merge. The step checks out nothing and runs no
-# code of the pull request.
+# commit it checked: a commit pushed later does not merge. Then it deletes the pull request's
+# branch under 'dependabot/', as Dependabot leaves some behind. The step checks out nothing and
+# runs no code of the pull request.
 #
 # The step installs the check's own dependencies (yaml, zod, '@honeyglass/utils') from this
 # repository's pnpm-lock.yaml, frozen, without install scripts or a pnpmfile, in the action's own

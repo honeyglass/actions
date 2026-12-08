@@ -6,7 +6,8 @@
  * GITHUB_EVENT_PATH names; GITHUB_TOKEN authorizes their requests. `check` prints the verdict and
  * appends `merge=true` or `merge=false` to the file GITHUB_OUTPUT names. `wait [--interval-ms <ms>]
  * [--timeout-ms <ms>]` waits for the required checks of the head commit and appends `passed=true`
- * or `passed=false`. `merge` merges the head commit; it gets the merge app's token.
+ * or `passed=false`. `merge` merges the head commit and deletes the pull request's Dependabot
+ * branch; it gets the merge app's token.
  * `setup <owner/name> <app id> -- <check>...` runs once per repository, with an admin's
  * GITHUB_TOKEN: it writes the two rulesets, one line each.
  *
@@ -135,8 +136,7 @@ const waitLines = async (
 const mergeLines = async (api: Api, env: NodeJS.ProcessEnv): Promise<string[] | Refusal> => {
   const job = await jobOf(env);
   if (isRefusal(job)) return job;
-  const line = await merged(api, job.repository, job.event);
-  return isRefusal(line) ? line : [line];
+  return merged(api, job.repository, job.event);
 };
 
 const setupLines = async (api: Api, args: readonly string[]): Promise<string[] | Refusal> => {

@@ -29,6 +29,7 @@ after(() => rmSync(scratch, { recursive: true, force: true }));
 
 const REPOSITORY = 'honeyglass/oriko';
 const HEAD = 'a'.repeat(40);
+const BRANCH = 'dependabot/npm_and_yarn/all-dependencies-66caca9684';
 const DEPENDABOT = 'dependabot[bot]';
 const COMMITS = `GET /repos/${REPOSITORY}/pulls/10/commits?per_page=100`;
 const RULES = `GET /repos/${REPOSITORY}/rules/branches/main`;
@@ -127,7 +128,7 @@ const eventFile = (pr: { author?: string; base?: string } = {}) => {
     pull_request: {
       number: 10,
       user: { login: pr.author ?? DEPENDABOT },
-      head: { sha: HEAD },
+      head: { sha: HEAD, ref: BRANCH },
       base: { ref: pr.base ?? 'main' },
     },
     repository: { default_branch: 'main' },
@@ -311,6 +312,7 @@ describe('check', () => {
 
 const CHECK_RUNS = `GET /repos/${REPOSITORY}/commits/${HEAD}/check-runs?filter=latest&per_page=100`;
 const MERGE = `PUT /repos/${REPOSITORY}/pulls/10/merge`;
+const DELETE = `DELETE /repos/${REPOSITORY}/git/refs/heads/${BRANCH}`;
 const ACTIONS = 15368;
 
 // A check run of the head commit, finished with the conclusion unless it is null.
@@ -411,15 +413,41 @@ describe('wait', () => {
 describe('merge', () => {
   const merge = () => run(['merge'], { GITHUB_EVENT_PATH: eventFile() });
 
-  test('squashes the head commit the event names', async () => {
+  test('squashes the head commit the event names, then deletes its branch', async () => {
     answers.set(MERGE, { status: 200, body: { merged: true, sha: 'c'.repeat(40) } });
+    answers.set(DELETE, { status: 204, body: '' });
     const result = await merge();
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout, `merged ${HEAD} as ${'c'.repeat(40)}\n`);
+    assert.equal(
+      result.stdout,
+      `merged ${HEAD} as ${'c'.repeat(40)}\ndeleted the branch "${BRANCH}"\n`,
+    );
     assert.deepEqual(
       requests.map(({ key, body }) => [key, body]),
-      [[MERGE, { merge_method: 'squash', sha: HEAD }]],
+      [
+        [MERGE, { merge_method: 'squash', sha: HEAD }],
+        [DELETE, undefined],
+      ],
     );
+  });
+
+  test('passes when Dependabot deleted the branch first', async () => {
+    answers.set(MERGE, { status: 200, body: { merged: true, sha: 'c'.repeat(40) } });
+    answers.set(DELETE, { status: 422, body: { message: 'Reference does not exist' } });
+    const result = await merge();
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /deleted the branch/);
+  });
+
+  test('refuses when GitHub refuses to delete the branch after the merge', async () => {
+    answers.set(MERGE, { status: 200, body: { merged: true, sha: 'c'.repeat(40) } });
+    answers.set(DELETE, {
+      status: 403,
+      body: { message: 'Resource not accessible by integration' },
+    });
+    const result = await merge();
+    assert.equal(result.status, 2);
+    assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
   });
 
   test('refuses when GitHub refuses the merge', async () => {
