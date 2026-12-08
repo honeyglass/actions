@@ -28,6 +28,15 @@ workflow, of `supply-check/action.yml`, of `claude/plugin-validate/action.yml`, 
 - **No secrets.** No job gets a secret. The supply check gets the job's read-only token
   alone, and only in `check` mode, to ask GitHub's API about a pinned commit. The
   plugin-validate action gets no token.
+- **Only the person changes a default branch or a tag.** Two rulesets of the organization
+  honeyglass cover every repository, a new one included: `main: only the person` refuses a push,
+  a force push and a deletion on the default branch, and `tags: only the person` refuses
+  creating, moving and deleting a tag. Only an organization admin bypasses them; the GitHub App
+  honeyglass-dependabot-auto-merge bypasses the first one through a pull request only, in the
+  repositories the person installed it on. Otherwise a stolen token with write access, or a
+  workflow whose token can write, could put code on the default branch or move a tag to other
+  code, and every workflow that pins it would run that code. The program `rulesets` of
+  [honeyglass/actions](https://github.com/honeyglass/actions/tree/main/rulesets) writes both.
 - **Dependabot moves the pins forward weekly.** A pin nobody updates rots, and a rotten
   pin is an action that no longer gets its fixes.
 - **The package manager is pinned by hash.** `packageManager` in `package.json` names
