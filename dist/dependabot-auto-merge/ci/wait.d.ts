@@ -1,0 +1,23 @@
+import type { Refusal } from '@honeyglass/utils/ts';
+import type { ChecksState } from '../types.ts';
+import type { Api } from './github.ts';
+import type { Event } from './github.schema.ts';
+/** The time between two looks at the checks, and the time after which the wait gives up. */
+export type Timing = {
+    intervalMs: number;
+    timeoutMs: number;
+};
+/**
+ * Asks GitHub for the head commit's check runs until every required check finished or one failed.
+ *
+ * A wait that runs out of time is a refusal, so the job fails and nothing merges.
+ *
+ * @param api - the base URL and the job's token
+ * @param repository - the repository as owner/name
+ * @param event - the pull request event
+ * @param timing - the interval and the limit of the wait
+ * @returns passed or failed, or the refusal
+ */
+export declare const waited: (api: Api, repository: string, event: Event, timing: Timing) => Promise<Exclude<ChecksState, {
+    state: "pending";
+}> | Refusal>;

@@ -34,10 +34,11 @@ const COMMITS = `GET /repos/${REPOSITORY}/pulls/10/commits?per_page=100`;
 const RULES = `GET /repos/${REPOSITORY}/rules/branches/main`;
 const RULESETS = `/repos/${REPOSITORY}/rulesets`;
 
-// What the fake answers a request, by method and path, and every request it got.
+// What the fake answers a request, by method and path, and every request it got. A list answers
+// one entry per request, its last entry from then on, as a check run that finishes.
 type Answer = { status: number; body: unknown };
 type Request = { key: string; authorization: string | undefined; body: unknown };
-const answers = new Map<string, Answer>();
+const answers = new Map<string, Answer | Answer[]>();
 const requests: Request[] = [];
 
 const server = createServer((request, response) => {
@@ -47,9 +48,14 @@ const server = createServer((request, response) => {
     const key = `${request.method} ${request.url}`;
     const authorization = request.headers.authorization;
     requests.push({ key, authorization, body: text === '' ? undefined : JSON.parse(text) });
-    const answer = answers.get(key) ?? { status: 404, body: { message: 'Not Found' } };
-    response.writeHead(answer.status, { 'content-type': 'application/json' });
-    response.end(JSON.stringify(answer.body));
+    const listed = answers.get(key) ?? { status: 404, body: { message: 'Not Found' } };
+    const answer = Array.isArray(listed)
+      ? listed.length > 1
+        ? listed.shift()
+        : listed[0]
+      : listed;
+    response.writeHead(answer?.status ?? 500, { 'content-type': 'application/json' });
+    response.end(JSON.stringify(answer?.body));
   });
 });
 let apiUrl = '';
@@ -303,23 +309,141 @@ describe('check', () => {
   });
 });
 
+const CHECK_RUNS = `GET /repos/${REPOSITORY}/commits/${HEAD}/check-runs?filter=latest&per_page=100`;
+const MERGE = `PUT /repos/${REPOSITORY}/pulls/10/merge`;
+const ACTIONS = 15368;
+
+// A check run of the head commit, finished with the conclusion unless it is null.
+const checkRun = (id: number, name: string, conclusion: string | null, app = ACTIONS) => ({
+  id,
+  name,
+  status: conclusion === null ? 'in_progress' : 'completed',
+  conclusion,
+  app: { id: app },
+});
+
+const TWO_REQUIRED = [
+  {
+    type: 'required_status_checks',
+    parameters: {
+      required_status_checks: [{ context: 'checks (ubuntu-latest)' }, { context: 'skill' }],
+    },
+  },
+];
+
+describe('wait', () => {
+  const wait = (...args: string[]) =>
+    run(['wait', '--interval-ms', '10', ...args], { GITHUB_EVENT_PATH: eventFile() });
+
+  test('passes once every required check finished with a passing conclusion', async () => {
+    answers.set(RULES, { status: 200, body: TWO_REQUIRED });
+    answers.set(CHECK_RUNS, [
+      { status: 200, body: { check_runs: [checkRun(1, 'checks (ubuntu-latest)', null)] } },
+      {
+        status: 200,
+        body: {
+          check_runs: [
+            checkRun(2, 'checks (ubuntu-latest)', 'success'),
+            checkRun(3, 'skill', 'skipped'),
+            checkRun(4, 'merge', null),
+          ],
+        },
+      },
+    ]);
+    const result = await wait();
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.output, 'passed=true\n');
+    assert.equal(result.stdout, 'the required checks passed\n');
+  });
+
+  test('leaves the pull request to the person when a required check failed', async () => {
+    answers.set(RULES, { status: 200, body: TWO_REQUIRED });
+    answers.set(CHECK_RUNS, {
+      status: 200,
+      body: {
+        check_runs: [checkRun(2, 'checks (ubuntu-latest)', 'failure'), checkRun(3, 'skill', null)],
+      },
+    });
+    const result = await wait();
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.output, 'passed=false\n');
+    assert.match(
+      result.stdout,
+      /^no merge, left to the person: "checks \(ubuntu-latest\)" ended with "failure"/,
+    );
+  });
+
+  test('counts the newest run of a check, not an older one that failed', async () => {
+    answers.set(RULES, { status: 200, body: REQUIRED_CHECKS });
+    answers.set(CHECK_RUNS, {
+      status: 200,
+      body: {
+        check_runs: [
+          checkRun(9, 'checks (ubuntu-latest)', 'success'),
+          checkRun(5, 'checks (ubuntu-latest)', 'failure'),
+        ],
+      },
+    });
+    const result = await wait();
+    assert.equal(result.output, 'passed=true\n');
+  });
+
+  test('refuses once the time runs out, as a check of another app does not count', async () => {
+    answers.set(RULES, { status: 200, body: REQUIRED_CHECKS });
+    answers.set(CHECK_RUNS, {
+      status: 200,
+      body: { check_runs: [checkRun(2, 'checks (ubuntu-latest)', 'success', 99)] },
+    });
+    const result = await wait('--timeout-ms', '50');
+    assert.equal(result.status, 2);
+    assert.equal(result.output, '');
+    assert.deepEqual(refusalOf(result.stderr), { kind: 'retry', step: STEP });
+  });
+
+  test('refuses an interval that is no number of milliseconds', async () => {
+    const result = await run(['wait', '--interval-ms', 'soon'], { GITHUB_EVENT_PATH: eventFile() });
+    assert.equal(result.status, 2);
+    assert.deepEqual(refusalOf(result.stderr), { kind: 'fix', step: STEP });
+    assert.deepEqual(requests, []);
+  });
+});
+
+describe('merge', () => {
+  const merge = () => run(['merge'], { GITHUB_EVENT_PATH: eventFile() });
+
+  test('squashes the head commit the event names', async () => {
+    answers.set(MERGE, { status: 200, body: { merged: true, sha: 'c'.repeat(40) } });
+    const result = await merge();
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, `merged ${HEAD} as ${'c'.repeat(40)}\n`);
+    assert.deepEqual(
+      requests.map(({ key, body }) => [key, body]),
+      [[MERGE, { merge_method: 'squash', sha: HEAD }]],
+    );
+  });
+
+  test('refuses when GitHub refuses the merge', async () => {
+    answers.set(MERGE, { status: 405, body: { message: 'Repository rule violations found' } });
+    const result = await merge();
+    assert.equal(result.status, 2);
+    assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+  });
+});
+
 describe('setup', () => {
   const setup = (...checks: string[]) =>
     run(['setup', REPOSITORY, '1234567', '--', ...checks], { GITHUB_OUTPUT: '' });
 
-  test('allows auto-merge and creates both rulesets', async () => {
-    answers.set(`PATCH /repos/${REPOSITORY}`, { status: 200, body: { default_branch: 'main' } });
+  test('creates both rulesets', async () => {
     answers.set(`GET ${RULESETS}?includes_parents=false&per_page=100`, { status: 200, body: [] });
     answers.set(`POST ${RULESETS}`, { status: 201, body: { id: 1, name: 'any' } });
     const result = await setup('checks (ubuntu-latest)', 'checks (macos-latest)');
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(result.stdout.trim().split('\n'), [
-      'honeyglass/oriko: auto-merge allowed',
       'honeyglass/oriko: ruleset "main: only the person" created',
       'honeyglass/oriko: ruleset "main: required checks" created',
     ]);
-    const [patched, , person, checks] = requests;
-    assert.deepEqual(patched?.body, { allow_auto_merge: true });
+    const [, person, checks] = requests;
     assert.deepEqual(
       z.object({ bypass_actors: z.array(z.unknown()) }).parse(person?.body).bypass_actors,
       [
@@ -343,7 +467,6 @@ describe('setup', () => {
   });
 
   test('replaces a ruleset of the same name', async () => {
-    answers.set(`PATCH /repos/${REPOSITORY}`, { status: 200, body: { default_branch: 'main' } });
     answers.set(`GET ${RULESETS}?includes_parents=false&per_page=100`, {
       status: 200,
       body: [{ id: 26521478, name: 'main: only the person' }],

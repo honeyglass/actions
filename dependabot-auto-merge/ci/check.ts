@@ -3,18 +3,17 @@
  *
  * checked: the verdict on the pull request the event names, or a refusal.
  *
- * A merge waits only for the checks a ruleset requires, so the check refuses to answer merge on a
- * default branch that requires none: the merge would then wait for nothing.
- *
- * @example const verdict = await checked(api, 'honeyglass/oriko', eventText)
+ * @example const verdict = await checked(api, 'honeyglass/oriko', event)
  */
-import { isRefusal, parseJson } from '@honeyglass/utils/ts';
+import { isRefusal } from '@honeyglass/utils/ts';
 import type { Refusal } from '@honeyglass/utils/ts';
 import { verdictOf } from '../core/verdict.ts';
 import type { Commit, Verdict } from '../types.ts';
-import { requested, STEP } from './github.ts';
+import { requested } from './github.ts';
 import type { Api } from './github.ts';
-import { BranchRulesSchema, CommitsSchema, EventSchema } from './github.schema.ts';
+import { CommitsSchema } from './github.schema.ts';
+import type { Event } from './github.schema.ts';
+import { requiredChecksOf } from './rules.ts';
 
 /**
  * The verdict on the event's pull request, checked against its commits; a merge only once the
@@ -22,16 +21,14 @@ import { BranchRulesSchema, CommitsSchema, EventSchema } from './github.schema.t
  *
  * @param api - the base URL and the job's token
  * @param repository - the repository as owner/name
- * @param eventText - the text of the event file
+ * @param event - the pull request event
  * @returns the verdict, or the refusal
  */
 export const checked = async (
   api: Api,
   repository: string,
-  eventText: string,
+  event: Event,
 ): Promise<Verdict | Refusal> => {
-  const event = await parseJson(eventText, EventSchema);
-  if (isRefusal(event)) return { ...event, step: STEP, reason: `the event file: ${event.reason}` };
   const { pull_request: pr, repository: repo } = event;
   const commits = await commitsOf(api, repository, pr.number);
   if (isRefusal(commits)) return commits;
@@ -43,7 +40,7 @@ export const checked = async (
   };
   const verdict = verdictOf(pullRequest, commits);
   if (verdict.merge === false) return verdict;
-  const required = await requiresChecks(api, repository, pullRequest.base);
+  const required = await requiredChecksOf(api, repository, pullRequest.base);
   return isRefusal(required) ? required : verdict;
 };
 
@@ -62,27 +59,4 @@ const commitsOf = async (
     verified: commit.verification.verified,
     message: commit.message,
   }));
-};
-
-// True when a rule in force on the branch requires at least one check, else the refusal.
-const requiresChecks = async (
-  api: Api,
-  repository: string,
-  branch: string,
-): Promise<true | Refusal> => {
-  const path = `/repos/${repository}/rules/branches/${encodeURIComponent(branch)}`;
-  const rules = await requested(api, 'GET', path, BranchRulesSchema);
-  if (isRefusal(rules)) return rules;
-  const isRequired = rules.some(
-    ({ type, parameters }) =>
-      type === 'required_status_checks' && (parameters?.required_status_checks ?? []).length > 0,
-  );
-  if (isRequired) return true;
-  return {
-    kind: 'ask',
-    step: STEP,
-    reason: `no ruleset requires a check on ${branch} of ${repository}, so a merge would wait for none`,
-    next: "ask the person to run 'dependabot-auto-merge setup' for the repository",
-    state: 'Nothing was merged.',
-  };
 };

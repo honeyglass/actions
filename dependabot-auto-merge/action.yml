@@ -1,17 +1,19 @@
-# Dependabot auto-merge as a step: on a pull request Dependabot opened, it turns on GitHub's
-# auto-merge when the check allows it, and GitHub merges once the required checks pass.
+# Dependabot auto-merge as a step: on a pull request Dependabot opened, it merges the head commit
+# once the required checks pass, when the check allows it.
 #
 # The check runs with the job's read-only token: one verified Dependabot commit on the default
-# branch, every update a minor or patch version, and a ruleset that requires checks. Only then
-# does the step make a token of the merge app, limited to this repository's contents and pull
-# requests, and turn on auto-merge for the head commit it checked. A commit pushed later does not
-# merge. The step checks out nothing and runs no code of the pull request.
+# branch, every update a minor or patch version, and a ruleset that requires checks. The step then
+# waits for those checks itself, as GitHub's auto-merge never uses the merge app's bypass of the
+# ruleset 'main: only the person'. Only once they passed does the step make a token of the merge
+# app, limited to this repository's contents and pull requests, and merge through the API the head
+# commit it checked: a commit pushed later does not merge. The step checks out nothing and runs no
+# code of the pull request.
 #
 # The step installs the check's own dependencies (yaml, zod, '@honeyglass/utils') from this
 # repository's pnpm-lock.yaml, frozen, without install scripts or a pnpmfile, in the action's own
 # folder. Then Node runs the check's committed build, dist/dependabot-auto-merge/ci/index.js.
 name: dependabot-auto-merge
-description: Turns on auto-merge for a Dependabot pull request whose updates are all minor or patch versions.
+description: Merges a Dependabot pull request whose updates are all minor or patch versions, once its required checks pass.
 
 inputs:
   client-id:
@@ -39,15 +41,22 @@ runs:
       run: |
         corepack enable
         pnpm install --frozen-lockfile --prod --ignore-scripts --ignore-pnpmfile
-    # The job's token, read-only as the caller grants it; the merge app's token comes later.
+    # The job's token, read-only as the caller grants it; the merge app's token comes last.
     - id: verdict
       shell: bash
       env:
         GITHUB_TOKEN: ${{ github.token }}
       run: node "$GITHUB_ACTION_PATH/../dist/dependabot-auto-merge/ci/index.js" check
+    # Reads the head commit's check runs, which the caller grants as checks: read.
+    - id: checks
+      if: steps.verdict.outputs.merge == 'true'
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+      run: node "$GITHUB_ACTION_PATH/../dist/dependabot-auto-merge/ci/index.js" wait
     # The token can write this repository's contents and pull requests, and nothing else.
     - id: token
-      if: steps.verdict.outputs.merge == 'true'
+      if: steps.checks.outputs.passed == 'true'
       uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
       with:
         client-id: ${{ inputs.client-id }}
@@ -55,12 +64,8 @@ runs:
         repositories: ${{ github.event.repository.name }}
         permission-contents: write
         permission-pull-requests: write
-    # --match-head-commit binds the merge to the commit the check judged. The values reach gh as
-    # variables, never as text inside the script.
-    - if: steps.verdict.outputs.merge == 'true'
+    - if: steps.checks.outputs.passed == 'true'
       shell: bash
       env:
-        GH_TOKEN: ${{ steps.token.outputs.token }}
-        URL: ${{ github.event.pull_request.html_url }}
-        HEAD: ${{ github.event.pull_request.head.sha }}
-      run: gh pr merge --auto --squash --match-head-commit "$HEAD" -- "$URL"
+        GITHUB_TOKEN: ${{ steps.token.outputs.token }}
+      run: node "$GITHUB_ACTION_PATH/../dist/dependabot-auto-merge/ci/index.js" merge

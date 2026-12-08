@@ -1,7 +1,7 @@
 /**
- * The repository settings the merge needs: auto-merge allowed, and the two rulesets.
+ * The repository settings the merge needs: the two rulesets.
  *
- * setUp: the settings written to a repository, one line each, or a refusal.
+ * setUp: the rulesets written to a repository, one line each, or a refusal.
  *
  * It runs again without harm: a ruleset of the same name is replaced, never added twice.
  *
@@ -10,9 +10,9 @@
 import { isRefusal, quoted } from '@honeyglass/utils/ts';
 import { rulesetsOf } from "../core/rulesets.js";
 import { requested } from "./github.js";
-import { RepositorySchema, RulesetListSchema, RulesetSchema } from "./github.schema.js";
+import { RulesetListSchema, RulesetSchema } from "./github.schema.js";
 /**
- * Turns on auto-merge for the repository, then creates or replaces each ruleset by its name.
+ * Creates or replaces each ruleset by its name.
  *
  * A refusal stops at the step that failed; the lines it did not reach were not written.
  *
@@ -20,14 +20,10 @@ import { RepositorySchema, RulesetListSchema, RulesetSchema } from "./github.sch
  * @param repository - the repository as owner/name
  * @param appId - the merge app's id
  * @param checks - the names of the checks the default branch requires
- * @returns one line per setting written, or the refusal
+ * @returns one line per ruleset written, or the refusal
  */
 export const setUp = async (api, repository, appId, checks) => {
-    const settings = { allow_auto_merge: true };
-    const patched = await requested(api, 'PATCH', `/repos/${repository}`, RepositorySchema, settings);
-    if (isRefusal(patched))
-        return patched;
-    const lines = [`${repository}: auto-merge allowed`];
+    const lines = [];
     const path = `/repos/${repository}/rulesets`;
     const existing = await requested(api, 'GET', `${path}?includes_parents=false&per_page=100`, RulesetListSchema);
     if (isRefusal(existing))

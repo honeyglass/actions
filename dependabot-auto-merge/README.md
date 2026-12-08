@@ -1,9 +1,9 @@
 # dependabot-auto-merge
 
-The action turns on GitHub's auto-merge for a pull request Dependabot opened, when every update in
-it moves a minor or patch version. GitHub then merges once the checks the default branch requires
-pass, the supply check among them. Everything else waits for the person: a major version, an
-update without a type, a second commit, a commit GitHub did not verify, another target branch.
+The action merges a pull request Dependabot opened, when every update in it moves a minor or patch
+version, once the checks the default branch requires pass, the supply check among them. Everything
+else waits for the person: a major version, an update without a type, a second commit, a commit
+GitHub did not verify, another target branch, a required check that failed.
 
 ## Why a GitHub App merges
 
@@ -13,9 +13,14 @@ is the one exception: it may bypass that ruleset through a pull request only. Th
 `main: required checks`, requires the checks and names no app as a bypass, so the merge app waits
 for them like everyone else.
 
-The check runs with the job's read-only token. Only when it allows a merge does the step make a
-token of the merge app, limited to the repository's contents and pull requests, and turn on
-auto-merge for the head commit it checked: a commit pushed after the check does not merge.
+The check runs with the job's read-only token, and so does the wait for the required checks. Only
+once they passed does the step make a token of the merge app, limited to the repository's contents
+and pull requests, and merge through the API the head commit it checked: a commit pushed after the
+check does not merge.
+
+> [!WARNING]
+> GitHub's auto-merge never uses the merge app's bypass, so it would wait for ever. The job waits
+> for the checks itself instead, up to 30 minutes, and runs as long as the CI it waits for.
 
 ## As an action
 
@@ -27,10 +32,11 @@ name: dependabot-auto-merge
 on:
   pull_request:
 
-# Read only: the check reads the pull request; the merge app's token does the merge.
+# Read only: the check reads the pull request and its check runs; the merge app's token merges.
 permissions:
   contents: read
   pull-requests: read
+  checks: read
 
 jobs:
   merge:
@@ -55,13 +61,14 @@ GITHUB_TOKEN=$(gh auth token) node dist/dependabot-auto-merge/ci/index.js \
   setup honeyglass/oriko <app id> -- 'checks (ubuntu-latest)'
 ```
 
-It allows auto-merge and creates both rulesets, or replaces a ruleset of the same name. Each check
+It creates both rulesets, or replaces a ruleset of the same name. Each check
 is named as GitHub names the job, with its matrix values, and binds to the GitHub Actions app, so
 a status another app reports under the same name does not count.
 
 > [!WARNING]
-> The ruleset requires only the checks `setup` named. A job added to `ci.yml` later, or a new
-> matrix value, does not hold back a merge until `setup` runs again with the new list.
+> The ruleset requires only the checks `setup` named, and the job waits for those alone. A job
+> added to `ci.yml` later, or a new matrix value, does not hold back a merge until `setup` runs
+> again with the new list.
 
 ## As a package
 
