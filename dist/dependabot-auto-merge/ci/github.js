@@ -1,0 +1,79 @@
+/**
+ * One request to GitHub's REST API, its answer checked by a schema, or a refusal that says why not.
+ *
+ * STEP: the step every refusal of the program names.
+ * FETCH_MS: how long a request may wait for GitHub's answer.
+ * requested: the answer of one request, or the refusal.
+ *
+ * The API's base URL comes from GITHUB_API_URL, which GitHub's runner sets, so a test can point
+ * the program at a server of its own.
+ *
+ * @example const commits = await requested(api, 'GET', `/repos/${repository}/pulls/7/commits`, CommitsSchema)
+ */
+import { $try, isRefusal, parseJson } from '@honeyglass/utils/ts';
+export const STEP = 'dependabot auto-merge';
+/** Thirty seconds, so an API that hangs fails the job instead of holding it. */
+export const FETCH_MS = 30_000;
+/**
+ * The answer GitHub gives to `method` on `path`, checked by `schema`, or a refusal.
+ *
+ * A 5xx answer and a request that does not reach GitHub are the agent's to retry; any other answer
+ * outside 2xx says the token or the repository's settings are wrong, which the person decides.
+ *
+ * @param api - the base URL and the token
+ * @param method - the HTTP method
+ * @param path - the path below the base URL, its values encoded by the caller
+ * @param schema - the schema of the answer
+ * @param body - the JSON body, for a method that sends one
+ * @returns the answer, or the refusal
+ */
+export const requested = async (api, method, path, schema, body) => {
+    const url = `${api.url}${path}`;
+    const init = { method, headers: headersOf(api.token), signal: AbortSignal.timeout(FETCH_MS) };
+    const sent = body === undefined ? init : { ...init, body: JSON.stringify(body) };
+    const { data, error } = await $try(async () => {
+        const response = await fetch(url, sent);
+        return { status: response.status, text: await response.text() };
+    });
+    if (error !== null)
+        return unreached(method, url, error);
+    if (data.status >= 300)
+        return statusRefusal(method, url, data);
+    const answer = await parseJson(data.text, schema);
+    if (isRefusal(answer))
+        return { ...answer, step: STEP, reason: `${method} ${url}: ${answer.reason}` };
+    return answer;
+};
+// GitHub's JSON in the API version the program reads; GitHub refuses a request without a User-Agent.
+const headersOf = (token) => ({
+    accept: 'application/vnd.github+json',
+    'content-type': 'application/json',
+    'x-github-api-version': '2022-11-28',
+    'user-agent': 'honeyglass-dependabot-auto-merge',
+    ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+});
+const unreached = (method, url, cause) => ({
+    kind: 'retry',
+    step: STEP,
+    reason: `${method} ${url} did not reach GitHub or got no answer within ${FETCH_MS / 1000} s`,
+    next: 're-run the job in a few minutes',
+    cause,
+});
+const statusRefusal = (method, url, { status, text }) => {
+    const reason = `GitHub answered ${status} to ${method} ${url}`;
+    if (status >= 500)
+        return {
+            kind: 'retry',
+            step: STEP,
+            reason,
+            next: 're-run the job in a few minutes',
+            cause: text,
+        };
+    return {
+        kind: 'ask',
+        step: STEP,
+        reason,
+        next: "ask the person to check the token's permissions and the repository's settings",
+        cause: text,
+    };
+};

@@ -12,11 +12,16 @@
     "./claude/plugin-validate": {
       "types": "./dist/claude/plugin-validate/index.d.ts",
       "default": "./dist/claude/plugin-validate/index.js"
+    },
+    "./dependabot-auto-merge": {
+      "types": "./dist/dependabot-auto-merge/index.d.ts",
+      "default": "./dist/dependabot-auto-merge/index.js"
     }
   },
   "bin": {
     "supply-check": "dist/supply-check/ci/index.js",
-    "claude-plugin-validate": "dist/claude/plugin-validate/ci/index.js"
+    "claude-plugin-validate": "dist/claude/plugin-validate/ci/index.js",
+    "dependabot-auto-merge": "dist/dependabot-auto-merge/ci/index.js"
   },
   "scripts": {
     "build": "tsc6 -p .",
