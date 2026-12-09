@@ -1,7 +1,7 @@
 # TODO
 
 Open work on honeyglass/actions, the GitHub Actions of the honeyglass repositories.
-<!-- last item number: 8 -->
+<!-- last item number: 10 -->
 
 ## Next
 
@@ -22,3 +22,9 @@ Open work on honeyglass/actions, the GitHub Actions of the honeyglass repositori
       'supply-check/core/lockfile.ts', 'tests/api/supplycheck.api.spec.ts'
 - [ ] #8 Find out whether the check and pnpm 12.9.0 read a lone CR (a `\r` without `\n`) in pnpm-workspace.yaml the same way: the red team of the allowBuilds-false property (HARMLESS_ENTRIES) reported "a divergence: a lone CR inside a comment" before the API's safeguards stopped it, so one parser may end the comment at the CR and read what follows as YAML while the other reads it as comment; unmeasured, and likely older than that change ('supply-check/core/parse.ts'); if it holds, close the cause, so both read lines the same way, not the one spelling; waits for the person's answer from Anthropic on the stopped red-team runs (the person, 2026-12-07) (added 2026-12-07)
       'supply-check/core/parse.ts', 'supply-check/core/workspace.ts'
+- [ ] #9 Make the timed test "refuses 32000 distinct commits of honeyglass/utils at their fields within a second" stable on CI: its last green runs on ubuntu-latest took 784, 908 and 962 ms against its limit of 1 s, and run 47870858884 failed at 1387 ms on 278136a, a change that touched no lockfile code, then passed at 862 ms on a rerun; decide whether the limit, the size or the measure (e.g. growth between two sizes, as #7 needs) is wrong (added 2026-12-07)
+      'tests/api/supplycheck.api.spec.ts'
+
+## Security alerts
+
+- [ ] #10 Fix the security alerts GitHub reports in every honeyglass repository without the person, in CI and locally: build it here as an action that is also a package, as supply-check is, around `pnpm audit --fix update`, which in pnpm 12.9.0 re-resolves the lockfile to non-vulnerable versions inside the ranges package.json allows; a scheduled workflow opens a pull request, and a local script runs the same code; a fix that needs a major version or an override (`--fix override`, such as postcss-selector-parser alert #27 in blog) stays the person's decision; dependabot-auto-merge merges only Dependabot's pull requests, so decide who merges this one; decide also whether to turn on GitHub's "Dependabot security updates", disabled in blog, in actions and in the private repositories checked (2026-12-09), for which GitHub documents no update of a transitive pnpm dependency; blog's 13 lockfile alerts were closed by hand in 49a245b (the person, 2026-12-09) (added 2026-12-09)
