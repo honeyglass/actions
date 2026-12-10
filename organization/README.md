@@ -38,10 +38,44 @@ do not say whether that request keeps a field it leaves out, so `setup` sends ba
 The browser shows all four under
 [Settings → Actions → General](https://github.com/organizations/honeyglass/settings/actions).
 
+## Dependabot alerts and security updates
+
+The code security configuration `dependabot: alerts and security updates` is the default for every
+new repository, so from its first push GitHub reports a known vulnerability in a dependency, and
+Dependabot opens a pull request with the fixed version.
+
+| Feature | Value | Why |
+| :-- | :-- | :-- |
+| Dependency graph | enabled | Alerts and security updates read the dependencies from it. |
+| Dependabot alerts | enabled | GitHub reports a known vulnerability in a dependency. |
+| Dependabot security updates | enabled | Dependabot opens the pull request with the fix at once, outside the weekly schedule. |
+| Every other feature that takes not set | not set | Each stays as GitHub sets it in a new repository. |
+| Enforcement | enforced | A repository's owner cannot switch off the three above; an organization admin or security manager changes the configuration. |
+
+`advanced_security` takes no not set, so `setup` leaves it out: GitHub's default on creation is
+`disabled`, and a run does not restore it.
+
+`setup` attaches the configuration to no repository. GitHub attaches it to each repository created
+after it became the default, and a run's update reaches every repository attached to it. GitHub's
+own configuration "GitHub recommended" stays as it is. The browser shows both under
+[Settings → Advanced Security → Configurations](https://github.com/organizations/honeyglass/settings/security_products).
+
+`setup` reads back the configuration GitHub holds after its write: a field with another value than
+it sent, or one of the first three rows or the enforcement left out, stops it before the
+configuration becomes the default. "GitHub answers no …" at the end of its line names fields it
+sent as not set that GitHub's answer leaves out, so their value is unchecked.
+
+> [!WARNING]
+> The configuration is enforced: a new repository that should run without alerts or security
+> updates needs the person to detach the configuration from it first. A repository transferred into
+> the organization is no new repository and gets no default: turn on both features in its
+> settings, or attach the configuration to it.
+
 ## The command
 
 Once per organization, and again after a change to a setting here, with the token of an
-organization admin; `gh`'s token needs the scope `admin:org`. The app id is the merge app's:
+organization admin; `gh`'s token needs the scope `admin:org`, which includes the `write:org` the
+code security configuration needs. The app id is the merge app's:
 
 ```sh
 GITHUB_TOKEN=$(gh auth token) node dist/organization/ci/index.js setup honeyglass 6112728
@@ -54,9 +88,14 @@ honeyglass: ruleset "main: only the person" replaced
 honeyglass: ruleset "tags: only the person" replaced
 honeyglass: workflow token read, pull requests by GitHub Actions off
 honeyglass: actions pinned by commit sha required
+honeyglass: code security configuration "dependabot: alerts and security updates" updated; GitHub answers no dependabot_reachability, code_security, secret_protection
+honeyglass: code security configuration "dependabot: alerts and security updates" default for new repositories
 ```
 
-It creates a ruleset, or replaces the one of the same name, so each name has one writer. A refusal
+It creates a ruleset, or replaces the one of the same name, so each name has one writer. It creates
+the code security configuration, or updates the one of the same name with every field it sends,
+and refuses to write it when two carry the name, the one that does is GitHub's or the enterprise's,
+or GitHub lists a full page of 100 configurations, behind which one of the name may stand. A refusal
 stops at the request GitHub refused and names the settings written before it; the ones after it
 were not written, and a run of `setup` writes them all again.
 

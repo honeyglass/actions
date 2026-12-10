@@ -82,6 +82,10 @@ const run = async (args: string[], env: Record<string, string> = {}): Promise<Ru
 // The state of the refusal on stderr: what the run left.
 const stateOf = (stderr: string) => readRefusal(stderr.split('\n').slice(1, -2).join('\n'))?.state;
 
+// The reason of the refusal on stderr.
+const reasonOf = (stderr: string) =>
+  readRefusal(stderr.split('\n').slice(1, -2).join('\n'))?.reason;
+
 // The kind and step of the refusal on stderr, the text between its stop-commands lines.
 const refusalOf = (stderr: string) => {
   const found = readRefusal(stderr.split('\n').slice(1, -2).join('\n'));
@@ -103,6 +107,92 @@ const answerActions = (current: unknown = TODAY) => {
   answers.set(`PUT ${PERMISSIONS}`, NO_CONTENT);
 };
 
+const CONFIGURATIONS = '/orgs/honeyglass/code-security/configurations';
+const CONFIGURATION_LIST = `GET ${CONFIGURATIONS}?per_page=100`;
+const NAME = 'dependabot: alerts and security updates';
+const CREATED = 1325;
+
+// The body setup sends to create the configuration or to update it, every field by its value.
+const CONFIGURATION = {
+  name: NAME,
+  description:
+    'Dependabot alerts and security updates for every new repository; every other feature as GitHub sets it.',
+  dependency_graph: 'enabled',
+  dependabot_alerts: 'enabled',
+  dependabot_security_updates: 'enabled',
+  dependency_graph_autosubmit_action: 'not_set',
+  dependabot_reachability: 'not_set',
+  dependabot_delegated_alert_dismissal: 'not_set',
+  code_security: 'not_set',
+  code_scanning_default_setup: 'not_set',
+  code_scanning_delegated_alert_dismissal: 'not_set',
+  secret_protection: 'not_set',
+  secret_scanning: 'not_set',
+  secret_scanning_push_protection: 'not_set',
+  secret_scanning_delegated_bypass: 'not_set',
+  secret_scanning_validity_checks: 'not_set',
+  secret_scanning_non_provider_patterns: 'not_set',
+  secret_scanning_generic_secrets: 'not_set',
+  secret_scanning_generic_secrets_push_protection: 'not_set',
+  secret_scanning_delegated_alert_dismissal: 'not_set',
+  secret_scanning_extended_metadata: 'not_set',
+  private_vulnerability_reporting: 'not_set',
+  enforcement: 'enforced',
+};
+
+// GitHub's own configuration, which every organization lists.
+const RECOMMENDED = {
+  id: 17,
+  target_type: 'global',
+  name: 'GitHub recommended',
+  dependabot_alerts: 'enabled',
+  dependabot_security_updates: 'not_set',
+  enforcement: 'unenforced',
+};
+
+// The organization's own configuration of the name, as GitHub answers it: its schema has no
+// code_security and no secret_protection, and it returns dependabot_reachability only to an
+// organization with reachability analysis.
+const listed = (id: number, fields: Record<string, unknown> = {}) => {
+  const {
+    code_security: _code,
+    secret_protection: _secret,
+    dependabot_reachability: _reachability,
+    ...answered
+  } = CONFIGURATION;
+  return {
+    ...answered,
+    id,
+    target_type: 'organization',
+    advanced_security: 'disabled',
+    url: `https://api.github.com${CONFIGURATIONS}/${id}`,
+    ...fields,
+  };
+};
+
+// GitHub's answers to the configuration, with the configurations the organization lists.
+const answerConfiguration = (configurations: unknown[] = [RECOMMENDED]) => {
+  answers.set(CONFIGURATION_LIST, { status: 200, body: configurations });
+  answers.set(`POST ${CONFIGURATIONS}`, { status: 201, body: listed(CREATED) });
+  answers.set(`GET ${CONFIGURATIONS}/${CREATED}`, { status: 200, body: listed(CREATED) });
+  answers.set(`PUT ${CONFIGURATIONS}/${CREATED}/defaults`, {
+    status: 200,
+    body: { default_for_new_repos: 'all', configuration: listed(CREATED) },
+  });
+};
+
+// The fields setup sends that GitHub's answer leaves out, as its line names them.
+const LEFT_OUT = 'GitHub answers no dependabot_reachability, code_security, secret_protection';
+
+const CONFIGURATION_LINES = [
+  `honeyglass: code security configuration "${NAME}" created; ${LEFT_OUT}`,
+  `honeyglass: code security configuration "${NAME}" default for new repositories`,
+];
+
+// The lines of the rulesets and the Actions settings, which every step after them names as written.
+const EARLIER =
+  'honeyglass: ruleset "main: only the person" created; honeyglass: ruleset "tags: only the person" created; honeyglass: workflow token read, pull requests by GitHub Actions off; honeyglass: actions pinned by commit sha required';
+
 const bodyOf = (key: string) => requests.find(request => request.key === key)?.body;
 
 describe('setup', () => {
@@ -110,6 +200,7 @@ describe('setup', () => {
     answers.set(LIST, { status: 200, body: [] });
     answers.set(`POST ${RULESETS}`, { status: 201, body: { id: 1, name: 'any' } });
     answerActions();
+    answerConfiguration();
     const result = await setup();
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(result.stdout.trim().split('\n'), [
@@ -117,6 +208,7 @@ describe('setup', () => {
       'honeyglass: ruleset "tags: only the person" created',
       'honeyglass: workflow token read, pull requests by GitHub Actions off',
       'honeyglass: actions pinned by commit sha required',
+      ...CONFIGURATION_LINES,
     ]);
     const [, main, tags] = requests;
     assert.deepEqual(main?.body, {
@@ -157,11 +249,21 @@ describe('setup', () => {
     answers.set(`PUT ${RULESETS}/7`, { status: 200, body: { id: 7, name: 'any' } });
     answers.set(`POST ${RULESETS}`, { status: 201, body: { id: 9, name: 'any' } });
     answerActions();
+    answerConfiguration();
     const result = await setup();
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(
       requests.map(({ key }) => key),
-      [LIST, `PUT ${RULESETS}/7`, `POST ${RULESETS}`, ...ACTIONS_REQUESTS],
+      [
+        LIST,
+        `PUT ${RULESETS}/7`,
+        `POST ${RULESETS}`,
+        ...ACTIONS_REQUESTS,
+        CONFIGURATION_LIST,
+        `POST ${CONFIGURATIONS}`,
+        `GET ${CONFIGURATIONS}/${CREATED}`,
+        `PUT ${CONFIGURATIONS}/${CREATED}/defaults`,
+      ],
     );
   });
 
@@ -169,6 +271,7 @@ describe('setup', () => {
     answers.set(LIST, { status: 200, body: [] });
     answers.set(`POST ${RULESETS}`, { status: 201, body: { id: 1, name: 'any' } });
     answerActions();
+    answerConfiguration();
     const result = await setup();
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(bodyOf(`PUT ${WORKFLOW}`), {
@@ -205,6 +308,7 @@ describe('setup', () => {
       answers.set(LIST, { status: 200, body: [] });
       answers.set(`POST ${RULESETS}`, { status: 201, body: { id: 1, name: 'any' } });
       answerActions(current);
+      answerConfiguration();
       const result = await setup();
       assert.equal(result.status, 0, result.stderr);
       assert.deepEqual(bodyOf(`PUT ${PERMISSIONS}`), expected);
@@ -281,6 +385,345 @@ describe('setup', () => {
       assert.equal(stateOf(result.stderr), state);
     });
   }
+
+  // Answers every request before the configuration, so a case sets only the configuration's.
+  const answerEarlier = () => {
+    answers.set(LIST, { status: 200, body: [] });
+    answers.set(`POST ${RULESETS}`, { status: 201, body: { id: 1, name: 'any' } });
+    answerActions();
+  };
+
+  test('creates the code security configuration and makes it the default for every new repository', async () => {
+    answerEarlier();
+    answerConfiguration();
+    const result = await setup();
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(result.stdout.trim().split('\n').slice(-2), CONFIGURATION_LINES);
+    assert.deepEqual(bodyOf(`POST ${CONFIGURATIONS}`), CONFIGURATION);
+    assert.deepEqual(bodyOf(`PUT ${CONFIGURATIONS}/${CREATED}/defaults`), {
+      default_for_new_repos: 'all',
+    });
+    // GitHub's own configuration, the default until now or not, is neither changed nor attached.
+    assert.deepEqual(
+      requests.filter(({ key }) => key.includes('/17') || key.includes('/attach')),
+      [],
+    );
+  });
+
+  test('updates the configuration a run created on the next run, and creates no second one', async () => {
+    answerEarlier();
+    answerConfiguration();
+    const first = await setup();
+    assert.equal(first.status, 0, first.stderr);
+    requests.length = 0;
+    answers.set(CONFIGURATION_LIST, { status: 200, body: [RECOMMENDED, listed(CREATED)] });
+    answers.set(`PATCH ${CONFIGURATIONS}/${CREATED}`, { status: 200, body: listed(CREATED) });
+    const second = await setup();
+    assert.equal(second.status, 0, second.stderr);
+    assert.deepEqual(second.stdout.trim().split('\n').slice(-2), [
+      `honeyglass: code security configuration "${NAME}" updated; ${LEFT_OUT}`,
+      `honeyglass: code security configuration "${NAME}" default for new repositories`,
+    ]);
+    assert.deepEqual(
+      requests.map(({ key }) => key).filter(key => key.includes('code-security')),
+      [
+        CONFIGURATION_LIST,
+        `PATCH ${CONFIGURATIONS}/${CREATED}`,
+        `GET ${CONFIGURATIONS}/${CREATED}`,
+        `PUT ${CONFIGURATIONS}/${CREATED}/defaults`,
+      ],
+    );
+  });
+
+  // The configuration of the name as GitHub lists it, and GitHub's answer to the update.
+  const updated: [string, unknown, Answer][] = [
+    [
+      'with fields changed by hand',
+      listed(41, {
+        dependabot_security_updates: 'disabled',
+        secret_scanning: 'enabled',
+        enforcement: 'unenforced',
+      }),
+      { status: 200, body: listed(41) },
+    ],
+    ['that GitHub answers with 204, as nothing changed', listed(41), NO_CONTENT],
+  ];
+  for (const [name, configuration, answer] of updated) {
+    test(`updates the configuration ${name} with every field and makes it the default`, async () => {
+      answerEarlier();
+      answerConfiguration([RECOMMENDED, configuration]);
+      answers.set(`PATCH ${CONFIGURATIONS}/41`, answer);
+      answers.set(`GET ${CONFIGURATIONS}/41`, { status: 200, body: listed(41) });
+      answers.set(`PUT ${CONFIGURATIONS}/41/defaults`, {
+        status: 200,
+        body: { default_for_new_repos: 'all', configuration: listed(41) },
+      });
+      const result = await setup();
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(bodyOf(`PATCH ${CONFIGURATIONS}/41`), CONFIGURATION);
+      assert.equal(bodyOf(`POST ${CONFIGURATIONS}`), undefined);
+      assert.deepEqual(bodyOf(`PUT ${CONFIGURATIONS}/41/defaults`), {
+        default_for_new_repos: 'all',
+      });
+    });
+  }
+
+  test('creates its own configuration beside one whose name differs in letter case', async () => {
+    answerEarlier();
+    answerConfiguration([
+      RECOMMENDED,
+      listed(42, { name: 'Dependabot: Alerts and Security Updates' }),
+    ]);
+    const result = await setup();
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(bodyOf(`POST ${CONFIGURATIONS}`), CONFIGURATION);
+    assert.deepEqual(
+      requests.filter(({ key }) => key.includes('/42')),
+      [],
+    );
+  });
+
+  // Lists in which no single configuration of the organization's own carries the name.
+  const ambiguous: [string, unknown[]][] = [
+    ['two configurations of the name', [listed(41), listed(43)]],
+    ['a configuration of the name that GitHub owns', [{ ...RECOMMENDED, name: NAME }]],
+    [
+      'a configuration of the name that the enterprise owns',
+      [listed(44, { target_type: 'enterprise' })],
+    ],
+  ];
+  for (const [name, configurations] of ambiguous) {
+    test(`refuses ${name} before it writes the configuration`, async () => {
+      answerEarlier();
+      answerConfiguration(configurations);
+      const result = await setup();
+      assert.equal(result.status, 2);
+      assert.equal(result.stdout, '');
+      assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+      assert.equal(requests.at(-1)?.key, CONFIGURATION_LIST);
+      assert.equal(
+        stateOf(result.stderr),
+        `Written before the failure: ${EARLIER}. A re-run of setup writes them all again.`,
+      );
+    });
+  }
+
+  // Each configuration request GitHub refuses, and the state the refusal names.
+  const configurationStops: [string, string, Answer, string][] = [
+    [
+      'the list to a token without the right',
+      CONFIGURATION_LIST,
+      { status: 403, body: { message: 'Resource not accessible by integration' } },
+      EARLIER,
+    ],
+    [
+      'the list on a plan without the feature',
+      CONFIGURATION_LIST,
+      { status: 404, body: { message: 'Not Found' } },
+      EARLIER,
+    ],
+    [
+      'the creation',
+      `POST ${CONFIGURATIONS}`,
+      { status: 422, body: { message: 'Validation Failed' } },
+      EARLIER,
+    ],
+    [
+      'the read-back of the configuration it created',
+      `GET ${CONFIGURATIONS}/${CREATED}`,
+      { status: 404, body: { message: 'Not Found' } },
+      `${EARLIER}; honeyglass: code security configuration "${NAME}" created`,
+    ],
+    [
+      'the default',
+      `PUT ${CONFIGURATIONS}/${CREATED}/defaults`,
+      { status: 403, body: { message: 'Must have admin rights' } },
+      `${EARLIER}; honeyglass: code security configuration "${NAME}" created; ${LEFT_OUT}`,
+    ],
+  ];
+  for (const [name, key, answer, written] of configurationStops) {
+    test(`stops when GitHub refuses ${name} and names what it wrote before`, async () => {
+      answerEarlier();
+      answerConfiguration();
+      answers.set(key, answer);
+      const result = await setup();
+      assert.equal(result.status, 2);
+      assert.equal(result.stdout, '');
+      assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+      assert.equal(requests.at(-1)?.key, key);
+      assert.equal(
+        stateOf(result.stderr),
+        `Written before the failure: ${written}. A re-run of setup writes them all again.`,
+      );
+    });
+  }
+
+  // Answers of GitHub that do not fit the schema of their request.
+  const unfit: [string, string, Answer][] = [
+    [
+      'a listed configuration without its owner',
+      CONFIGURATION_LIST,
+      { status: 200, body: [{ id: 41, name: NAME }] },
+    ],
+    [
+      'a listed configuration of an owner GitHub does not name',
+      CONFIGURATION_LIST,
+      { status: 200, body: [listed(41, { target_type: 'repository' })] },
+    ],
+    ['a creation without the id', `POST ${CONFIGURATIONS}`, { status: 201, body: { name: NAME } }],
+    [
+      'a read-back of a configuration GitHub owns',
+      `GET ${CONFIGURATIONS}/${CREATED}`,
+      { status: 200, body: listed(CREATED, { target_type: 'global' }) },
+    ],
+    [
+      'a read-back of another configuration',
+      `GET ${CONFIGURATIONS}/${CREATED}`,
+      { status: 200, body: listed(45) },
+    ],
+    [
+      'a default for private repositories only',
+      `PUT ${CONFIGURATIONS}/${CREATED}/defaults`,
+      {
+        status: 200,
+        body: { default_for_new_repos: 'private_and_internal', configuration: listed(CREATED) },
+      },
+    ],
+    [
+      'a default that names another configuration',
+      `PUT ${CONFIGURATIONS}/${CREATED}/defaults`,
+      { status: 200, body: { default_for_new_repos: 'all', configuration: RECOMMENDED } },
+    ],
+  ];
+  for (const [name, key, answer] of unfit) {
+    test(`refuses ${name}`, async () => {
+      answerEarlier();
+      answerConfiguration();
+      answers.set(key, answer);
+      const result = await setup();
+      assert.equal(result.status, 2);
+      assert.deepEqual(refusalOf(result.stderr), { kind: 'bug', step: STEP });
+      assert.equal(requests.at(-1)?.key, key);
+    });
+  }
+
+  test('names no field in its line when GitHub holds every field it sent', async () => {
+    answerEarlier();
+    answerConfiguration();
+    answers.set(`GET ${CONFIGURATIONS}/${CREATED}`, {
+      status: 200,
+      body: { ...CONFIGURATION, id: CREATED, target_type: 'organization' },
+    });
+    const result = await setup();
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(result.stdout.trim().split('\n').slice(-2), [
+      `honeyglass: code security configuration "${NAME}" created`,
+      `honeyglass: code security configuration "${NAME}" default for new repositories`,
+    ]);
+  });
+
+  // The configuration GitHub holds after the write, with a sent field otherwise: the list, the
+  // answer to the update (none for a creation), the configuration read back, the field the refusal
+  // names and the line of the write.
+  const differing: [string, unknown[], Answer | undefined, unknown, string, string][] = [
+    [
+      'a created configuration without security updates',
+      [RECOMMENDED],
+      undefined,
+      listed(CREATED, { dependabot_security_updates: undefined }),
+      'dependabot_security_updates',
+      'created',
+    ],
+    [
+      'a created configuration with a feature enabled it leaves not set',
+      [RECOMMENDED],
+      undefined,
+      listed(CREATED, { secret_scanning: 'enabled' }),
+      'secret_scanning',
+      'created',
+    ],
+    [
+      'an updated configuration with another enforcement',
+      [listed(CREATED)],
+      { status: 200, body: listed(CREATED) },
+      listed(CREATED, { enforcement: 'unenforced' }),
+      'enforcement',
+      'updated',
+    ],
+    [
+      'a configuration GitHub answers the update with 204 for, holding another enforcement',
+      [listed(CREATED)],
+      NO_CONTENT,
+      listed(CREATED, { enforcement: 'unenforced' }),
+      'enforcement',
+      'updated',
+    ],
+    [
+      'a configuration GitHub answers the update with 204 for, holding a feature enabled it leaves not set',
+      [listed(CREATED)],
+      NO_CONTENT,
+      listed(CREATED, { secret_scanning: 'enabled' }),
+      'secret_scanning',
+      'updated',
+    ],
+  ];
+  for (const [name, configurations, update, held, field, action] of differing) {
+    test(`does not make ${name} the default and names the field`, async () => {
+      answerEarlier();
+      answerConfiguration(configurations);
+      if (update !== undefined) answers.set(`PATCH ${CONFIGURATIONS}/${CREATED}`, update);
+      answers.set(`GET ${CONFIGURATIONS}/${CREATED}`, { status: 200, body: held });
+      const result = await setup();
+      assert.equal(result.status, 2);
+      assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+      assert.equal(requests.at(-1)?.key, `GET ${CONFIGURATIONS}/${CREATED}`);
+      assert.match(reasonOf(result.stderr) ?? '', new RegExp(`\\b${field}\\b`));
+      assert.equal(
+        stateOf(result.stderr),
+        `Written before the failure: ${EARLIER}; honeyglass: code security configuration "${NAME}" ${action}; ${LEFT_OUT}. A re-run of setup writes them all again.`,
+      );
+    });
+  }
+
+  // How many configurations the list holds, and whether setup goes on: a full page of 100 may hide
+  // the configuration of the name on the next page.
+  const pages: [number, boolean][] = [
+    [99, true],
+    [100, false],
+    [101, false],
+  ];
+  for (const [count, goesOn] of pages) {
+    test(`${goesOn ? 'goes on' : 'stops'} with a list of ${count} configurations`, async () => {
+      answerEarlier();
+      answerConfiguration(
+        Array.from({ length: count }, (_, index) =>
+          listed(2000 + index, { name: `team ${index}` }),
+        ),
+      );
+      const result = await setup();
+      if (goesOn) {
+        assert.equal(result.status, 0, result.stderr);
+        return;
+      }
+      assert.equal(result.status, 2);
+      assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+      assert.equal(requests.at(-1)?.key, CONFIGURATION_LIST);
+      assert.equal(
+        stateOf(result.stderr),
+        `Written before the failure: ${EARLIER}. A re-run of setup writes them all again.`,
+      );
+    });
+  }
+
+  test('refuses an update GitHub answers with another configuration', async () => {
+    answerEarlier();
+    answerConfiguration([listed(41)]);
+    answers.set(`PATCH ${CONFIGURATIONS}/41`, { status: 200, body: listed(45) });
+    const result = await setup();
+    assert.equal(result.status, 2);
+    assert.deepEqual(refusalOf(result.stderr), { kind: 'bug', step: STEP });
+    assert.equal(requests.at(-1)?.key, `PATCH ${CONFIGURATIONS}/41`);
+  });
 
   test('refuses an API URL that would send the token elsewhere', async () => {
     const result = await run(['setup', 'honeyglass', '1234567'], {

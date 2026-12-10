@@ -6,7 +6,8 @@
  * it writes the rulesets 'main: only the person' and 'tags: only the person', replacing a ruleset
  * of the same name, then the settings of GitHub Actions, one line each. They cover every
  * repository of the organization, a new one included, so no repository waits for its own setup.
- * Run again, it restores a setting changed by hand.
+ * Last it writes the code security configuration 'dependabot: alerts and security updates', the
+ * default for every new repository. Run again, it restores a setting changed by hand.
  *
  * Any other argument list, an organization that is no login, an app id that is no number and an
  * API URL that is neither GitHub's nor this machine's are refused. A refusal exits 2 and goes to
@@ -19,6 +20,7 @@ import type { Refusal } from '@honeyglass/utils/ts';
 import { apiOf } from '../../dependabot-auto-merge/ci/github.ts';
 import { fenced } from '../../supply-check/ci/fence.ts';
 import { rulesetsOf } from '../core/rulesets.ts';
+import { setUpConfiguration } from './configuration.ts';
 import { setUpPermissions } from './permissions.ts';
 import { setUp } from './setup.ts';
 
@@ -68,7 +70,9 @@ const linesOf = async (
   if (isRefusal(rulesets)) return rulesets;
   const permissions = await setUpPermissions(api, organization, rulesets);
   if (isRefusal(permissions)) return permissions;
-  return [...rulesets, ...permissions];
+  const configuration = await setUpConfiguration(api, organization, [...rulesets, ...permissions]);
+  if (isRefusal(configuration)) return configuration;
+  return [...rulesets, ...permissions, ...configuration];
 };
 
 const usageRefusal = (args: readonly string[]): Refusal => ({

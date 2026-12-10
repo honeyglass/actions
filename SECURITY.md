@@ -6,8 +6,9 @@ token. These are the rules this repository follows. A rule that acts at one line
 workflow, of `supply-check/action.yml`, of `claude/plugin-validate/action.yml`, of
 `pnpm-workspace.yaml` or of `.github/dependabot.yml` also stands there as a comment.
 The settings of the organization honeyglass act on GitHub, not in a file of this repository:
-the two rulesets, the workflow token's default, the pinning by commit id and pull requests by
-GitHub Actions. The program `organization` of
+the two rulesets, the workflow token's default, the pinning by commit id, pull requests by
+GitHub Actions, and Dependabot alerts and security updates for new repositories. The program
+`organization` of
 [honeyglass/actions](https://github.com/honeyglass/actions/tree/main/organization) writes them,
 and its README lists them with the steps only the person does in the browser.
 
@@ -61,12 +62,17 @@ and its README lists them with the steps only the person does in the browser.
   version by hand when it is needed. A security update comes only for an npm package and is
   not held to this: GitHub raises no alert for an action pinned by commit id.
 - **Dependabot answers an alert with a pull request at once.** With Dependabot alerts and
-  security updates, two settings the person turns on for each repository on GitHub, Dependabot
+  security updates, two settings of each repository on GitHub, Dependabot
   opens a pull request as soon as GitHub reports a known vulnerability in an npm package of
   `pnpm-lock.yaml` and a fixed version exists, outside the weekly schedule and without the
   three days a version update waits, so the fix does not wait for the week. CI's frozen
   install still refuses a version younger than three days, so a fix that young fails CI until
   it is three days old and CI runs again.
+  The organization's code security configuration turns both settings on in every new
+  repository, so none starts without them, and enforces them, so the repository's owner cannot
+  switch them off; only an organization admin or security manager changes the configuration.
+  The person turns them on in a repository made before the configuration, or transferred
+  into the organization.
 - **The package manager is pinned by hash.** `packageManager` in `package.json` names
   pnpm with the sha512 of its tarball, and Corepack, which ships with Node, refuses a
   download whose hash differs. No action installs pnpm: the one that would reads the
