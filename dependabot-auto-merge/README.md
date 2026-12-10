@@ -137,9 +137,10 @@ and fails the job at the end, naming the refused runs.
 > it was first judged by.
 
 [`rerun`](rerun/action.yml) needs the job token's `actions: write`, the right GitHub requires to
-re-run. The same right lets the token re-run any run of the repository, cancel runs, delete runs
-with their logs, artifacts and caches, start any workflow that has `workflow_dispatch`, disable
-and enable workflows, and approve the runs of a fork's pull request. So the job runs on a machine
+re-run. GitHub's table of the permissions of apps gives the same right more: re-run any run of
+the repository, any of its jobs or its failed jobs; approve, cancel, force-cancel and delete a
+run; delete a run's logs, an artifact and caches; disable and enable a workflow; create a
+`workflow_dispatch` event; set the OIDC subject claim customization. So the job runs on a machine
 of its own, where no npm code ran, and runs `gh` alone. [`rerun.sh`](rerun/rerun.sh) takes run
 ids alone and re-runs them only when GitHub, asked in that job, names each one a `pull_request`
 run of `dependabot[bot]` on the repository's own branch whose commit is the head of an open pull
