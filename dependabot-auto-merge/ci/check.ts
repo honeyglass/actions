@@ -7,17 +7,18 @@
  */
 import { isRefusal } from '@honeyglass/utils/ts';
 import type { Refusal } from '@honeyglass/utils/ts';
-import { verdictOf } from '../core/verdict.ts';
-import type { ChangedFile, Commit, Verdict } from '../types.ts';
-import { requested } from './github.ts';
+import { landing } from '../../supply-check/core/paths.ts';
+import { pullRequestFault, verdictOf } from '../core/verdict.ts';
+import type { ChangedFile, ChangedFileContent, Commit, Verdict } from '../types.ts';
+import { requested, requestedText } from './github.ts';
 import type { Api } from './github.ts';
 import { CommitsSchema, FilesSchema } from './github.schema.ts';
 import type { Event } from './github.schema.ts';
 import { requiredChecksOf } from './rules.ts';
 
 /**
- * The verdict on the event's pull request, checked against its commits; a merge only once the
- * default branch is known to require a check.
+ * The verdict on the event's pull request, checked against its commits and the text of its
+ * changed manifests and lockfiles; a merge only once the default branch is known to require a check.
  *
  * @param api - the base URL and the job's token
  * @param repository - the repository as owner/name
@@ -41,10 +42,52 @@ export const checked = async (
     head: pr.head.sha,
     defaultBranch: repo.default_branch,
   };
-  const verdict = verdictOf(pullRequest, commits, files);
+  // A pull request the verdict leaves to the person whatever its texts hold costs no request.
+  const isRead = pullRequestFault(pullRequest, commits, files) === undefined;
+  const changes = isRead ? await changesOf(api, repository, commits, files) : [];
+  if (isRefusal(changes)) return changes;
+  const verdict = await verdictOf(pullRequest, commits, files, changes);
   if (verdict.merge === false) return verdict;
   const required = await requiredChecksOf(api, repository, pullRequest.base);
   return isRefusal(required) ? required : verdict;
+};
+
+/**
+ * The text of each changed file at the commit's parent and at the commit, for a pull request
+ * whose one commit has one parent and changes only modified manifests and lockfiles.
+ *
+ * GitHub's files list may leave out the patch of a large lockfile, so the check reads both files
+ * whole. A path that does not stay as it is below the contents URL, which git never writes, is
+ * not read, and the verdict leaves its pull request to the person.
+ */
+const changesOf = async (
+  api: Api,
+  repository: string,
+  commits: Commit[],
+  files: ChangedFile[],
+): Promise<ChangedFileContent[] | Refusal> => {
+  const [commit] = commits;
+  const [parent] = commit?.parents ?? [];
+  if (commit === undefined || parent === undefined) return [];
+  const changes: ChangedFileContent[] = [];
+  for (const { path } of files) {
+    if (landing('', path) !== path) continue;
+    const before = await textAt(api, repository, path, parent);
+    if (isRefusal(before)) return before;
+    const after = await textAt(api, repository, path, commit.sha);
+    if (isRefusal(after)) return after;
+    changes.push({ path, before, after });
+  }
+  return changes;
+};
+
+// A file's text at a commit, through the contents API.
+const textAt = (api: Api, repository: string, path: string, sha: string) => {
+  const encoded = path.split('/').map(encodeURIComponent).join('/');
+  return requestedText(
+    api,
+    `/repos/${repository}/contents/${encoded}?ref=${encodeURIComponent(sha)}`,
+  );
 };
 
 // The pull request's commits as the verdict reads them.
@@ -56,11 +99,11 @@ const commitsOf = async (
   const path = `/repos/${repository}/pulls/${number}/commits?per_page=100`;
   const commits = await requested(api, 'GET', path, CommitsSchema);
   if (isRefusal(commits)) return commits;
-  return commits.map(({ sha, author, commit }) => ({
+  return commits.map(({ sha, author, commit, parents }) => ({
     sha,
     author: author?.login ?? null,
     verified: commit.verification.verified,
-    message: commit.message,
+    parents: parents.map(parent => parent.sha),
   }));
 };
 

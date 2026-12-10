@@ -4,7 +4,8 @@
  *
  * PullRequest: the fields of the pull request event the check decides by.
  * Commit, ChangedFile: one commit and one changed file of the pull request, as GitHub's API lists them.
- * Update: one dependency the commit's metadata names, and how its version moves.
+ * ChangedFileContent: one changed file with its text at the commit's parent and at the commit.
+ * Update: one version a lockfile adds, the version below it it moves from, and the update type.
  * Verdict: merge once the required checks pass, or leave the pull request to the person, and why.
  * CheckRun, ChecksState: one check run of a commit, and where the required checks stand.
  * WorkflowRun, Reruns: one workflow run of a commit, and the runs the rerun workflow re-runs.
@@ -22,22 +23,33 @@ export type PullRequest = {
     head: string;
     defaultBranch: string;
 };
-/** A commit: its id, the GitHub login of its author or null, whether GitHub verified its signature, its message. */
+/** A commit: its id, the GitHub login of its author or null, whether GitHub verified its signature, its parents' ids. */
 export type Commit = {
     sha: string;
     author: string | null;
     verified: boolean;
-    message: string;
+    parents: string[];
 };
 /** A changed file: its path in the repository, and whether it was added, modified, removed or renamed. */
 export type ChangedFile = {
     path: string;
     status: string;
 };
-/** A dependency of the commit's metadata, and its update type, such as 'version-update:semver-patch'. */
+/** A changed file: its path, its text at the commit's parent, and its text at the commit. */
+export type ChangedFileContent = {
+    path: string;
+    before: string;
+    after: string;
+};
+/**
+ * A package of a lockfile, the version it moves from and the one it moves to, and the update type
+ * in Dependabot's words, such as 'version-update:semver-patch'.
+ */
 export type Update = {
     name: string;
-    updateType: string | undefined;
+    from: string;
+    to: string;
+    updateType: string;
 };
 /** Merge, with the updates that allow it; or no merge, with the reason the person reads. */
 export type Verdict = {

@@ -30,10 +30,8 @@ export const CommitsSchema = z.array(
   z.object({
     sha: z.string(),
     author: z.object({ login: z.string() }).nullable(),
-    commit: z.object({
-      message: z.string(),
-      verification: z.object({ verified: z.boolean() }),
-    }),
+    commit: z.object({ verification: z.object({ verified: z.boolean() }) }),
+    parents: z.array(z.object({ sha: z.string() })),
   }),
 );
 

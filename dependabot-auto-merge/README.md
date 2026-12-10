@@ -1,11 +1,27 @@
 # dependabot-auto-merge
 
 Two actions, one per job, merge a pull request Dependabot opened and pushed, when it changes only
-`package.json` and `pnpm-lock.yaml` and every update in it moves a minor or patch version, once the
-checks the default branch requires pass, the supply check among them. Everything else waits for
-the person: a major version, an update without a type, an update of a GitHub Action, a push by
+`package.json` and `pnpm-lock.yaml` and every version its lockfiles add moves a minor or patch
+version, once the checks the default branch requires pass, the supply check among them. Everything
+else waits for the person: a major version, a package new to the lockfile, a version that moves
+down, a `package.json` change beyond its dependency values, an update of a GitHub Action, a push by
 someone else, a second commit, a commit GitHub did not verify, another target branch, a required
 check that failed, after at most one re-run by the [rerun workflow](#the-rerun-workflow).
+
+The check reads each changed `pnpm-lock.yaml` and `package.json` at the commit's parent and at the
+commit, so a security update, whose commit names no update type, is judged as a weekly one is.
+Each version a lockfile adds is judged against the highest version of its package below it, and
+each dependency of an importer or of a package against the version that importer or package used
+at the parent, by npm's caret range, so 0.3.1 to 0.4.0 counts as a major version. A `package.json` passes only when
+it changes nothing but values of `dependencies`, `devDependencies` and `optionalDependencies`, each
+to the specifier its lockfile records. The rules stand in [`core/lockfile.ts`](core/lockfile.ts)
+and [`core/manifest.ts`](core/manifest.ts).
+
+> [!WARNING]
+> Every version a lockfile adds counts, a sub-dependency's too. A weekly update or a security fix
+> that brings in a package new to the lockfile, moves a sub-dependency to another major version,
+> or lets a package depend on one it did not use before, even one the lockfile holds, waits for
+> the person.
 
 ## Why a GitHub App merges
 
@@ -58,8 +74,8 @@ jobs:
       merge: ${{ steps.check.outputs.merge }}
     steps:
       # Pinned to a pushed commit of honeyglass/actions whose CI was green, as ci.yml pins the
-      # supply check. The check allows only minor and patch updates of package.json and
-      # pnpm-lock.yaml; see its README.
+      # supply check. The check allows only the minor and patch versions pnpm-lock.yaml moves,
+      # and package.json values the lockfile records; see its README.
       - id: check
         uses: honeyglass/actions/dependabot-auto-merge/check@<commit>
   # A machine of its own, where no npm code ran, holds the merge app's key.

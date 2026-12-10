@@ -1,4 +1,4 @@
 export { ALLOWED_FILES, ALLOWED_UPDATES, DEPENDABOT, verdictOf } from "./core/verdict.js";
-export { updatesOf } from "./core/metadata.js";
+export { updatesOf } from "./core/lockfile.js";
 export { ACTIONS_APP_ID, rulesetsOf } from "./core/rulesets.js";
 export { rerunsOf } from "./core/reruns.js";

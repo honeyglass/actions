@@ -5,6 +5,7 @@
  * FETCH_MS: how long a request may wait for GitHub's answer.
  * apiOf: the API's base URL and the token from the environment, or a refusal.
  * requested: the answer of one request, or the refusal.
+ * requestedText: a file's text as GitHub's raw media type serves it, or the refusal.
  *
  * The API's base URL comes from GITHUB_API_URL, which GitHub's runner sets, so a test can point
  * the program at a server of its own. The program organization makes its requests through it too,
@@ -12,13 +13,18 @@
  *
  * @example const commits = await requested(api, 'GET', `/repos/${repository}/pulls/7/commits`, CommitsSchema)
  */
-import { $try, isRefusal, parseJson, quoted } from '@honeyglass/utils/ts';
+import { $try, isRefusal, parseJson, quoted, trySync$ } from '@honeyglass/utils/ts';
 export const STEP = 'dependabot auto-merge';
 /** Thirty seconds, so an API that hangs fails the job instead of holding it. */
 export const FETCH_MS = 30_000;
 const GITHUB_API = 'https://api.github.com';
 // The token goes to GitHub, or to a server on this machine, as a test runs one.
 const LOOPBACK = /^http:\/\/127\.0\.0\.1:\d{1,5}$/;
+const JSON_MEDIA = 'application/vnd.github+json';
+const RAW_MEDIA = 'application/vnd.github.raw+json';
+// 100 MiB, the largest file GitHub's contents API serves, with the raw media type alone
+// (https://docs.github.com/en/rest/repos/contents); no answer of GitHub's is larger.
+const ANSWER_BYTES = 100 * 1024 * 1024;
 /**
  * The API's base URL and the token, or a refusal for a URL that would send the token elsewhere.
  *
@@ -54,30 +60,73 @@ export const apiOf = (env, step) => {
  */
 export const requested = async (api, method, path, schema, body) => {
     const url = `${api.url}${path}`;
-    const answered = await answerOf(api, method, url, body);
+    const answered = await answerOf(api, method, url, JSON_MEDIA, body);
     if (isRefusal(answered))
         return answered;
     if (answered.status >= 300)
         return statusRefusal(api.step, method, url, answered);
-    const text = answered.status === 204 ? 'null' : answered.text;
+    const text = answered.status === 204 ? 'null' : new TextDecoder().decode(answered.bytes);
     const answer = await parseJson(text, schema);
     if (isRefusal(answer))
         return { ...answer, step: api.step, reason: `${method} ${url}: ${answer.reason}` };
     return answer;
 };
-// GitHub's status and text for one request, or the refusal when no answer came.
-const answerOf = async (api, method, url, body) => {
-    const init = { method, headers: headersOf(api.token), signal: AbortSignal.timeout(FETCH_MS) };
+/**
+ * The text of the file GitHub serves on `path` with the raw media type, through the same checks
+ * and refusals as `requested`, or a refusal for an answer that is no UTF-8.
+ *
+ * @param api - the base URL and the token
+ * @param path - the path below the base URL, its values encoded by the caller
+ * @returns the text, or the refusal
+ */
+export const requestedText = async (api, path) => {
+    const url = `${api.url}${path}`;
+    const answered = await answerOf(api, 'GET', url, RAW_MEDIA);
+    if (isRefusal(answered))
+        return answered;
+    if (answered.status >= 300)
+        return statusRefusal(api.step, 'GET', url, answered);
+    const utf8 = new TextDecoder('utf-8', { fatal: true });
+    const { data: text, error } = trySync$(() => utf8.decode(answered.bytes));
+    return error === null
+        ? text
+        : answerRefusal(api.step, `GET ${url} answered no UTF-8 text`, error);
+};
+// GitHub's status and body for one request, or the refusal when no answer came or a larger one
+// than GitHub serves.
+const answerOf = async (api, method, url, accept, body) => {
+    const headers = headersOf(api.token, accept);
+    const init = { method, headers, signal: AbortSignal.timeout(FETCH_MS) };
     const sent = body === undefined ? init : { ...init, body: JSON.stringify(body) };
     const { data, error } = await $try(async () => {
         const response = await fetch(url, sent);
-        return { status: response.status, text: await response.text() };
+        return { status: response.status, bytes: await bytesOf(response) };
     });
-    return error === null ? data : unreached(api.step, method, url, error);
+    if (error !== null)
+        return unreached(api.step, method, url, error);
+    const { status, bytes } = data;
+    if (bytes === undefined) {
+        const reason = `${method} ${url} answered more than ${ANSWER_BYTES} bytes`;
+        return answerRefusal(api.step, reason, `status ${status}`);
+    }
+    return { status, bytes };
 };
-// GitHub's JSON in the API version the program reads; GitHub refuses a request without a User-Agent.
-const headersOf = (token) => ({
-    accept: 'application/vnd.github+json',
+// The body's bytes, or undefined once they pass ANSWER_BYTES, as the rest is then not read.
+const bytesOf = async (response) => {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of response.body ?? []) {
+        size += chunk.byteLength;
+        if (size > ANSWER_BYTES)
+            return undefined;
+        chunks.push(chunk);
+    }
+    return Buffer.concat(chunks);
+};
+// GitHub's answer in `accept`, in the API version the program reads; GitHub refuses a request
+// without a User-Agent.
+const headersOf = (token, accept) => ({
+    accept,
     'content-type': 'application/json',
     'x-github-api-version': '2022-11-28',
     'user-agent': 'honeyglass-actions',
@@ -90,7 +139,16 @@ const unreached = (step, method, url, cause) => ({
     next: 're-run the job in a few minutes',
     cause,
 });
-const statusRefusal = (step, method, url, { status, text }) => {
+// An answer GitHub would not give: the person looks at the file the pull request changes.
+const answerRefusal = (step, reason, cause) => ({
+    kind: 'ask',
+    step,
+    reason,
+    next: 'ask the person to look at the pull request, which the check could not read whole',
+    cause,
+});
+const statusRefusal = (step, method, url, { status, bytes }) => {
+    const text = new TextDecoder().decode(bytes);
     const reason = `GitHub answered ${status} to ${method} ${url}`;
     if (status >= 500)
         return {

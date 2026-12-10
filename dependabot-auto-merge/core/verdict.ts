@@ -5,20 +5,24 @@
  * ALLOWED_UPDATES: the update types that merge without the person.
  * ALLOWED_FILES: the file names a pull request may change and still merge without the person.
  * verdictOf: merge, or the first reason the pull request is left to the person.
+ * pullRequestFault: the first such reason that the texts of its files take no part in.
  *
  * Everything the lists do not name is left to the person: another author or sender, another target
  * branch, a second commit, a commit GitHub did not verify, a file beside the manifests and the
- * lockfile, a major version, an update without a type.
+ * lockfile, a commit with another number of parents than one, a major version, a version or
+ * lockfile change the rule of './lockfile.ts' does not name, a package.json change beyond the
+ * values its lockfile records.
  *
- * @example const verdict = verdictOf(pullRequest, commits, files)
+ * @example const verdict = await verdictOf(pullRequest, commits, files, changes)
  */
 import { quoted, shown } from '@honeyglass/utils/ts';
-import type { ChangedFile, Commit, PullRequest, Verdict } from '../types.ts';
-import { updatesOf } from './metadata.ts';
+import type { ChangedFile, ChangedFileContent, Commit, PullRequest, Verdict } from '../types.ts';
+import { updatesOf } from './lockfile.ts';
+import { manifestFault } from './manifest.ts';
 
 export const DEPENDABOT = 'dependabot[bot]';
 
-/** Minor and patch versions; a major one, and an update Dependabot gives no type, wait for the person. */
+/** Minor and patch versions, as the lockfile shows them; a major one waits for the person. */
 export const ALLOWED_UPDATES: readonly string[] = [
   'version-update:semver-minor',
   'version-update:semver-patch',
@@ -35,47 +39,81 @@ const FILES_PAGE = 100;
 
 /**
  * Merge when Dependabot opened the pull request against the default branch and pushed its head,
- * with one commit of its own that GitHub verified, that changes only manifests and the lockfile,
- * and every dependency it updates moves a minor or patch version.
+ * with one commit of its own that GitHub verified, that changes only manifests and lockfiles,
+ * every version its lockfiles add moves a minor or patch version, and each package.json changes
+ * only the values its lockfile records.
  *
  * The author of a commit is the email its writer chose, so the sender of the event, whom GitHub
  * names, decides who pushed. Dependabot writes one commit and replaces it on a rebase, so a
  * second commit is someone else's. The commit must be the head the event names, so the merge
- * merges the commit judged here.
+ * merges the commit judged here. Its one parent is the state the texts of `changes` start from.
  *
  * @param pullRequest - the pull request as the event names it
  * @param commits - its commits, as GitHub's API lists them
  * @param files - its changed files, as GitHub's API lists them
+ * @param changes - each changed file's text at the commit's parent and at the commit
  * @returns the verdict
  */
-export const verdictOf = (
+export const verdictOf = async (
   pullRequest: PullRequest,
   commits: Commit[],
   files: ChangedFile[],
-): Verdict => {
+  changes: ChangedFileContent[],
+): Promise<Verdict> => {
+  const fault = pullRequestFault(pullRequest, commits, files);
+  if (fault !== undefined) return left(fault);
+  const unread = files.find(({ path }) => changes.every(change => change.path !== path));
+  if (unread !== undefined) return left(`the check holds no text of ${quoted(unread.path)}`);
+  // Only the texts of the files GitHub listed count, each judged once.
+  const read = files.flatMap(({ path }) => changes.find(change => change.path === path) ?? []);
+  const updates = await updatesOf(read);
+  if (typeof updates === 'string') return left(updates);
+  // A merge needs at least one judged update; a pull request without a changed lockfile has none.
+  if (updates.length === 0) return left('it changes no pnpm-lock.yaml, so no update was judged');
+  const outside = updates.find(({ updateType }) => !ALLOWED_UPDATES.includes(updateType));
+  if (outside !== undefined) {
+    const { name, from, to, updateType } = outside;
+    const move = `${quoted(name)} ${from} → ${to}`;
+    return left(`${move} is ${quoted(updateType)}, and only minor and patch versions merge`);
+  }
+  const manifest = await manifestFault(read);
+  return manifest === undefined ? { merge: true, updates } : left(manifest);
+};
+
+/**
+ * Why the pull request is left to the person before the texts of its files count, or undefined
+ * when its author, sender, branch, commit and changed files are the ones Dependabot writes.
+ *
+ * A caller reads the texts only when this answers undefined, so a pull request it leaves to the
+ * person costs no request.
+ *
+ * @param pullRequest - the pull request as the event names it
+ * @param commits - its commits, as GitHub's API lists them
+ * @param files - its changed files, as GitHub's API lists them
+ * @returns the reason, or undefined
+ */
+export const pullRequestFault = (
+  pullRequest: PullRequest,
+  commits: Commit[],
+  files: ChangedFile[],
+): string | undefined => {
   const { author, sender, base, head, defaultBranch } = pullRequest;
-  if (author !== DEPENDABOT) return left(`it was opened by ${shown(author)}, not ${DEPENDABOT}`);
-  if (sender !== DEPENDABOT)
-    return left(`its event was sent by ${shown(sender)}, not ${DEPENDABOT}`);
+  if (author !== DEPENDABOT) return `it was opened by ${shown(author)}, not ${DEPENDABOT}`;
+  if (sender !== DEPENDABOT) return `its event was sent by ${shown(sender)}, not ${DEPENDABOT}`;
   if (base !== defaultBranch)
-    return left(`it targets ${shown(base)}, not the default branch ${shown(defaultBranch)}`);
+    return `it targets ${shown(base)}, not the default branch ${shown(defaultBranch)}`;
   const [commit] = commits;
   if (commit === undefined || commits.length > 1)
-    return left(`it holds ${commits.length} commits, and Dependabot writes one`);
-  if (commit.sha !== head) return left('its commit is not the head commit the event names');
+    return `it holds ${commits.length} commits, and Dependabot writes one`;
+  if (commit.sha !== head) return 'its commit is not the head commit the event names';
   if (commit.author !== DEPENDABOT)
-    return left(`its commit is by ${shown(commit.author ?? 'no GitHub user')}, not ${DEPENDABOT}`);
-  if (commit.verified === false) return left("GitHub did not verify its commit's signature");
+    return `its commit is by ${shown(commit.author ?? 'no GitHub user')}, not ${DEPENDABOT}`;
+  if (commit.verified === false) return "GitHub did not verify its commit's signature";
   const outsideFile = fileOutside(files);
-  if (outsideFile !== undefined) return left(outsideFile);
-  const updates = updatesOf(commit.message);
-  if (typeof updates === 'string') return left(updates);
-  const outside = updates.find(({ updateType }) => !ALLOWED_UPDATES.includes(updateType ?? ''));
-  if (outside !== undefined) {
-    const type = outside.updateType === undefined ? 'no update type' : quoted(outside.updateType);
-    return left(`${quoted(outside.name)} has ${type}, and only minor and patch versions merge`);
-  }
-  return { merge: true, updates };
+  if (outsideFile !== undefined) return outsideFile;
+  if (commit.parents.length !== 1)
+    return `its commit has ${commit.parents.length} parents, and Dependabot's has one`;
+  return undefined;
 };
 
 // Why a changed file is not one the list allows, or undefined when each is: a manifest or the

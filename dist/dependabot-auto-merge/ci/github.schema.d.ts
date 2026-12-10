@@ -42,11 +42,13 @@ export declare const CommitsSchema: z.ZodArray<z.ZodObject<{
         login: z.ZodString;
     }, z.core.$strip>>;
     commit: z.ZodObject<{
-        message: z.ZodString;
         verification: z.ZodObject<{
             verified: z.ZodBoolean;
         }, z.core.$strip>;
     }, z.core.$strip>;
+    parents: z.ZodArray<z.ZodObject<{
+        sha: z.ZodString;
+    }, z.core.$strip>>;
 }, z.core.$strip>>;
 export declare const BranchRulesSchema: z.ZodArray<z.ZodObject<{
     type: z.ZodString;

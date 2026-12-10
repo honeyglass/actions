@@ -172,8 +172,8 @@ const output = async (path, line) => {
 const verdictLine = (verdict) => {
     if (verdict.merge === false)
         return `no merge, left to the person: ${verdict.reason}`;
-    const names = verdict.updates.map(({ name }) => quoted(name)).join(', ');
-    return `merge once the required checks pass: each update is a minor or patch version: ${names}`;
+    const moves = verdict.updates.map(({ name, from, to, updateType }) => `${quoted(name)} ${from} → ${to} (${updateType.replace('version-update:semver-', '')})`);
+    return `merge once the required checks pass: each update is a minor or patch version: ${moves.join(', ')}`;
 };
 const usageRefusal = (args) => ({
     kind: 'fix',

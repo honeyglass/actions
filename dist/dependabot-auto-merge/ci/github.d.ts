@@ -33,3 +33,12 @@ export declare const apiOf: (env: NodeJS.ProcessEnv, step: string) => Api | Refu
  * @returns the answer, or the refusal
  */
 export declare const requested: <Value>(api: Api, method: string, path: string, schema: z.ZodType<Value>, body?: unknown) => Promise<Value | Refusal>;
+/**
+ * The text of the file GitHub serves on `path` with the raw media type, through the same checks
+ * and refusals as `requested`, or a refusal for an answer that is no UTF-8.
+ *
+ * @param api - the base URL and the token
+ * @param path - the path below the base URL, its values encoded by the caller
+ * @returns the text, or the refusal
+ */
+export declare const requestedText: (api: Api, path: string) => Promise<string | Refusal>;

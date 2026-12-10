@@ -18,10 +18,11 @@ minus the listed files. How to run it as an action or a package:
 
 ## dependabot-auto-merge
 
-Merges a Dependabot pull request whose updates are all minor or patch versions once the required
-checks pass; a GitHub App of its own merges, as the default branch's ruleset lets no one else.
-A scheduled workflow re-runs the failed runs of any open Dependabot pull request once, when its
-versions are old enough for the install's release age, then the auto-merge run.
+Merges a Dependabot pull request, a security update included, whose lockfile moves only minor or
+patch versions once the required checks pass; a GitHub App of its own merges, as the default
+branch's ruleset lets no one else. A scheduled workflow re-runs the failed runs of any open
+Dependabot pull request once, when its versions are old enough for the install's release age,
+then the auto-merge run.
 How to run them, and the repository settings they need:
 [dependabot-auto-merge/README.md](dependabot-auto-merge/README.md).
 
