@@ -33,8 +33,8 @@ const TEMPLATE_WORKSPACE = `# pnpm reads its settings from this file, not from p
 
 # A version has to be three days old before pnpm resolves it. A compromised release is
 # usually found and pulled within hours, so a fresh one never reaches this repository.
-# Dependabot waits the same three days before it opens a pull request, see
-# .github/dependabot.yml.
+# Dependabot waits the same three days before it opens a pull request for a version
+# update, see .github/dependabot.yml.
 minimumReleaseAge: 4320
 
 # No dependency runs an install script. pnpm blocks them unless a package is approved

@@ -54,8 +54,19 @@ and its README lists them with the steps only the person does in the browser.
   repositories the person installed it on. Otherwise a stolen token with write access, or a
   workflow whose token can write, could put code on the default branch or move a tag to other
   code, and every workflow that pins it would run that code.
-- **Dependabot moves the pins forward weekly.** A pin nobody updates rots, and a rotten
-  pin is an action that no longer gets its fixes.
+- **Dependabot moves the pins forward weekly, within their major version.** A pin nobody
+  updates rots, and a rotten pin is an action that no longer gets its fixes. `ignore` in
+  `.github/dependabot.yml` keeps the version updates of actions and packages from proposing a
+  major version, because the person merges only minor and patch versions and raises a major
+  version by hand when it is needed. A security update comes only for an npm package and is
+  not held to this: GitHub raises no alert for an action pinned by commit id.
+- **Dependabot answers an alert with a pull request at once.** With Dependabot alerts and
+  security updates, two settings the person turns on for each repository on GitHub, Dependabot
+  opens a pull request as soon as GitHub reports a known vulnerability in an npm package of
+  `pnpm-lock.yaml` and a fixed version exists, outside the weekly schedule and without the
+  three days a version update waits, so the fix does not wait for the week. CI's frozen
+  install still refuses a version younger than three days, so a fix that young fails CI until
+  it is three days old and CI runs again.
 - **The package manager is pinned by hash.** `packageManager` in `package.json` names
   pnpm with the sha512 of its tarball, and Corepack, which ships with Node, refuses a
   download whose hash differs. No action installs pnpm: the one that would reads the
@@ -63,11 +74,11 @@ and its README lists them with the steps only the person does in the browser.
 - **Dependencies install frozen and three days late.** `pnpm install --frozen-lockfile`
   refuses when the lockfile and `package.json` disagree, and every package in the
   lockfile carries its integrity hash. `minimumReleaseAge` in `pnpm-workspace.yaml`
-  keeps pnpm from resolving a version younger than three days, and Dependabot waits
-  the same three days before it opens a pull request, because a compromised release
-  is usually found and pulled within hours. `blockExoticSubdeps` lets only a
-  dependency named in `package.json` come from a git repository or a tarball URL, and
-  `trustPolicy: no-downgrade` fails the install when a version carries weaker proof of
+  keeps pnpm from resolving a version younger than three days, and Dependabot waits the
+  same three days before it opens a pull request for a version update, because a
+  compromised release is usually found and pulled within hours. `blockExoticSubdeps` lets
+  only a dependency named in `package.json` come from a git repository or a tarball URL,
+  and `trustPolicy: no-downgrade` fails the install when a version carries weaker proof of
   its origin than the versions before it, which is what a stolen npm token looks like.
   The three days hold only for versions from the npm registry: a `github:` dependency
   and an action are held by their commit id alone.
