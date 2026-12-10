@@ -8,6 +8,10 @@
  * `wait [--interval-ms <ms>] [--timeout-ms <ms>]` waits for the required checks of the head commit
  * and appends `passed=true` or `passed=false`. The merge is not this program's: merge/merge.sh
  * runs it in a job of its own, where no npm code runs beside the merge app's key.
+ * `find-reruns` runs in the rerun workflow's scheduled job with its read-only GITHUB_TOKEN: it
+ * appends the ids of the runs of Dependabot's open pull requests to re-run, as `rerun=<id>...` and
+ * `rerun-failed-jobs=<id>...`, to the file GITHUB_OUTPUT names. The re-run is not this program's:
+ * rerun/rerun.sh runs it in a job of its own, where no npm code runs beside the token that re-runs.
  * `setup <owner/name> -- <check>...` runs once per repository, with an admin's GITHUB_TOKEN: it
  * writes the ruleset 'main: required checks', one line. The organization's rulesets come from the
  * program organization.
@@ -23,10 +27,11 @@ import { setUp } from "../../organization/ci/setup.js";
 import { fenced } from "../../supply-check/ci/fence.js";
 import { rulesetsOf } from "../core/rulesets.js";
 import { checked } from "./check.js";
+import { found } from "./find.js";
 import { apiOf, STEP } from "./github.js";
 import { EventSchema } from "./github.schema.js";
 import { waited } from "./wait.js";
-const USAGE = "'dependabot-auto-merge check|wait [--interval-ms <ms>] [--timeout-ms <ms>]' in a pull request's job, or 'dependabot-auto-merge setup <owner/name> -- <check>...'";
+const USAGE = "'dependabot-auto-merge check|wait [--interval-ms <ms>] [--timeout-ms <ms>]' in a pull request's job, 'dependabot-auto-merge find-reruns' in the rerun workflow's job, or 'dependabot-auto-merge setup <owner/name> -- <check>...'";
 // The exit code of a refusal; every other answer exits 0.
 const REFUSED = 2;
 const REPOSITORY = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
@@ -67,6 +72,8 @@ const linesOf = async (args, env) => {
             const timing = timingOf(rest);
             return timing === undefined ? usageRefusal(args) : waitLines(api, env, timing);
         }
+        case 'find-reruns':
+            return rest.length === 0 ? findLines(api, env) : usageRefusal(args);
         case 'setup':
             return setupLines(api, args);
         default:
@@ -99,6 +106,22 @@ const waitLines = async (api, env, timing) => {
     return [
         isPassed ? 'the required checks passed' : `no merge, left to the person: ${state.reason}`,
     ];
+};
+// The runs to re-run as one line, written to the step's outputs too.
+const findLines = async (api, env) => {
+    const repository = env['GITHUB_REPOSITORY'] ?? '';
+    const outputPath = env['GITHUB_OUTPUT'] ?? '';
+    if (REPOSITORY.test(repository) === false || outputPath === '')
+        return scheduleRefusal();
+    const reruns = await found(api, repository, Date.now());
+    if (isRefusal(reruns))
+        return reruns;
+    const rerun = reruns.rerun.join(' ');
+    const rerunFailedJobs = reruns.rerunFailedJobs.join(' ');
+    const written = await output(outputPath, `rerun=${rerun}\nrerun-failed-jobs=${rerunFailedJobs}`);
+    if (isRefusal(written))
+        return { ...written, state: 'Nothing was re-run.' };
+    return [`rerun: ${rerun || 'none'}; rerun-failed-jobs: ${rerunFailedJobs || 'none'}`];
 };
 const setupLines = async (api, args) => {
     const [, repository = '', end, ...checks] = args;
@@ -164,6 +187,12 @@ const jobRefusal = () => ({
     reason: 'the command runs in a pull request job, which sets GITHUB_REPOSITORY, GITHUB_EVENT_PATH and GITHUB_OUTPUT',
     next: "run the action dependabot-auto-merge in a workflow on 'pull_request'",
 });
+const scheduleRefusal = () => ({
+    kind: 'fix',
+    step: STEP,
+    reason: 'the command runs in a job, which sets GITHUB_REPOSITORY and GITHUB_OUTPUT',
+    next: 'run the action dependabot-auto-merge/find-reruns in the workflow dependabot-rerun.yml',
+});
 const eventRefusal = (path, cause) => ({
     kind: 'bug',
     step: STEP,
@@ -179,11 +208,11 @@ const outputRefusal = (path, cause) => ({
     state: 'Nothing was merged.',
     cause,
 });
-// The maintainer's to fix: the program threw, so the pull request went unjudged.
+// The maintainer's to fix: the program threw, so its command gave no answer.
 const bugRefusal = (cause) => ({
     kind: 'bug',
     step: STEP,
-    reason: 'the program threw, so the pull request went unjudged',
+    reason: 'the program threw, so its command gave no answer',
     next: 'tell the person, who reports it at honeyglass/actions with the cause',
     cause,
 });

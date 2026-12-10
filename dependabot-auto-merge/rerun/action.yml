@@ -1,0 +1,32 @@
+# The re-run of Dependabot auto-merge's rerun workflow as a step: it re-runs the runs find-reruns
+# named, each only when GitHub names it a pull_request run of dependabot[bot].
+#
+# It runs in a job of its own, after find-reruns, so no npm code ran on this machine where the
+# token that may re-run is. It installs nothing and reads no text from outside: gh, which GitHub's
+# runner ships, reads each run's actor and event and does each re-run, from rerun.sh. A re-run
+# keeps the run's actor, event and commit, so it runs with Dependabot's privileges as before.
+name: dependabot-auto-merge-rerun
+description: Re-runs the runs of Dependabot's pull requests that find-reruns named.
+
+inputs:
+  rerun:
+    description: The ids of the runs to re-run whole, one space between two.
+    required: false
+    default: ''
+  rerun-failed-jobs:
+    description: The ids of the runs whose failed jobs to re-run, one space between two.
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    # The values reach the script as variables, never as text inside it, so no value runs as code.
+    # The job's token re-runs, which the caller grants as actions: write.
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPOSITORY: ${{ github.repository }}
+        RERUN: ${{ inputs.rerun }}
+        RERUN_FAILED_JOBS: ${{ inputs.rerun-failed-jobs }}
+      run: bash "$GITHUB_ACTION_PATH/rerun.sh"

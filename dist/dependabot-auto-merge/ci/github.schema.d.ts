@@ -5,6 +5,8 @@
  * CommitsSchema, FilesSchema: the commits and the changed files of a pull request.
  * BranchRulesSchema: the rules in force on a branch, with the checks a status check rule requires.
  * CheckRunsSchema: the check runs of a commit, each with its app, state and outcome.
+ * PullRequestsSchema, WorkflowRunsSchema: a page of the open pull requests, and of a commit's
+ * workflow runs, for the fields the rerun workflow decides by; titles and texts are dropped.
  * Event: the event as the schema leaves it.
  *
  * @example const event = await parseJson(text, EventSchema)
@@ -63,6 +65,41 @@ export declare const CheckRunsSchema: z.ZodObject<{
         app: z.ZodNullable<z.ZodObject<{
             id: z.ZodNumber;
         }, z.core.$strip>>;
+    }, z.core.$strip>>;
+}, z.core.$strip>;
+export declare const PullRequestsSchema: z.ZodArray<z.ZodObject<{
+    user: z.ZodObject<{
+        login: z.ZodString;
+    }, z.core.$strip>;
+    head: z.ZodObject<{
+        sha: z.ZodString;
+    }, z.core.$strip>;
+    base: z.ZodObject<{
+        ref: z.ZodString;
+        repo: z.ZodObject<{
+            default_branch: z.ZodString;
+        }, z.core.$strip>;
+    }, z.core.$strip>;
+}, z.core.$strip>>;
+export declare const WorkflowRunsSchema: z.ZodObject<{
+    workflow_runs: z.ZodArray<z.ZodObject<{
+        id: z.ZodNumber;
+        head_sha: z.ZodString;
+        event: z.ZodString;
+        actor: z.ZodObject<{
+            login: z.ZodString;
+        }, z.core.$strip>;
+        repository: z.ZodObject<{
+            full_name: z.ZodString;
+        }, z.core.$strip>;
+        head_repository: z.ZodNullable<z.ZodObject<{
+            full_name: z.ZodString;
+        }, z.core.$strip>>;
+        path: z.ZodString;
+        run_attempt: z.ZodNumber;
+        created_at: z.ZodISODateTime;
+        run_started_at: z.ZodISODateTime;
+        conclusion: z.ZodNullable<z.ZodString>;
     }, z.core.$strip>>;
 }, z.core.$strip>;
 export type Event = z.output<typeof EventSchema>;

@@ -17,6 +17,7 @@ updates:
       - /claude/plugin-validate
       - /dependabot-auto-merge/check
       - /dependabot-auto-merge/merge
+      - /dependabot-auto-merge/find-reruns
     # Same fixed time in every repository, Sunday 11:00 in Berlin, so pull requests arrive together.
     schedule:
       interval: weekly

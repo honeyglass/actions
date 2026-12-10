@@ -7,6 +7,7 @@
  * Update: one dependency the commit's metadata names, and how its version moves.
  * Verdict: merge once the required checks pass, or leave the pull request to the person, and why.
  * CheckRun, ChecksState: one check run of a commit, and where the required checks stand.
+ * WorkflowRun, Reruns: one workflow run of a commit, and the runs the rerun workflow re-runs.
  *
  * @example import type { Verdict } from '@honeyglass/actions/dependabot-auto-merge'
  */

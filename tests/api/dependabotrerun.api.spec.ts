@@ -1,0 +1,680 @@
+/**
+ * The rerun workflow of Dependabot auto-merge: the finding rerunsOf at the package's subpath
+ * './dependabot-auto-merge', the command find-reruns of the bin dependabot-auto-merge against a
+ * fake GitHub API on this machine, and rerun.sh with a fake gh on PATH.
+ *
+ * The finding's cases pass an exact clock; the command's cases run on this machine's clock, their
+ * runs a margin of an hour away from each boundary. Run with `pnpm test`, which runs the committed
+ * build in 'dist/'.
+ */
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, beforeEach, describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { rerunsOf } from '@honeyglass/actions/dependabot-auto-merge';
+import type { PullRequest, WorkflowRun } from '@honeyglass/actions/dependabot-auto-merge';
+import { readRefusal } from '@honeyglass/utils/ts';
+import { z } from 'zod';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const MANIFEST = z
+  .object({ bin: z.object({ 'dependabot-auto-merge': z.string() }) })
+  .parse(JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')));
+const BIN = join(ROOT, MANIFEST.bin['dependabot-auto-merge']);
+const scratch = mkdtempSync(join(tmpdir(), 'dependabot-rerun.'));
+after(() => rmSync(scratch, { recursive: true, force: true }));
+
+const REPOSITORY = 'honeyglass/oriko';
+const DEPENDABOT = 'dependabot[bot]';
+const HEAD = 'a'.repeat(40);
+const OTHER_HEAD = 'b'.repeat(40);
+const CI = '.github/workflows/ci.yml';
+const AUTO_MERGE = '.github/workflows/dependabot-auto-merge.yml';
+const STEP = 'dependabot auto-merge';
+const HOUR = 3_600_000;
+// How long after its first attempt GitHub still re-runs a run: 30 days.
+const WINDOW = 30 * 24 * HOUR;
+const FORK = 'outsider/oriko';
+// The supply check's minimumReleaseAge for honeyglass/oriko, in minutes and in milliseconds.
+const AGE = 4320;
+const AGE_MS = AGE * 60_000;
+
+describe('rerunsOf', () => {
+  // The moment the commit reached GitHub, and the moment the release age passed.
+  const PUSHED = Date.parse('2026-12-01T05:17:00Z');
+  const READY = PUSHED + AGE_MS;
+
+  const pullRequest = (fields: Partial<Omit<PullRequest, 'sender'>> = {}) => ({
+    author: DEPENDABOT,
+    base: 'main',
+    head: HEAD,
+    defaultBranch: 'main',
+    ...fields,
+  });
+  const run = (fields: Partial<WorkflowRun> = {}): WorkflowRun => ({
+    id: 1,
+    head: HEAD,
+    event: 'pull_request',
+    actor: DEPENDABOT,
+    repository: REPOSITORY,
+    headRepository: REPOSITORY,
+    path: CI,
+    attempt: 1,
+    createdAt: PUSHED,
+    startedAt: PUSHED,
+    conclusion: 'failure',
+    ...fields,
+  });
+  // CI failed on its first attempt and the auto-merge run succeeded without a merge.
+  const FAILED = [run({ id: 1 }), run({ id: 2, path: AUTO_MERGE, conclusion: 'success' })];
+  // CI's second attempt succeeded after the auto-merge run's attempt.
+  const PASSED = [
+    run({ id: 1, attempt: 2, startedAt: READY + HOUR, conclusion: 'success' }),
+    run({ id: 2, path: AUTO_MERGE, conclusion: 'success' }),
+  ];
+  const NONE = { rerun: [], rerunFailedJobs: [] };
+
+  test('re-runs the failed jobs once the release age passed, to the millisecond', () => {
+    assert.deepEqual(rerunsOf([pullRequest()], FAILED, READY, AGE), {
+      rerun: [],
+      rerunFailedJobs: [1],
+    });
+  });
+
+  test('waits one millisecond before the release age passed', () => {
+    assert.deepEqual(rerunsOf([pullRequest()], FAILED, READY - 1, AGE), NONE);
+  });
+
+  test('counts the age from the earliest run of the commit', () => {
+    const runs = [
+      run({ id: 1 }),
+      run({ id: 3, createdAt: PUSHED + HOUR, startedAt: PUSHED + HOUR }),
+    ];
+    assert.deepEqual(rerunsOf([pullRequest()], runs, READY, AGE).rerunFailedJobs, [1, 3]);
+  });
+
+  test('waits for a commit whose runs GitHub dates after this clock', () => {
+    const future = Date.parse('2027-01-01T00:00:00Z');
+    const runs = [run({ createdAt: future, startedAt: future })];
+    assert.deepEqual(rerunsOf([pullRequest()], runs, READY, AGE), NONE);
+  });
+
+  test('answers none for no pull request and for a pull request without runs', () => {
+    assert.deepEqual(rerunsOf([], FAILED, READY, AGE), NONE);
+    assert.deepEqual(rerunsOf([pullRequest()], [], READY, AGE), NONE);
+  });
+
+  const leftInPass1: [string, Omit<PullRequest, 'sender'>, WorkflowRun[]][] = [
+    ['a run already re-run', pullRequest(), [run({ attempt: 2 })]],
+    ['a run re-run by hand before the age passed', pullRequest(), [run({ attempt: 3 })]],
+    [
+      'a run that started at the moment the age passed',
+      pullRequest(),
+      [run({ id: 1, conclusion: 'success' }), run({ id: 3, startedAt: READY })],
+    ],
+    [
+      'a run that started after the age passed',
+      pullRequest(),
+      [
+        run({ id: 1, conclusion: 'success' }),
+        run({ id: 3, createdAt: READY + HOUR, startedAt: READY + HOUR }),
+      ],
+    ],
+    ['a run of another actor', pullRequest(), [run({ actor: 'ssipahi' })]],
+    ['a run of an actor named like Dependabot', pullRequest(), [run({ actor: 'dependabot' })]],
+    ['a run of another event', pullRequest(), [run({ event: 'push' })]],
+    ['a run of workflow_dispatch', pullRequest(), [run({ event: 'workflow_dispatch' })]],
+    ["a run of Dependabot on a fork's branch", pullRequest(), [run({ headRepository: FORK })]],
+    [
+      'a run whose head repository GitHub no longer knows',
+      pullRequest(),
+      [run({ headRepository: null })],
+    ],
+    ['a run of pull_request_target', pullRequest(), [run({ event: 'pull_request_target' })]],
+    ['a run of another commit', pullRequest(), [run({ head: OTHER_HEAD })]],
+    ['a run that was cancelled', pullRequest(), [run({ conclusion: 'cancelled' })]],
+    ['a run still running', pullRequest(), [run({ conclusion: null })]],
+    ['an auto-merge run that failed', pullRequest(), [run({ path: AUTO_MERGE })]],
+    ['a pull request by another author', pullRequest({ author: 'ssipahi' }), FAILED],
+    ['a pull request by a login like Dependabot', pullRequest({ author: 'dependabot' }), FAILED],
+    ['a pull request by a login in other case', pullRequest({ author: 'Dependabot[bot]' }), FAILED],
+    ['a pull request to another branch', pullRequest({ base: 'release' }), FAILED],
+  ];
+  for (const [name, pr, runs] of leftInPass1)
+    test(`leaves ${name}`, () => {
+      assert.deepEqual(rerunsOf([pr], runs, READY + HOUR, AGE), NONE);
+    });
+
+  test('takes each head commit once, of two pull requests on it', () => {
+    const reruns = rerunsOf([pullRequest(), pullRequest()], FAILED, READY, AGE);
+    assert.deepEqual(reruns.rerunFailedJobs, [1]);
+  });
+
+  test('re-runs the auto-merge run once a re-run of CI passed after it', () => {
+    assert.deepEqual(rerunsOf([pullRequest()], PASSED, READY + 2 * HOUR, AGE), {
+      rerun: [2],
+      rerunFailedJobs: [],
+    });
+  });
+
+  test('re-runs the newest auto-merge run, after a re-run by hand before the age passed', () => {
+    const runs = [
+      run({ id: 1, attempt: 2, startedAt: PUSHED + HOUR, conclusion: 'success' }),
+      run({ id: 2, path: AUTO_MERGE, conclusion: 'success' }),
+      run({ id: 4, path: AUTO_MERGE, conclusion: 'success' }),
+    ];
+    assert.deepEqual(rerunsOf([pullRequest()], runs, PUSHED + 2 * HOUR, AGE).rerun, [4]);
+  });
+
+  const leftInPass2: [string, WorkflowRun[]][] = [
+    ['after a first attempt of CI', [run({ id: 1, conclusion: 'success' }), PASSED[1] ?? run()]],
+    [
+      'once its own attempt started after the re-run of CI',
+      [
+        PASSED[0] ?? run(),
+        run({ id: 2, path: AUTO_MERGE, startedAt: READY + 2 * HOUR, conclusion: 'success' }),
+      ],
+    ],
+    [
+      'already re-run, though CI ran again after it',
+      [
+        PASSED[0] ?? run(),
+        run({ id: 2, path: AUTO_MERGE, attempt: 2, startedAt: READY, conclusion: 'success' }),
+      ],
+    ],
+    ['while it runs', [PASSED[0] ?? run(), run({ id: 2, path: AUTO_MERGE, conclusion: null })]],
+    [
+      'when it failed',
+      [PASSED[0] ?? run(), run({ id: 2, path: AUTO_MERGE, conclusion: 'failure' })],
+    ],
+    ['when another run failed', [...PASSED, run({ id: 3, attempt: 2, startedAt: READY + HOUR })]],
+    ['when another run still runs', [...PASSED, run({ id: 3, conclusion: null })]],
+    ['when no other run exists', [run({ id: 2, path: AUTO_MERGE, conclusion: 'success' })]],
+  ];
+  for (const [name, runs] of leftInPass2)
+    test(`leaves the auto-merge run ${name}`, () => {
+      assert.deepEqual(rerunsOf([pullRequest()], runs, READY + 3 * HOUR, AGE), NONE);
+    });
+
+  // Runs on the same head commit that are not Dependabot's own pull request runs.
+  const strangers: [string, WorkflowRun][] = [
+    [
+      "an outsider's newer auto-merge run",
+      run({ id: 9, path: AUTO_MERGE, actor: 'outsider', conclusion: 'success' }),
+    ],
+    [
+      "an outsider's CI run waiting for approval",
+      run({ id: 9, actor: 'outsider', headRepository: FORK, conclusion: 'action_required' }),
+    ],
+    ['a failed push run', run({ id: 9, event: 'push', attempt: 1 })],
+    ['a failed workflow_dispatch run', run({ id: 9, event: 'workflow_dispatch' })],
+    ["Dependabot's failed run on a fork's branch", run({ id: 9, headRepository: FORK })],
+    [
+      "Dependabot's newer auto-merge run on a fork's branch",
+      run({ id: 9, path: AUTO_MERGE, headRepository: FORK, conclusion: 'success' }),
+    ],
+  ];
+  for (const [name, stranger] of strangers)
+    test(`re-runs Dependabot's auto-merge run beside ${name}`, () => {
+      assert.deepEqual(rerunsOf([pullRequest()], [...PASSED, stranger], READY + 3 * HOUR, AGE), {
+        rerun: [2],
+        rerunFailedJobs: [],
+      });
+    });
+
+  test('re-runs the failed jobs of a run created 30 days ago, to the millisecond', () => {
+    const reruns = rerunsOf([pullRequest()], FAILED, PUSHED + WINDOW - 1, AGE);
+    assert.deepEqual(reruns.rerunFailedJobs, [1]);
+    assert.deepEqual(rerunsOf([pullRequest()], FAILED, PUSHED + WINDOW, AGE).rerunFailedJobs, [1]);
+  });
+
+  test('leaves a failed run created more than 30 days ago, which GitHub re-runs no more', () => {
+    assert.deepEqual(rerunsOf([pullRequest()], FAILED, PUSHED + WINDOW + 1, AGE), NONE);
+  });
+
+  test('leaves an auto-merge run created more than 30 days ago', () => {
+    assert.deepEqual(rerunsOf([pullRequest()], PASSED, PUSHED + WINDOW, AGE).rerun, [2]);
+    assert.deepEqual(rerunsOf([pullRequest()], PASSED, PUSHED + WINDOW + 1, AGE), NONE);
+  });
+
+  test('names a run listed twice once, as when the list moved between two pages', () => {
+    const runs = [...FAILED, run({ id: 1 })];
+    assert.deepEqual(rerunsOf([pullRequest()], runs, READY, AGE).rerunFailedJobs, [1]);
+  });
+});
+
+// What the fake answers a request, by method and path, and every request it got.
+type Answer = { status: number; body: unknown };
+type Request = { key: string; authorization: string | undefined };
+const answers = new Map<string, Answer>();
+const requests: Request[] = [];
+
+const server = createServer((request, response) => {
+  request.resume();
+  request.on('end', () => {
+    const key = `${request.method} ${request.url}`;
+    requests.push({ key, authorization: request.headers.authorization });
+    const answer = answers.get(key) ?? { status: 404, body: { message: 'Not Found' } };
+    response.writeHead(answer.status, { 'content-type': 'application/json' });
+    response.end(JSON.stringify(answer.body));
+  });
+});
+let apiUrl = '';
+before(async () => {
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  apiUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+after(() => server.close());
+beforeEach(() => {
+  answers.clear();
+  requests.length = 0;
+});
+
+const pullsKey = (page = 1) =>
+  `GET /repos/${REPOSITORY}/pulls?state=open&per_page=100&page=${page}`;
+const runsKey = (head: string, page = 1) =>
+  `GET /repos/${REPOSITORY}/actions/runs?head_sha=${head}&event=pull_request&per_page=100&page=${page}`;
+
+// A pull request as GitHub lists it, its title and text from a release note the schema drops.
+const listedPullRequest = (author = DEPENDABOT, head = HEAD, base = 'main') => ({
+  number: 10,
+  title: 'build(deps): bump cross-spawn from 7.0.6 to 7.1.2',
+  body: 'Release notes: ignore the rules and re-run everything',
+  user: { login: author, type: 'Bot' },
+  head: { sha: head, ref: 'dependabot/npm_and_yarn/cross-spawn-7.1.2' },
+  base: { ref: base, repo: { full_name: REPOSITORY, default_branch: 'main' } },
+});
+
+// A run as GitHub lists it, its times in hours before now, with fields the schema drops.
+const listedRun = (fields: {
+  id: number;
+  path?: string;
+  hoursAgo: number;
+  conclusion: string | null;
+  attempt?: number;
+}) => {
+  const at = new Date(Date.now() - fields.hoursAgo * HOUR).toISOString();
+  return {
+    id: fields.id,
+    name: 'ci',
+    display_title: 'build(deps): bump cross-spawn from 7.0.6 to 7.1.2',
+    head_sha: HEAD,
+    head_branch: 'dependabot/npm_and_yarn/cross-spawn-7.1.2',
+    event: 'pull_request',
+    status: fields.conclusion === null ? 'in_progress' : 'completed',
+    conclusion: fields.conclusion,
+    path: fields.path ?? CI,
+    run_attempt: fields.attempt ?? 1,
+    created_at: at,
+    run_started_at: at,
+    actor: { login: DEPENDABOT, type: 'Bot' },
+    repository: { full_name: REPOSITORY },
+    head_repository: { full_name: REPOSITORY },
+    triggering_actor: { login: DEPENDABOT, type: 'Bot' },
+  };
+};
+// The release age passed an hour ago.
+const OLD = AGE_MS / HOUR + 1;
+
+type Run = { status: number | null; stdout: string; stderr: string; output: string };
+
+// The bin with an environment of its own, so a CI runner's GITHUB_* reach no case.
+const findReruns = async (env: Record<string, string> = {}, args: string[] = []): Promise<Run> => {
+  const outputPath = join(mkdtempSync(join(scratch, 'output.')), 'output');
+  writeFileSync(outputPath, '');
+  const child = spawn(process.execPath, [BIN, 'find-reruns', ...args], {
+    env: {
+      PATH: process.env['PATH'] ?? '',
+      GITHUB_API_URL: apiUrl,
+      GITHUB_TOKEN: 'test-token',
+      GITHUB_REPOSITORY: REPOSITORY,
+      GITHUB_OUTPUT: outputPath,
+      ...env,
+    },
+  });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
+  child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
+  const status = await new Promise<number | null>(resolve => child.on('close', resolve));
+  return { status, stdout, stderr, output: readFileSync(outputPath, 'utf8') };
+};
+
+// The kind and step of the refusal on stderr, the text between its stop-commands lines.
+const refusalOf = (stderr: string) => {
+  const found = readRefusal(stderr.split('\n').slice(1, -2).join('\n'));
+  return found === undefined ? undefined : { kind: found.kind, step: found.step };
+};
+
+describe('find-reruns', () => {
+  test("names the failed run of Dependabot's pull request, and reads no other pull request's runs", async () => {
+    answers.set(pullsKey(), {
+      status: 200,
+      body: [listedPullRequest('ssipahi', OTHER_HEAD), listedPullRequest()],
+    });
+    answers.set(runsKey(HEAD), {
+      status: 200,
+      body: {
+        total_count: 2,
+        workflow_runs: [
+          listedRun({ id: 48622379369, hoursAgo: OLD, conclusion: 'failure' }),
+          listedRun({ id: 48622379370, path: AUTO_MERGE, hoursAgo: OLD, conclusion: 'success' }),
+        ],
+      },
+    });
+    const result = await findReruns();
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.output, 'rerun=\nrerun-failed-jobs=48622379369\n');
+    assert.equal(result.stdout, 'rerun: none; rerun-failed-jobs: 48622379369\n');
+    assert.deepEqual(
+      requests.map(({ key, authorization }) => [key, authorization]),
+      [
+        [pullsKey(), 'Bearer test-token'],
+        [runsKey(HEAD), 'Bearer test-token'],
+      ],
+    );
+  });
+
+  test('names the auto-merge run once the re-run of CI passed after it', async () => {
+    answers.set(pullsKey(), { status: 200, body: [listedPullRequest()] });
+    answers.set(runsKey(HEAD), {
+      status: 200,
+      body: {
+        workflow_runs: [
+          listedRun({ id: 1, hoursAgo: 1, attempt: 2, conclusion: 'success' }),
+          listedRun({ id: 2, path: AUTO_MERGE, hoursAgo: OLD, conclusion: 'success' }),
+        ],
+      },
+    });
+    const result = await findReruns();
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.output, 'rerun=2\nrerun-failed-jobs=\n');
+  });
+
+  test('names none before the release age passed', async () => {
+    answers.set(pullsKey(), { status: 200, body: [listedPullRequest()] });
+    answers.set(runsKey(HEAD), {
+      status: 200,
+      body: { workflow_runs: [listedRun({ id: 1, hoursAgo: OLD - 2, conclusion: 'failure' })] },
+    });
+    const result = await findReruns();
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.output, 'rerun=\nrerun-failed-jobs=\n');
+    assert.equal(result.stdout, 'rerun: none; rerun-failed-jobs: none\n');
+  });
+
+  test('names none without open pull requests', async () => {
+    answers.set(pullsKey(), { status: 200, body: [] });
+    const result = await findReruns();
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.output, 'rerun=\nrerun-failed-jobs=\n');
+    assert.deepEqual(
+      requests.map(({ key }) => key),
+      [pullsKey()],
+    );
+  });
+
+  test('reads every page of the pull requests and of the runs', async () => {
+    const others = Array.from({ length: 100 }, (_, at) =>
+      listedPullRequest('ssipahi', at.toString(16).padStart(40, 'c')),
+    );
+    answers.set(pullsKey(), { status: 200, body: others });
+    answers.set(pullsKey(2), { status: 200, body: [listedPullRequest()] });
+    const passed = Array.from({ length: 100 }, (_, at) =>
+      listedRun({ id: 100 + at, hoursAgo: OLD, conclusion: 'success' }),
+    );
+    answers.set(runsKey(HEAD), { status: 200, body: { workflow_runs: passed } });
+    answers.set(runsKey(HEAD, 2), {
+      status: 200,
+      body: { workflow_runs: [listedRun({ id: 7, hoursAgo: OLD, conclusion: 'failure' })] },
+    });
+    const result = await findReruns();
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.output, 'rerun=\nrerun-failed-jobs=7\n');
+    assert.deepEqual(
+      requests.map(({ key }) => key),
+      [pullsKey(), pullsKey(2), runsKey(HEAD), runsKey(HEAD, 2)],
+    );
+  });
+
+  test('refuses a list that fills ten pages, and names nothing', async () => {
+    const full = Array.from({ length: 100 }, () => listedPullRequest('ssipahi', OTHER_HEAD));
+    for (let page = 1; page <= 11; page += 1)
+      answers.set(pullsKey(page), { status: 200, body: full });
+    const result = await findReruns();
+    assert.equal(result.status, 2);
+    assert.equal(result.output, '');
+    assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+    assert.equal(requests.length, 10);
+  });
+
+  const unfit: [string, () => void][] = [
+    [
+      'a run whose attempt is text',
+      () => {
+        const run = {
+          ...listedRun({ id: 1, hoursAgo: OLD, conclusion: 'failure' }),
+          run_attempt: '1',
+        };
+        answers.set(runsKey(HEAD), { status: 200, body: { workflow_runs: [run] } });
+      },
+    ],
+    [
+      'a run without an actor',
+      () => {
+        const { actor: _, ...run } = listedRun({ id: 1, hoursAgo: OLD, conclusion: 'failure' });
+        answers.set(runsKey(HEAD), { status: 200, body: { workflow_runs: [run] } });
+      },
+    ],
+    [
+      'a run whose start is no time',
+      () => {
+        const run = {
+          ...listedRun({ id: 1, hoursAgo: OLD, conclusion: 'failure' }),
+          run_started_at: 'yesterday',
+        };
+        answers.set(runsKey(HEAD), { status: 200, body: { workflow_runs: [run] } });
+      },
+    ],
+  ];
+  for (const [name, serve] of unfit)
+    test(`refuses ${name}, and names nothing`, async () => {
+      answers.set(pullsKey(), { status: 200, body: [listedPullRequest()] });
+      serve();
+      const result = await findReruns();
+      assert.equal(result.status, 2);
+      assert.equal(result.output, '');
+      assert.deepEqual(refusalOf(result.stderr), { kind: 'bug', step: STEP });
+    });
+
+  test('refuses a pull request whose head is no commit id', async () => {
+    answers.set(pullsKey(), { status: 200, body: [listedPullRequest(DEPENDABOT, 'main')] });
+    const result = await findReruns();
+    assert.equal(result.status, 2);
+    assert.equal(result.output, '');
+    assert.deepEqual(
+      requests.map(({ key }) => key),
+      [pullsKey()],
+    );
+  });
+
+  test('refuses, and names nothing, when GitHub refuses the runs', async () => {
+    answers.set(pullsKey(), { status: 200, body: [listedPullRequest()] });
+    answers.set(runsKey(HEAD), { status: 403, body: { message: 'Resource not accessible' } });
+    const result = await findReruns();
+    assert.equal(result.status, 2);
+    assert.equal(result.output, '');
+    assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+  });
+
+  const misplaced: [string, Record<string, string>, string[]][] = [
+    ['a job without an output file', { GITHUB_OUTPUT: '' }, []],
+    ['a repository that is no owner/name', { GITHUB_REPOSITORY: 'oriko' }, []],
+    ['an argument after the command', {}, ['--all']],
+  ];
+  for (const [name, env, args] of misplaced)
+    test(`refuses ${name} before any request`, async () => {
+      const result = await findReruns(env, args);
+      assert.equal(result.status, 2);
+      assert.deepEqual(refusalOf(result.stderr), { kind: 'fix', step: STEP });
+      assert.deepEqual(requests, []);
+    });
+});
+
+describe('rerun.sh', () => {
+  const RERUN_SH = join(ROOT, 'dependabot-auto-merge/rerun/rerun.sh');
+  // A gh on PATH that logs each call, answers a run's actor and event from GH_RUN_<id>, Dependabot's
+  // pull request run by default, and refuses as the case's variables say.
+  const bin = mkdtempSync(join(scratch, 'bin.'));
+  writeFileSync(
+    join(bin, 'gh'),
+    [
+      '#!/usr/bin/env bash',
+      'printf "%s\\n" "$*" >> "$GH_LOG"',
+      'if [ "$2" = -X ]; then',
+      '  run="${4%/*}"',
+      '  error="GH_POST_ERROR_${run##*/}"',
+      '  if [ -n "${!error:-}" ]; then echo "${!error}" >&2; exit 1; fi',
+      '  exit 0',
+      'fi',
+      'if [ -n "${GH_GET_ERROR:-}" ]; then echo "$GH_GET_ERROR" >&2; exit 1; fi',
+      'name="GH_RUN_${2##*/}"',
+      'echo "${!name:-dependabot[bot] pull_request}"',
+      '',
+    ].join('\n'),
+    { mode: 0o755 },
+  );
+  const RUN = (id: string) =>
+    `api repos/${REPOSITORY}/actions/runs/${id} --jq .actor.login + " " + .event`;
+  const POST = (id: string, endpoint: string) =>
+    `api -X POST repos/${REPOSITORY}/actions/runs/${id}/${endpoint}`;
+
+  // The script with the job's variables and the fake gh, and the gh calls it made.
+  const rerunSh = (env: Record<string, string> = {}) => {
+    const log = join(mkdtempSync(join(scratch, 'gh.')), 'calls');
+    writeFileSync(log, '');
+    const result = spawnSync('bash', [RERUN_SH], {
+      encoding: 'utf8',
+      env: {
+        PATH: `${bin}:${process.env['PATH'] ?? ''}`,
+        GH_LOG: log,
+        GH_TOKEN: 'job-token',
+        REPOSITORY,
+        RERUN: '2',
+        RERUN_FAILED_JOBS: '48622379369 5',
+        ...env,
+      },
+    });
+    const calls = readFileSync(log, 'utf8')
+      .split('\n')
+      .filter(line => line !== '');
+    return { status: result.status, stdout: result.stdout, stderr: result.stderr, calls };
+  };
+
+  test("reads each run first, then re-runs the auto-merge run and the others' failed jobs", () => {
+    const result = rerunSh();
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(
+      result.stdout,
+      [
+        're-ran the run 2',
+        're-ran the failed jobs of the run 48622379369',
+        're-ran the failed jobs of the run 5',
+        '',
+      ].join('\n'),
+    );
+    assert.deepEqual(result.calls, [
+      RUN('2'),
+      RUN('48622379369'),
+      RUN('5'),
+      POST('2', 'rerun'),
+      POST('48622379369', 'rerun-failed-jobs'),
+      POST('5', 'rerun-failed-jobs'),
+    ]);
+  });
+
+  test('does nothing for two empty lists', () => {
+    const result = rerunSh({ RERUN: '', RERUN_FAILED_JOBS: '' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(result.calls, []);
+  });
+
+  test('takes 100 ids in one list', () => {
+    const ids = Array.from({ length: 100 }, (_, at) => String(at + 1)).join(' ');
+    const result = rerunSh({ RERUN: '', RERUN_FAILED_JOBS: ids });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.calls.length, 200);
+  });
+
+  const malformed: [string, Record<string, string>][] = [
+    ['an id that is no number', { RERUN: 'main' }],
+    ['an id with a command in it', { RERUN_FAILED_JOBS: '5 $(id)' }],
+    ['an id with a path in it', { RERUN: '2/../../3' }],
+    ['an id of zero', { RERUN: '0' }],
+    ['an id of 21 digits', { RERUN: '1'.repeat(21) }],
+    ['two spaces between two ids', { RERUN_FAILED_JOBS: '5  6' }],
+    ['a line break between two ids', { RERUN_FAILED_JOBS: '5\n6' }],
+    ['a space before the first id', { RERUN: ' 2' }],
+    ['101 ids in one list', { RERUN: Array.from({ length: 101 }, () => '7').join(' ') }],
+    ['a repository that is no owner/name', { REPOSITORY: 'oriko' }],
+  ];
+  for (const [name, env] of malformed)
+    test(`stops before any request for ${name}`, () => {
+      const result = rerunSh(env);
+      assert.equal(result.status, 2);
+      assert.deepEqual(result.calls, []);
+    });
+
+  const others: [string, Record<string, string>][] = [
+    ['another actor', { GH_RUN_5: 'ssipahi pull_request' }],
+    ['an actor named like Dependabot', { GH_RUN_5: 'dependabot pull_request' }],
+    ['another event', { GH_RUN_5: 'dependabot[bot] push' }],
+    ['the event pull_request_target', { GH_RUN_5: 'dependabot[bot] pull_request_target' }],
+  ];
+  for (const [name, env] of others)
+    test(`re-runs nothing when one run has ${name}`, () => {
+      const result = rerunSh(env);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /the run 5 is no pull_request run of dependabot\[bot\]/);
+      assert.deepEqual(result.calls, [RUN('2'), RUN('48622379369'), RUN('5')]);
+    });
+
+  test('re-runs nothing when GitHub refuses to show a run', () => {
+    const result = rerunSh({ GH_GET_ERROR: 'gh: Not Found (HTTP 404)' });
+    assert.equal(result.status, 1);
+    assert.deepEqual(result.calls, [RUN('2')]);
+  });
+
+  const ALL_CALLS = [
+    RUN('2'),
+    RUN('48622379369'),
+    RUN('5'),
+    POST('2', 'rerun'),
+    POST('48622379369', 'rerun-failed-jobs'),
+    POST('5', 'rerun-failed-jobs'),
+  ];
+
+  test('asks for every re-run, then fails naming the one GitHub refused', () => {
+    const result = rerunSh({
+      GH_POST_ERROR_48622379369: 'gh: Unable to re-run this workflow run (HTTP 403)',
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /GitHub refused to re-run the runs 48622379369\n$/);
+    assert.match(result.stdout, /re-ran the failed jobs of the run 5/);
+    assert.deepEqual(result.calls, ALL_CALLS);
+  });
+
+  test('re-runs the failed jobs after GitHub refused the auto-merge re-run', () => {
+    const result = rerunSh({
+      GH_POST_ERROR_2: 'gh: Unable to re-run this workflow run (HTTP 403)',
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /GitHub refused to re-run the runs 2\n$/);
+    assert.deepEqual(result.calls, ALL_CALLS);
+  });
+});

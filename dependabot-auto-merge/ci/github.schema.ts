@@ -5,6 +5,8 @@
  * CommitsSchema, FilesSchema: the commits and the changed files of a pull request.
  * BranchRulesSchema: the rules in force on a branch, with the checks a status check rule requires.
  * CheckRunsSchema: the check runs of a commit, each with its app, state and outcome.
+ * PullRequestsSchema, WorkflowRunsSchema: a page of the open pull requests, and of a commit's
+ * workflow runs, for the fields the rerun workflow decides by; titles and texts are dropped.
  * Event: the event as the schema leaves it.
  *
  * @example const event = await parseJson(text, EventSchema)
@@ -52,6 +54,32 @@ export const CheckRunsSchema = z.object({
       status: z.string(),
       conclusion: z.string().nullable(),
       app: z.object({ id: z.number().int() }).nullable(),
+    }),
+  ),
+});
+
+export const PullRequestsSchema = z.array(
+  z.object({
+    user: z.object({ login: z.string() }),
+    head: z.object({ sha: z.string().regex(/^[0-9a-f]{40}$/) }),
+    base: z.object({ ref: z.string(), repo: z.object({ default_branch: z.string() }) }),
+  }),
+);
+
+export const WorkflowRunsSchema = z.object({
+  workflow_runs: z.array(
+    z.object({
+      id: z.number().int().positive(),
+      head_sha: z.string().regex(/^[0-9a-f]{40}$/),
+      event: z.string(),
+      actor: z.object({ login: z.string() }),
+      repository: z.object({ full_name: z.string() }),
+      head_repository: z.object({ full_name: z.string() }).nullable(),
+      path: z.string(),
+      run_attempt: z.number().int().positive(),
+      created_at: z.iso.datetime(),
+      run_started_at: z.iso.datetime(),
+      conclusion: z.string().nullable(),
     }),
   ),
 });
