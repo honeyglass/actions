@@ -2,8 +2,8 @@
 # Dependabot's open pull requests to re-run, once the release age can no longer fail them.
 #
 # It holds no secret and only the job's token, which can read runs and pull requests and write
-# nothing, as it runs npm code and reads text from outside: the open pull requests, whose titles
-# and texts Dependabot copies from release notes, and their runs. Its schemas keep the logins,
+# nothing, as it runs npm code and reads text from outside: every open pull request, whoever
+# opened it, with titles and texts from outside, and the runs of Dependabot's. Its schemas keep the logins,
 # branches, commit ids, run ids, events, workflow files, attempts, times and outcomes it decides
 # by, and drop every other field. The program's own dependencies (yaml, zod, '@honeyglass/utils')
 # are installed from this repository's pnpm-lock.yaml, frozen, without install scripts or a

@@ -99,13 +99,15 @@ A security update comes at once, with the first version that fixes the alert, ho
 frozen install refuses a version younger than `minimumReleaseAge`, three days, and nothing runs CI
 again. A second workflow re-runs it, decided by time alone: every version in the commit was
 published before the commit reached GitHub, which is when its first run was created, so from
-that moment plus `minimumReleaseAge` on the release age can no longer refuse it. The age is the
-one the [supply check](../supply-check/README.md) allows for the repository.
+that moment plus `minimumReleaseAge` on the release age can no longer refuse it. The re-run comes
+with the workflow's first daily run after that moment. The age is the one the
+[supply check](../supply-check/README.md) allows for the repository.
 
-Once a day, [`find-reruns`](find-reruns/action.yml) reads the open pull requests Dependabot
-opened against the default branch, of every update type, and their head commit's runs. It counts
-Dependabot's own runs alone: `pull_request` runs of `dependabot[bot]` on the repository's own
-branch, so no run of another actor or of a fork holds them back. Then it names:
+Once a day, [`find-reruns`](find-reruns/action.yml) reads the fields it decides by of every open
+pull request, whoever opened it, keeps those Dependabot opened against the default branch, of
+every update type, and reads their head commit's runs. It counts Dependabot's own runs alone:
+`pull_request` runs of `dependabot[bot]` on the repository's own branch, so no run of another
+actor or of a fork holds them back. Then it names:
 
 - `rerun-failed-jobs`: each run beside the auto-merge run that failed (conclusion `failure`) on
   its first attempt, which started before the age passed, once the age has passed;
@@ -114,8 +116,10 @@ branch, so no run of another actor or of a fork holds them back. Then it names:
   the check reads the checks as they now stand.
 
 A run is re-run on its first attempt only, as GitHub counts it, so each failure gets one re-run,
-whatever its cause; no log text decides. A run created more than 30 days ago is not named, as
-GitHub re-runs it no more. A re-run GitHub refuses holds back no other: `rerun.sh` asks for each
+whatever its cause; no log text decides. No other run is ever re-run: one that ended `timed_out`,
+`cancelled` or with any conclusion other than `failure`, an auto-merge run that failed, a run
+someone already re-ran by hand. A run created more than 30 days ago is not named, as GitHub
+re-runs it no more. A re-run GitHub refuses holds back no other: `rerun.sh` asks for each
 and fails the job at the end, naming the refused runs.
 
 > [!WARNING]
@@ -127,13 +131,23 @@ and fails the job at the end, naming the refused runs.
 > A run someone already re-ran by hand, CI or the auto-merge run, is never re-run by the
 > workflow: it waits for the person, who re-runs it again.
 
+> [!WARNING]
+> A re-run runs the workflow version and the pins of its first run, not those on the default
+> branch now. A pull request whose runs started before the pins moved is judged again by the code
+> it was first judged by.
+
 [`rerun`](rerun/action.yml) needs the job token's `actions: write`, the right GitHub requires to
-re-run; the same right could cancel or delete the repository's runs and their logs. So it runs in
-a job of its own, on a machine where no npm code ran, and reads no text from outside:
-[`rerun.sh`](rerun/rerun.sh) takes run ids alone, reads each run from GitHub with `gh`, and
-re-runs them only when GitHub names each one a `pull_request` run of `dependabot[bot]`. A re-run
-keeps its run's actor, event and commit, so it runs with Dependabot's privileges, and the check
-judges the same commit again.
+re-run. The same right lets the token re-run any run of the repository, cancel runs, delete runs
+with their logs, artifacts and caches, start any workflow that has `workflow_dispatch`, disable
+and enable workflows, and approve the runs of a fork's pull request. So the job runs on a machine
+of its own, where no npm code ran, and runs `gh` alone. [`rerun.sh`](rerun/rerun.sh) takes run
+ids alone and re-runs them only when GitHub, asked in that job, names each one a `pull_request`
+run of `dependabot[bot]` on the repository's own branch whose commit is the head of an open pull
+request `dependabot[bot]` opened against the default branch. So a run of a merged pull request or
+of an earlier head is never re-run, whatever `find-reruns` named. Listing the open pull requests
+needs `pull-requests: read`; `gh`'s `--jq` keeps their commit ids alone, so no title, branch
+name or text reaches the shell. A re-run keeps its run's actor, event and commit, so it runs with
+Dependabot's privileges, and the check judges the same commit again.
 
 `.github/workflows/dependabot-rerun.yml` in each repository with the auto-merge workflow:
 
@@ -177,6 +191,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: write
+      pull-requests: read
     steps:
       - uses: honeyglass/actions/dependabot-auto-merge/rerun@<commit>
         with:
@@ -188,10 +203,6 @@ jobs:
 > In a public repository GitHub disables a scheduled workflow after 60 days without activity, and
 > then no re-run comes and nothing shows it. `gh workflow enable dependabot-rerun.yml -R <repo>`
 > turns it on again.
-
-> [!WARNING]
-> A re-run runs the workflow as it stood at its commit, with the pins of that time. A pull
-> request opened before the pins moved is judged by the code it was first judged by.
 
 ## The repository's settings
 

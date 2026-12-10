@@ -528,31 +528,63 @@ describe('find-reruns', () => {
 
 describe('rerun.sh', () => {
   const RERUN_SH = join(ROOT, 'dependabot-auto-merge/rerun/rerun.sh');
-  // A gh on PATH that logs each call, answers a run's actor and event from GH_RUN_<id>, Dependabot's
-  // pull request run by default, and refuses as the case's variables say.
+  // A gh on PATH that logs each call without its --jq filter and applies that filter with jq to
+  // the answers GitHub would give: GH_PULLS, the pages of the open pull requests, and GH_RUN_<id>,
+  // a run, else GH_RUN. It refuses as the case's variables say.
   const bin = mkdtempSync(join(scratch, 'bin.'));
   writeFileSync(
     join(bin, 'gh'),
     [
       '#!/usr/bin/env bash',
-      'printf "%s\\n" "$*" >> "$GH_LOG"',
+      'call="$*"',
+      'printf "%s\\n" "${call%% --jq *}" >> "$GH_LOG"',
+      'filter="${*: -1}"',
       'if [ "$2" = -X ]; then',
       '  run="${4%/*}"',
       '  error="GH_POST_ERROR_${run##*/}"',
       '  if [ -n "${!error:-}" ]; then echo "${!error}" >&2; exit 1; fi',
       '  exit 0',
       'fi',
+      'if [ "$2" = --paginate ]; then',
+      '  if [ -n "${GH_PULLS_ERROR:-}" ]; then echo "$GH_PULLS_ERROR" >&2; exit 1; fi',
+      '  jq -c ".[]" <<<"$GH_PULLS" | while IFS= read -r page; do jq -r "$filter" <<<"$page"; done',
+      '  exit 0',
+      'fi',
       'if [ -n "${GH_GET_ERROR:-}" ]; then echo "$GH_GET_ERROR" >&2; exit 1; fi',
       'name="GH_RUN_${2##*/}"',
-      'echo "${!name:-dependabot[bot] pull_request}"',
+      'jq -r "$filter" <<<"${!name:-$GH_RUN}"',
       '',
     ].join('\n'),
     { mode: 0o755 },
   );
-  const RUN = (id: string) =>
-    `api repos/${REPOSITORY}/actions/runs/${id} --jq .actor.login + " " + .event`;
+  const PULLS = `api --paginate repos/${REPOSITORY}/pulls?state=open&per_page=100`;
+  const RUN = (id: string) => `api repos/${REPOSITORY}/actions/runs/${id}`;
   const POST = (id: string, endpoint: string) =>
     `api -X POST repos/${REPOSITORY}/actions/runs/${id}/${endpoint}`;
+  const EARLIER_HEAD = 'e'.repeat(40);
+
+  // An open pull request as GitHub lists it, with a title and a branch the filter drops.
+  const openPullRequest = (fields: { author?: string; base?: string; head?: string } = {}) => ({
+    number: 10,
+    title: '$(touch pwned) bump cross-spawn',
+    user: { login: fields.author ?? DEPENDABOT },
+    head: { sha: fields.head ?? HEAD, ref: 'dependabot/npm_and_yarn/cross-spawn-7.1.2' },
+    base: { ref: fields.base ?? 'main', repo: { full_name: REPOSITORY, default_branch: 'main' } },
+  });
+  // A run as GitHub shows it.
+  const shownRun = (
+    fields: { actor?: string; event?: string; head?: string; headRepository?: string | null } = {},
+  ) => ({
+    id: 5,
+    display_title: '$(touch pwned) bump cross-spawn',
+    actor: { login: fields.actor ?? DEPENDABOT },
+    event: fields.event ?? 'pull_request',
+    head_sha: fields.head ?? HEAD,
+    repository: { full_name: REPOSITORY },
+    head_repository:
+      fields.headRepository === null ? null : { full_name: fields.headRepository ?? REPOSITORY },
+  });
+  const pages = (...lists: unknown[][]) => JSON.stringify(lists);
 
   // The script with the job's variables and the fake gh, and the gh calls it made.
   const rerunSh = (env: Record<string, string> = {}) => {
@@ -564,6 +596,8 @@ describe('rerun.sh', () => {
         PATH: `${bin}:${process.env['PATH'] ?? ''}`,
         GH_LOG: log,
         GH_TOKEN: 'job-token',
+        GH_PULLS: pages([openPullRequest()]),
+        GH_RUN: JSON.stringify(shownRun()),
         REPOSITORY,
         RERUN: '2',
         RERUN_FAILED_JOBS: '48622379369 5',
@@ -575,8 +609,18 @@ describe('rerun.sh', () => {
       .filter(line => line !== '');
     return { status: result.status, stdout: result.stdout, stderr: result.stderr, calls };
   };
+  const ALL_CALLS = [
+    PULLS,
+    RUN('2'),
+    RUN('48622379369'),
+    RUN('5'),
+    POST('2', 'rerun'),
+    POST('48622379369', 'rerun-failed-jobs'),
+    POST('5', 'rerun-failed-jobs'),
+  ];
+  const CHECKED = [PULLS, RUN('2'), RUN('48622379369'), RUN('5')];
 
-  test("reads each run first, then re-runs the auto-merge run and the others' failed jobs", () => {
+  test('checks each run against the open pull requests, then re-runs it', () => {
     const result = rerunSh();
     assert.equal(result.status, 0, result.stderr);
     assert.equal(
@@ -588,14 +632,16 @@ describe('rerun.sh', () => {
         '',
       ].join('\n'),
     );
-    assert.deepEqual(result.calls, [
-      RUN('2'),
-      RUN('48622379369'),
-      RUN('5'),
-      POST('2', 'rerun'),
-      POST('48622379369', 'rerun-failed-jobs'),
-      POST('5', 'rerun-failed-jobs'),
-    ]);
+    assert.deepEqual(result.calls, ALL_CALLS);
+  });
+
+  test('finds the open head on the second page of the pull requests', () => {
+    const others = Array.from({ length: 100 }, (_, at) =>
+      openPullRequest({ author: 'ssipahi', head: at.toString(16).padStart(40, 'c') }),
+    );
+    const result = rerunSh({ GH_PULLS: pages(others, [openPullRequest()]) });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(result.calls, ALL_CALLS);
   });
 
   test('does nothing for two empty lists', () => {
@@ -608,7 +654,7 @@ describe('rerun.sh', () => {
     const ids = Array.from({ length: 100 }, (_, at) => String(at + 1)).join(' ');
     const result = rerunSh({ RERUN: '', RERUN_FAILED_JOBS: ids });
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.calls.length, 200);
+    assert.equal(result.calls.length, 201);
   });
 
   const malformed: [string, Record<string, string>][] = [
@@ -630,34 +676,69 @@ describe('rerun.sh', () => {
       assert.deepEqual(result.calls, []);
     });
 
-  const others: [string, Record<string, string>][] = [
-    ['another actor', { GH_RUN_5: 'ssipahi pull_request' }],
-    ['an actor named like Dependabot', { GH_RUN_5: 'dependabot pull_request' }],
-    ['another event', { GH_RUN_5: 'dependabot[bot] push' }],
-    ['the event pull_request_target', { GH_RUN_5: 'dependabot[bot] pull_request_target' }],
+  const others: [string, Record<string, unknown>][] = [
+    ['another actor', { actor: 'ssipahi' }],
+    ['an actor named like Dependabot', { actor: 'dependabot' }],
+    ['another event', { event: 'push' }],
+    ['the event pull_request_target', { event: 'pull_request_target' }],
+    ["a fork's branch", { headRepository: 'outsider/oriko' }],
+    ['a head repository GitHub no longer knows', { headRepository: null }],
   ];
-  for (const [name, env] of others)
+  for (const [name, fields] of others)
     test(`re-runs nothing when one run has ${name}`, () => {
-      const result = rerunSh(env);
+      const result = rerunSh({ GH_RUN_5: JSON.stringify(shownRun(fields)) });
       assert.equal(result.status, 1);
       assert.match(result.stderr, /the run 5 is no pull_request run of dependabot\[bot\]/);
-      assert.deepEqual(result.calls, [RUN('2'), RUN('48622379369'), RUN('5')]);
+      assert.deepEqual(result.calls, CHECKED);
     });
+
+  const offHead: [string, Record<string, string>][] = [
+    [
+      'a merged pull request, which the open list no longer holds',
+      { GH_PULLS: pages([openPullRequest({ head: OTHER_HEAD })]) },
+    ],
+    [
+      'an earlier head of an open pull request',
+      { GH_RUN_5: JSON.stringify(shownRun({ head: EARLIER_HEAD })) },
+    ],
+    [
+      'the head of an open pull request by another author',
+      { GH_PULLS: pages([openPullRequest({ author: 'ssipahi' })]) },
+    ],
+    [
+      "the head of Dependabot's open pull request against another branch",
+      { GH_PULLS: pages([openPullRequest({ base: 'release' })]) },
+    ],
+    ['no open pull request', { GH_PULLS: pages([]) }],
+  ];
+  for (const [name, env] of offHead)
+    test(`re-runs nothing when one run is of ${name}`, () => {
+      const result = rerunSh(env);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /ran on no head of an open pull request of dependabot\[bot\]/);
+      assert.deepEqual(result.calls.slice(0, 2), [PULLS, RUN('2')]);
+      assert.ok(result.calls.every(call => !call.includes('-X POST')));
+    });
+
+  test('re-runs nothing when GitHub lists a head that is no commit id', () => {
+    const result = rerunSh({ GH_PULLS: pages([openPullRequest({ head: 'main' })]) });
+    assert.equal(result.status, 1);
+    assert.deepEqual(result.calls, [PULLS]);
+  });
+
+  test('re-runs nothing when GitHub refuses to list the pull requests', () => {
+    const result = rerunSh({
+      GH_PULLS_ERROR: 'gh: Resource not accessible by integration (HTTP 403)',
+    });
+    assert.equal(result.status, 1);
+    assert.deepEqual(result.calls, [PULLS]);
+  });
 
   test('re-runs nothing when GitHub refuses to show a run', () => {
     const result = rerunSh({ GH_GET_ERROR: 'gh: Not Found (HTTP 404)' });
     assert.equal(result.status, 1);
-    assert.deepEqual(result.calls, [RUN('2')]);
+    assert.deepEqual(result.calls, [PULLS, RUN('2')]);
   });
-
-  const ALL_CALLS = [
-    RUN('2'),
-    RUN('48622379369'),
-    RUN('5'),
-    POST('2', 'rerun'),
-    POST('48622379369', 'rerun-failed-jobs'),
-    POST('5', 'rerun-failed-jobs'),
-  ];
 
   test('asks for every re-run, then fails naming the one GitHub refused', () => {
     const result = rerunSh({

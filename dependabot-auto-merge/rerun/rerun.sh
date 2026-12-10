@@ -5,9 +5,13 @@
 #   The rerun job runs it with the job's token, which may re-run, and no npm code: gh does every
 #   request. Each value comes from the environment and is checked against its form before gh sees
 #   it. Then GitHub's own record of each run must name dependabot[bot] as its actor and
-#   pull_request as its event, so a re-run runs only with Dependabot's privileges, on a pull
-#   request's commit. One run that fails this leaves every run as it is. Once each run passed, a
-#   re-run GitHub refuses holds back no other: every one is asked for.
+#   pull_request as its event, its commit must come from this repository, and that commit must be
+#   the head of an open pull request dependabot[bot] opened against the default branch, as GitHub
+#   lists them now. So a re-run runs only with Dependabot's privileges, on a commit find-reruns
+#   could name, and never a run of a merged pull request or of an earlier head. gh's --jq reduces
+#   each answer to these facts and commit ids, so no title, branch name or text reaches the shell.
+#   One run that fails this leaves every run as it is. Once each run passed, a re-run GitHub
+#   refuses holds back no other: every one is asked for.
 #
 #   Exit 0 once re-run, 1 when GitHub refused a request or a run is not a Dependabot pull
 #   request's, 2 for a value of the wrong form.
@@ -19,11 +23,13 @@ set -euo pipefail
 # @exitcode 0 re-run, 1 refused, 2 a value of the wrong form
 rerun__main() {
   rerun__inputs_valid || return 2
-  local id='' refused=''
+  [[ -n "${RERUN:-}${RERUN_FAILED_JOBS:-}" ]] || return 0
+  local id='' refused='' heads=''
+  heads="$(rerun__heads)" || return 1
   # Unquoted, so each id is a word: the form allows digits and single spaces alone.
   # shellcheck disable=SC2086
   for id in ${RERUN:-} ${RERUN_FAILED_JOBS:-}; do
-    rerun__dependabots "$id" || return 1
+    rerun__dependabots "$id" "$heads" || return 1
   done
   # shellcheck disable=SC2086
   for id in ${RERUN:-}; do
@@ -61,19 +67,48 @@ rerun__inputs_valid() {
   done
 }
 
-# @description whether GitHub names dependabot[bot] as the run's actor and pull_request as its event
+# @description the head commit of each open pull request dependabot[bot] opened against the
+#   default branch, every page of GitHub's list, which the job's pull-requests: read allows
+# @stdout the commit ids, one per line, each checked against its form
+# @stderr gh's answer when GitHub refused, or that an answer has the wrong form
+rerun__heads() {
+  local answer='' head=''
+  if ! answer="$(gh api --paginate "repos/$REPOSITORY/pulls?state=open&per_page=100" \
+    --jq '.[] | select(.user.login == "dependabot[bot]" and .base.ref == .base.repo.default_branch) | .head.sha' 2>&1)"; then
+    printf 'dependabot auto-merge: GitHub refused to list the open pull requests; nothing was re-run\n%s\n' \
+      "$answer" >&2
+    return 1
+  fi
+  [[ -n "$answer" ]] || return 0
+  while IFS= read -r head; do
+    if ! [[ "$head" =~ ^[0-9a-f]{40}$ ]]; then
+      printf 'dependabot auto-merge: GitHub listed a head that is no commit id; nothing was re-run\n' >&2
+      return 1
+    fi
+  done <<<"$answer"
+  printf '%s\n' "$answer"
+}
+
+# @description whether GitHub names dependabot[bot] as the run's actor and pull_request as its
+#   event, the run's commit came from this repository, and the commit is one of the heads
 # @arg $1 string the run id
+# @arg $2 string the heads rerun__heads listed, one per line
 # @stderr gh's answer when GitHub refused, or that the run is another's
 rerun__dependabots() {
-  local answer=''
+  local answer='' form='^dependabot\[bot\] pull_request true ([0-9a-f]{40})$'
   if ! answer="$(gh api "repos/$REPOSITORY/actions/runs/$1" \
-    --jq '.actor.login + " " + .event' 2>&1)"; then
+    --jq '.actor.login + " " + .event + " " + (.head_repository.full_name == .repository.full_name | tostring) + " " + .head_sha' 2>&1)"; then
     printf 'dependabot auto-merge: GitHub refused to show the run %s; nothing was re-run\n%s\n' \
       "$1" "$answer" >&2
     return 1
   fi
-  if [[ "$answer" != 'dependabot[bot] pull_request' ]]; then
-    printf 'dependabot auto-merge: the run %s is no pull_request run of dependabot[bot]; nothing was re-run\n' \
+  if ! [[ "$answer" =~ $form ]]; then
+    printf 'dependabot auto-merge: the run %s is no pull_request run of dependabot[bot] on its own branch; nothing was re-run\n' \
+      "$1" >&2
+    return 1
+  fi
+  if [[ $'\n'"$2"$'\n' != *$'\n'"${BASH_REMATCH[1]}"$'\n'* ]]; then
+    printf 'dependabot auto-merge: the run %s ran on no head of an open pull request of dependabot[bot]; nothing was re-run\n' \
       "$1" >&2
     return 1
   fi
