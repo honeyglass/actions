@@ -472,7 +472,7 @@ const importerMoves = (path: string, parent: Lockfile, commit: Lockfile): Move[]
       for (const [name, { version }] of Object.entries(kinds[field] ?? {})) {
         const was = own(old?.[field], name)?.version;
         if (was === undefined) return `${where} starts to use ${quoted(name)}`;
-        const move = edgeMove(name, was, version);
+        const move = versionMove(name, was, version);
         if (typeof move === 'string') return `${move} in ${where}`;
         if (move !== undefined) moves.push(move);
       }
@@ -551,7 +551,7 @@ const snapshotEdges = (
         // A dependency no paired snapshot used is code this package did not run with before, so
         // only a step lets it through, also at a version the lockfile already held.
         const isNew = olds.length === 0;
-        const moves = olds.map(old => edgeMove(name, old, version));
+        const moves = olds.map(old => versionMove(name, old, version));
         const move = isNew ? undefined : bestOf(moves);
         const refusal = moves.find(found => typeof found === 'string');
         const isAlias = target !== undefined && versionOf(value) === undefined;
@@ -602,7 +602,7 @@ const registryJudge =
     if (version === undefined) return 'a new name whose version the registry does not serve';
     if (version.integrity !== added.integrity)
       return "a new name the registry serves with another integrity than the lockfile's";
-    const releaseAge = releaseAgeOf(version.publishedAt, now, same);
+    const releaseAge = releaseAgeOf(version.publishedAt, now, same, NEW_NAME_RELEASE_AGE);
     return typeof releaseAge === 'number' ? { allowedBy: 'release-age', releaseAge } : releaseAge;
   };
 
@@ -649,7 +649,7 @@ const publisherJudge =
     if (version === undefined) return `${start}, and the check holds no registry facts of it`;
     if (isLocked(version.integrity, added.integrity) === false)
       return `${start}, and the registry serves it with another integrity than the lockfile's`;
-    const releaseAge = releaseAgeOf(version.publishedAt, now, start);
+    const releaseAge = releaseAgeOf(version.publishedAt, now, start, NEW_NAME_RELEASE_AGE);
     return typeof releaseAge === 'number' ? undefined : releaseAge;
   };
 
@@ -676,16 +676,22 @@ const sourceStartOf = (
 // version with the nearest held version with provenance.
 const isSameSource = (ours: string | null, theirs: string | null) => ours === theirs;
 
-// The minutes a version has been public once they reach 14 days, by a clock and a publish time
-// that are both numbers; else why not, after `start`.
-const releaseAgeOf = (publishedAt: number, now: number, start: string): number | string => {
+// The minutes a version has been public once they reach `minimumReleaseAge` minutes, by a clock
+// and a publish time that are both numbers; else why not, after `start`.
+const releaseAgeOf = (
+  publishedAt: number,
+  now: number,
+  start: string,
+  minimumReleaseAge: number,
+): number | string => {
   const age = now - publishedAt;
   const isTimed = Number.isFinite(now) && Number.isFinite(publishedAt);
-  if (isTimed && age >= NEW_NAME_RELEASE_AGE * MINUTE_MS) return Math.floor(age / MINUTE_MS);
+  if (isTimed && age >= minimumReleaseAge * MINUTE_MS) return Math.floor(age / MINUTE_MS);
   if (isTimed === false) return `${start}, and its publish time or the check's clock is no number`;
   if (age < 0) return `${start}, published after the check's clock`;
   const days = Math.floor(age / DAY_MS);
-  return `${start}, public for ${days} days; it merges from 14 days on, with a later pull request`;
+  const from = (minimumReleaseAge * MINUTE_MS) / DAY_MS;
+  return `${start}, public for ${days} days; it merges from ${from} days on, with a later pull request`;
 };
 
 // Step 3: the registry serves the new version with the lockfile's integrity and lists a
@@ -737,7 +743,7 @@ const isLocked = (served: string | null | undefined, locked: string | undefined)
 
 // How one dependency moves from its version at the parent, its peer suffix left out: undefined
 // when it stays, an update when both are registry versions and it moves up, else why not.
-const edgeMove = (name: string, was: string, now: string): Move | string | undefined => {
+const versionMove = (name: string, was: string, now: string): Move | string | undefined => {
   const [from, to] = [headOf(was), headOf(now)];
   if (from === to) return undefined;
   const move = `${quoted(name)} ${from} → ${to}`;
