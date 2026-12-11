@@ -192,11 +192,24 @@ an open pull request was not read by such a token in a run; the same day, a requ
 at all got the one open Dependabot pull request of this repository with HTTP 200. GitHub's docs
 data marks both lists as readable for public resources (`allowsPublicRead`). In a private
 repository the job holds `actions: read` and `pull-requests: read`. A private repository's file
-without them should fail; no run there measured it. When GitHub refuses a list for the person,
-`find-reruns` keeps the refusal's next and asks GitHub for the repository's visibility, as the
-scheduled event carries no payload; only for a private repository does it add the two rights, as
-the step to take if one is missing. The `rerun` job holds `actions: write` and
-`pull-requests: read` in both files.
+without them should fail; no run there measured it. `find-reruns` reads the repository's
+visibility first, as the scheduled event carries no payload. When GitHub refuses a list or a
+workflow's record for the person, it keeps the refusal's next, and only for a private repository
+adds the two rights, as the step to take if one is missing. The `rerun` job holds
+`actions: write` and `pull-requests: read` in both files.
+
+Before it reads any pull request, `find-reruns` reads GitHub's record of each workflow template's
+name and checks that the records fit the visibility: each name of its folder of workflow
+templates must have a record GitHub names `active` at `.github/workflows/<name>`, and a name only
+the other folder holds must have no record or one GitHub names `deleted`. Otherwise the job fails,
+names the folder or the `gh workflow enable` that turns a workflow on, and nothing is re-run that
+day. So a private repository made public, of which GitHub holds no record of
+`dependabot-rerun-active.yml`, fails its next daily run, without a push. A record is GitHub's,
+not the default branch's: GitHub keeps one from a run of the file on any branch, and can keep it
+`active` for a file the default branch no longer holds, so `find-reruns` does not see a file
+deleted from the default branch; the supply check sees it at the next push. The four reads use
+the rights the job already holds; under `permissions: {}` no run measured the answer for a
+workflow GitHub holds no record of.
 
 `.github/workflows/dependabot-rerun.yml` in each public repository with the auto-merge workflow:
 [`workflows/public/dependabot-rerun.yml`](workflows/public/dependabot-rerun.yml).
@@ -240,10 +253,12 @@ says to delete the file, and names no right; a value other than `true` or `false
 without a repository gives, stops it before any request as well.
 
 > [!WARNING]
-> A private repository made public has no `dependabot-rerun-active.yml`, so nothing shows when
-> GitHub later turns its rerun workflow off, until someone adds the file below. A public
-> repository made private keeps its file; the job then fails on the next Dependabot pull request
-> and says to delete it.
+> A private repository made public lacks this file; its next daily `find` fails, names the public
+> folder and re-runs nothing until the file stands. A public repository made private keeps its
+> file; the job then fails on the next Dependabot pull request and says to delete it, and the
+> daily `find` fails while GitHub holds a record of the file that is not `deleted`. GitHub keeps a
+> record from a run of the file on any branch, and no run has shown that deleting the file from
+> the default branch changes it, so the daily `find` may stay red after the file is gone.
 
 `.github/workflows/dependabot-rerun-active.yml` in each public repository with the rerun workflow:
 [`workflows/public/dependabot-rerun-active.yml`](workflows/public/dependabot-rerun-active.yml).

@@ -117,7 +117,13 @@ and its README lists them with the steps only the person does in the browser.
   an explicit tag, fails in every repository, as it may run one. The check reads a file by its
   name and by what it names: a workflow that runs the actions without naming them, through an
   action of the repository or a reusable workflow, passes it. Each of its reads of GitHub's API
-  takes at most 30 seconds and 10 MiB.
+  takes at most 30 seconds and 10 MiB. Once a day, before it reads any pull request, the rerun
+  workflow's `find` job reads GitHub's record of each Dependabot workflow and fails unless the
+  records fit the repository's visibility: a private repository made public, of which GitHub holds
+  no record of `dependabot-rerun-active.yml`, fails that run within about a day, without a push,
+  and gets no re-run until its files fit. GitHub can keep a record `active` for a file the default
+  branch no longer holds, so `find` does not see a file deleted from the default branch; the
+  supply check sees it at the next push.
 - **Dependabot moves the pins forward weekly, within their major version.** A pin nobody
   updates rots, and a rotten pin is an action that no longer gets its fixes. `ignore` in
   `.github/dependabot.yml` keeps the version updates of actions and packages from proposing a

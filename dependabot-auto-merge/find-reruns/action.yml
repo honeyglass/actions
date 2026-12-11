@@ -3,9 +3,13 @@
 #
 # It holds no secret and only the job's token, which writes nothing, as it runs npm code and reads
 # text from outside: every open pull request, whoever opened it, with titles and texts from
-# outside, and the runs of Dependabot's. In a public repository the token holds Metadata: read
-# alone; in a private one pull-requests: read, and actions: read, which also reads every run's
-# logs, artifacts and caches and the rest GitHub lists for it. Its schemas keep the logins,
+# outside, and the runs of Dependabot's. Before any of them it reads the repository's visibility
+# and GitHub's record of each workflow template's name, and fails, re-running nothing, unless the
+# records fit that visibility. A record can stay active for a file the default branch no longer
+# holds, so a deleted file shows at the supply check of the next push, not here. In a public
+# repository the token holds Metadata: read alone; in a private one pull-requests: read, and
+# actions: read, which also reads every run's logs, artifacts and caches and the rest GitHub lists
+# for it. Its schemas keep the visibility, the records' paths and states, and the logins,
 # branches, commit ids, run ids, events, workflow files, attempts, times and outcomes it decides
 # by, and drop every other field. The program's own dependencies (yaml, zod, '@honeyglass/utils')
 # are installed from this repository's pnpm-lock.yaml, frozen, without install scripts or a
@@ -40,8 +44,9 @@ runs:
       run: |
         corepack enable
         pnpm install --frozen-lockfile --prod --ignore-scripts --ignore-pnpmfile
-    # Reads the open pull requests and their runs: in a public repository with Metadata: read
-    # alone, in a private one with pull-requests: read and actions: read, which the caller grants.
+    # Reads the visibility, the Dependabot workflows, the open pull requests and their runs: in a
+    # public repository with Metadata: read alone, in a private one with pull-requests: read and
+    # actions: read, which the caller grants.
     - id: find
       shell: bash
       env:

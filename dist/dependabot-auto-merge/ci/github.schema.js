@@ -8,6 +8,7 @@
  * how many GitHub counts in all.
  * PullRequestsSchema, WorkflowRunsSchema: a page of the open pull requests, and of a commit's
  * workflow runs, for the fields the rerun workflow decides by; titles and texts are dropped.
+ * WorkflowSchema: one workflow as GitHub names it, by its file's path and its state.
  * Event: the event as the schema leaves it.
  *
  * @example const event = await parseJson(text, EventSchema)
@@ -77,3 +78,5 @@ export const WorkflowRunsSchema = z.object({
         conclusion: z.string().nullable(),
     })),
 });
+// The state is any text, so one GitHub's list does not hold refuses by the check's own text.
+export const WorkflowSchema = z.object({ path: z.string(), state: z.string() });

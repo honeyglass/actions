@@ -1,6 +1,24 @@
+/**
+ * Which runs of Dependabot's open pull requests the rerun workflow re-runs, decided by time alone.
+ *
+ * headsOf: the head commits whose runs the finding reads.
+ * rerunsOf: the runs to re-run whole and the runs whose failed jobs to re-run.
+ * workflowsFault: why GitHub's records of the Dependabot workflows do not fit a repository's
+ * visibility.
+ *
+ * A fix younger than minimumReleaseAge fails CI's frozen install, and nothing runs CI again. Every
+ * version in a commit's lockfile was published before the commit reached GitHub, which is when
+ * its first run was created; from that moment plus minimumReleaseAge on, pnpm's release age can no
+ * longer refuse it. No log text decides, so a failure with another cause gets its one re-run too.
+ *
+ * @example const reruns = rerunsOf(pullRequests, runs, Date.now(), 4320)
+ */
+import { quoted } from '@honeyglass/utils/ts';
+import { WORKFLOWS } from "../../supply-check/core/workflows.js";
 import { DEPENDABOT, headBranchFault } from "./verdict.js";
 // The auto-merge workflow's file, as its README has each repository name it.
 const AUTO_MERGE_WORKFLOW = '.github/workflows/dependabot-auto-merge.yml';
+const WORKFLOW_FOLDER = '.github/workflows/';
 const MINUTE_MS = 60_000;
 // GitHub re-runs a run only up to 30 days after its first attempt ("Re-run workflows and jobs" in
 // GitHub's Actions docs), so an older run is never named.
@@ -50,6 +68,50 @@ export const rerunsOf = (pullRequests, runs, now, minimumReleaseAge) => {
         rerun: reruns.flatMap(({ rerun }) => rerun),
         rerunFailedJobs: reruns.flatMap(({ rerunFailedJobs }) => rerunFailedJobs),
     };
+};
+/**
+ * The first reason GitHub's records of the Dependabot workflows do not fit the repository's
+ * visibility, or undefined when they do.
+ *
+ * The name of each workflow template of the visibility must have a record at
+ * `.github/workflows/<name>` that is `active`; a name only another visibility holds must have no
+ * record, a 404, or one that is `deleted`. Any other answer is a reason, so a private repository
+ * made public, of which GitHub holds no record of dependabot-rerun-active.yml, or one whose
+ * workflow GitHub turned off, re-runs nothing. A record is GitHub's, not the default branch's: it
+ * can stay `active` for a file the default branch no longer holds, which the supply check sees.
+ * A name the caller did not ask counts as one without a record.
+ *
+ * @param repository - the repository as owner/name
+ * @param visibility - the visibility GitHub names for it
+ * @param workflows - each name of WORKFLOWS with GitHub's workflow, or undefined for a 404
+ * @returns the reason, or undefined
+ * @example const fault = workflowsFault('honeyglass/oriko', 'public', workflows)
+ */
+export const workflowsFault = (repository, visibility, workflows) => {
+    const own = WORKFLOWS[visibility];
+    const templates = `the files of dependabot-auto-merge/workflows/${visibility}/ of honeyglass/actions at the commit they pin`;
+    for (const name of own) {
+        const workflow = workflows.get(name);
+        const path = `${WORKFLOW_FOLDER}${name}`;
+        if (workflow === undefined) {
+            const rights = visibility === 'private'
+                ? ', or the find job lacks actions: read, which the private dependabot-rerun.yml gives'
+                : '';
+            return `${repository} is ${visibility}, and GitHub holds no record of a workflow ${path}${rights}; a ${visibility} repository's Dependabot workflows are ${templates}`;
+        }
+        if (workflow.path !== path)
+            return `GitHub's record of the workflow ${name} names ${quoted(workflow.path)}, not ${path}`;
+        if (workflow.state !== 'active')
+            return `GitHub's record of the workflow ${path} is ${quoted(workflow.state)}, not active; once the file stands on the default branch, gh workflow enable ${name} -R ${repository} turns it on`;
+    }
+    for (const [other, names] of Object.entries(WORKFLOWS)) {
+        for (const name of names.filter(name => own.includes(name) === false)) {
+            const workflow = workflows.get(name);
+            if (workflow !== undefined && workflow.state !== 'deleted')
+                return `${repository} is ${visibility}, and GitHub holds a record of the workflow ${WORKFLOW_FOLDER}${name} that is ${quoted(workflow.state)}, a file only a ${other} repository's Dependabot workflows hold; a ${visibility} repository's are ${templates}. GitHub keeps a record from a run of the file on any branch, and can keep it active after the file left the default branch, so deleting the file is not shown to clear this`;
+        }
+    }
+    return undefined;
 };
 // Whether Dependabot's event started the run on a pull request of the repository's own branch.
 const isDependabots = (run) => run.event === 'pull_request' && run.actor === DEPENDABOT && run.headRepository === run.repository;

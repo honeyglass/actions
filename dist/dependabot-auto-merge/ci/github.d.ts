@@ -40,6 +40,16 @@ export declare const apiOf: (env: NodeJS.ProcessEnv, step: string) => Api | Refu
  */
 export declare const requested: <Value>(api: Api, method: string, path: string, schema: z.ZodType<Value>, body?: unknown) => Promise<Value | Refusal>;
 /**
+ * The answer GitHub gives to GET on `path`, checked by `schema`, undefined when GitHub answers 404,
+ * or a refusal for every other answer, as `requested` refuses it.
+ *
+ * @param api - the base URL and the token
+ * @param path - the path below the base URL, its values encoded by the caller
+ * @param schema - the schema of the answer
+ * @returns the answer, undefined for a 404, or the refusal
+ */
+export declare const requestedOrMissing: <Value>(api: Api, path: string, schema: z.ZodType<Value>) => Promise<Value | undefined | Refusal>;
+/**
  * The text of the file GitHub serves on `path` with the raw media type, through the same checks
  * and refusals as `requested`, or a refusal for an answer that is no UTF-8.
  *

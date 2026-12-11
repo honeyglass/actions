@@ -11,7 +11,8 @@
  * `wait [--interval-ms <ms>] [--timeout-ms <ms>]` waits for the required checks of the head commit
  * and appends `passed=true` or `passed=false`. The merge is not this program's: merge/merge.sh
  * runs it in a job of its own, where no npm code runs beside the merge app's key.
- * `find-reruns` runs in the rerun workflow's scheduled job with its read-only GITHUB_TOKEN: it
+ * `find-reruns` runs in the rerun workflow's scheduled job with its read-only GITHUB_TOKEN: once
+ * GitHub's records of the Dependabot workflows fit the repository's visibility, it
  * appends the ids of the runs of Dependabot's open pull requests to re-run, as `rerun=<id>...` and
  * `rerun-failed-jobs=<id>...`, to the file GITHUB_OUTPUT names. The re-run is not this program's:
  * rerun/rerun.sh runs it in a job of its own, where no npm code runs beside the token that re-runs.

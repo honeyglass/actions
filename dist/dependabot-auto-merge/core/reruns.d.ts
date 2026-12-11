@@ -1,16 +1,4 @@
-/**
- * Which runs of Dependabot's open pull requests the rerun workflow re-runs, decided by time alone.
- *
- * headsOf: the head commits whose runs the finding reads.
- * rerunsOf: the runs to re-run whole and the runs whose failed jobs to re-run.
- *
- * A fix younger than minimumReleaseAge fails CI's frozen install, and nothing runs CI again. Every
- * version in a commit's lockfile was published before the commit reached GitHub, which is when
- * its first run was created; from that moment plus minimumReleaseAge on, pnpm's release age can no
- * longer refuse it. No log text decides, so a failure with another cause gets its one re-run too.
- *
- * @example const reruns = rerunsOf(pullRequests, runs, Date.now(), 4320)
- */
+import { WORKFLOWS } from '../../supply-check/core/workflows.ts';
 import type { PullRequest, Reruns, WorkflowRun } from '../types.ts';
 /**
  * The head commit of each open pull request Dependabot opened against the default branch from a
@@ -44,3 +32,25 @@ export declare const headsOf: (pullRequests: readonly Omit<PullRequest, "sender"
  * @returns the ids of the runs to re-run
  */
 export declare const rerunsOf: (pullRequests: readonly Omit<PullRequest, "sender">[], runs: readonly WorkflowRun[], now: number, minimumReleaseAge: number) => Reruns;
+/**
+ * The first reason GitHub's records of the Dependabot workflows do not fit the repository's
+ * visibility, or undefined when they do.
+ *
+ * The name of each workflow template of the visibility must have a record at
+ * `.github/workflows/<name>` that is `active`; a name only another visibility holds must have no
+ * record, a 404, or one that is `deleted`. Any other answer is a reason, so a private repository
+ * made public, of which GitHub holds no record of dependabot-rerun-active.yml, or one whose
+ * workflow GitHub turned off, re-runs nothing. A record is GitHub's, not the default branch's: it
+ * can stay `active` for a file the default branch no longer holds, which the supply check sees.
+ * A name the caller did not ask counts as one without a record.
+ *
+ * @param repository - the repository as owner/name
+ * @param visibility - the visibility GitHub names for it
+ * @param workflows - each name of WORKFLOWS with GitHub's workflow, or undefined for a 404
+ * @returns the reason, or undefined
+ * @example const fault = workflowsFault('honeyglass/oriko', 'public', workflows)
+ */
+export declare const workflowsFault: (repository: string, visibility: keyof typeof WORKFLOWS, workflows: ReadonlyMap<string, {
+    path: string;
+    state: string;
+} | undefined>) => string | undefined;

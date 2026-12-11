@@ -6,6 +6,7 @@
  * LOOPBACK: a server on this machine, which a test runs in place of GitHub or the registry.
  * apiOf: the API's base URL and the token from the environment, or a refusal.
  * requested: the answer of one request, or the refusal.
+ * requestedOrMissing: the answer of one GET, undefined for a 404, or the refusal.
  * requestedText: a file's text as GitHub's raw media type serves it, or the refusal.
  * bytesOf: an answer's body up to a number of bytes, which the npm registry's reads share.
  *
@@ -71,10 +72,35 @@ export const requested = async (api, method, path, schema, body) => {
         return answered;
     if (answered.status >= 300)
         return statusRefusal(api.step, method, url, answered);
-    const text = answered.bytes.length === 0 ? 'null' : new TextDecoder().decode(answered.bytes);
+    return parsedAnswer(api.step, method, url, answered, schema);
+};
+/**
+ * The answer GitHub gives to GET on `path`, checked by `schema`, undefined when GitHub answers 404,
+ * or a refusal for every other answer, as `requested` refuses it.
+ *
+ * @param api - the base URL and the token
+ * @param path - the path below the base URL, its values encoded by the caller
+ * @param schema - the schema of the answer
+ * @returns the answer, undefined for a 404, or the refusal
+ */
+export const requestedOrMissing = async (api, path, schema) => {
+    const url = `${api.url}${path}`;
+    const answered = await answerOf(api, 'GET', url, JSON_MEDIA);
+    if (isRefusal(answered))
+        return answered;
+    if (answered.status === 404)
+        return undefined;
+    if (answered.status >= 300)
+        return statusRefusal(api.step, 'GET', url, answered);
+    return parsedAnswer(api.step, 'GET', url, answered, schema);
+};
+// A 2xx answer's JSON checked by `schema`, an answer with no body read as null, or the refusal
+// that names the request.
+const parsedAnswer = async (step, method, url, { bytes }, schema) => {
+    const text = bytes.length === 0 ? 'null' : new TextDecoder().decode(bytes);
     const answer = await parseJson(text, schema);
     if (isRefusal(answer))
-        return { ...answer, step: api.step, reason: `${method} ${url}: ${answer.reason}` };
+        return { ...answer, step, reason: `${method} ${url}: ${answer.reason}` };
     return answer;
 };
 /**

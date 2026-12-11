@@ -8,6 +8,7 @@
  * how many GitHub counts in all.
  * PullRequestsSchema, WorkflowRunsSchema: a page of the open pull requests, and of a commit's
  * workflow runs, for the fields the rerun workflow decides by; titles and texts are dropped.
+ * WorkflowSchema: one workflow as GitHub names it, by its file's path and its state.
  * Event: the event as the schema leaves it.
  *
  * @example const event = await parseJson(text, EventSchema)
@@ -115,5 +116,9 @@ export declare const WorkflowRunsSchema: z.ZodObject<{
         run_started_at: z.ZodISODateTime;
         conclusion: z.ZodNullable<z.ZodString>;
     }, z.core.$strip>>;
+}, z.core.$strip>;
+export declare const WorkflowSchema: z.ZodObject<{
+    path: z.ZodString;
+    state: z.ZodString;
 }, z.core.$strip>;
 export type Event = z.output<typeof EventSchema>;

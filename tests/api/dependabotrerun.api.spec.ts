@@ -367,6 +367,29 @@ const pullsKey = (page = 1) =>
   `GET /repos/${REPOSITORY}/pulls?state=open&per_page=100&page=${page}`;
 const runsKey = (head: string, page = 1) =>
   `GET /repos/${REPOSITORY}/actions/runs?head_sha=${head}&event=pull_request&per_page=100&page=${page}`;
+const REPOSITORY_KEY = `GET /repos/${REPOSITORY}`;
+const workflowKey = (name: string) => `GET /repos/${REPOSITORY}/actions/workflows/${name}`;
+// The Dependabot workflows of each visibility, as honeyglass/actions' workflow templates name them.
+const PUBLIC_WORKFLOWS = [
+  'dependabot-auto-merge.yml',
+  'dependabot-rerun-active.yml',
+  'dependabot-rerun.yml',
+];
+const PRIVATE_WORKFLOWS = ['dependabot-auto-merge.yml', 'dependabot-rerun.yml'];
+// The four reads before any list, in their order: the visibility, then each workflow of either.
+const CHECKED = [REPOSITORY_KEY, ...PUBLIC_WORKFLOWS.map(workflowKey)];
+// A workflow as GitHub names it, with fields the schema drops.
+const workflowAnswer = (name: string, state = 'active', path = `.github/workflows/${name}`) => ({
+  status: 200,
+  body: { id: 7, node_id: 'W_x', name: name.replace(/\.yml$/, ''), path, state },
+});
+// A repository GitHub names of the visibility, whose Dependabot workflows are those of it, active.
+const fitting = (visibility: 'public' | 'private') => {
+  const body = { full_name: REPOSITORY, private: visibility === 'private', visibility };
+  answers.set(REPOSITORY_KEY, { status: 200, body });
+  const names = visibility === 'public' ? PUBLIC_WORKFLOWS : PRIVATE_WORKFLOWS;
+  for (const name of names) answers.set(workflowKey(name), workflowAnswer(name));
+};
 
 // A pull request as GitHub lists it, its title and text from a release note the schema drops.
 const listedPullRequest = (author = DEPENDABOT, head = HEAD, base = 'main') => ({
@@ -444,6 +467,9 @@ const refusalOf = (stderr: string) => {
 };
 
 describe('find-reruns', () => {
+  // Every case but those of the workflows runs in a public repository whose workflows fit.
+  beforeEach(() => fitting('public'));
+
   test("names the failed run of Dependabot's pull request, and reads no other pull request's runs", async () => {
     answers.set(pullsKey(), {
       status: 200,
@@ -465,10 +491,7 @@ describe('find-reruns', () => {
     assert.equal(result.stdout, 'rerun: none; rerun-failed-jobs: 48622379369\n');
     assert.deepEqual(
       requests.map(({ key, authorization }) => [key, authorization]),
-      [
-        [pullsKey(), 'Bearer test-token'],
-        [runsKey(HEAD), 'Bearer test-token'],
-      ],
+      [...CHECKED, pullsKey(), runsKey(HEAD)].map(key => [key, 'Bearer test-token']),
     );
   });
 
@@ -487,7 +510,7 @@ describe('find-reruns', () => {
       assert.equal(result.output, 'rerun=\nrerun-failed-jobs=\n');
       assert.deepEqual(
         requests.map(({ key }) => key),
-        [pullsKey()],
+        [...CHECKED, pullsKey()],
       );
     });
 
@@ -526,7 +549,7 @@ describe('find-reruns', () => {
     assert.equal(result.output, 'rerun=\nrerun-failed-jobs=\n');
     assert.deepEqual(
       requests.map(({ key }) => key),
-      [pullsKey()],
+      [...CHECKED, pullsKey()],
     );
   });
 
@@ -549,7 +572,7 @@ describe('find-reruns', () => {
     assert.equal(result.output, 'rerun=\nrerun-failed-jobs=7\n');
     assert.deepEqual(
       requests.map(({ key }) => key),
-      [pullsKey(), pullsKey(2), runsKey(HEAD), runsKey(HEAD, 2)],
+      [...CHECKED, pullsKey(), pullsKey(2), runsKey(HEAD), runsKey(HEAD, 2)],
     );
   });
 
@@ -561,7 +584,7 @@ describe('find-reruns', () => {
     assert.equal(result.status, 2);
     assert.equal(result.output, '');
     assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
-    assert.equal(requests.length, 10);
+    assert.equal(requests.length, CHECKED.length + 10);
   });
 
   const unfit: [string, () => void][] = [
@@ -610,7 +633,7 @@ describe('find-reruns', () => {
     assert.equal(result.output, '');
     assert.deepEqual(
       requests.map(({ key }) => key),
-      [pullsKey()],
+      [...CHECKED, pullsKey()],
     );
   });
 
@@ -631,45 +654,25 @@ describe('find-reruns', () => {
   const FORBIDDEN = { status: 403, body: { message: 'Resource not accessible by integration' } };
   const LIMITED = { status: 429, body: { message: 'API rate limit exceeded' } };
   const UNPROCESSABLE = { status: 422, body: { message: 'Validation Failed' } };
-  const PRIVATE = { status: 200, body: { private: true } };
-  const REPOSITORY_KEY = `GET /repos/${REPOSITORY}`;
   const runsRefused = () => answers.set(pullsKey(), { status: 200, body: [listedPullRequest()] });
 
   // The answer GitHub refuses a list with, which list, the visibility GitHub names, and whether the
   // refusal adds the rights.
-  const refusedLists: [string, Answer, () => void, Answer, boolean][] = [
-    ['403 to the pull requests of a private repository', FORBIDDEN, () => {}, PRIVATE, true],
-    ['403 to the runs of a private repository', FORBIDDEN, runsRefused, PRIVATE, true],
-    ['429 to the pull requests of a private repository', LIMITED, () => {}, PRIVATE, true],
-    ['422 to the pull requests of a private repository', UNPROCESSABLE, () => {}, PRIVATE, true],
-    [
-      '403 to the pull requests of a public repository',
-      FORBIDDEN,
-      () => {},
-      { status: 200, body: { private: false } },
-      false,
-    ],
-    [
-      '403 to the pull requests of a repository whose visibility GitHub does not name',
-      FORBIDDEN,
-      () => {},
-      { status: 404, body: { message: 'Not Found' } },
-      false,
-    ],
-    [
-      '403 to the pull requests of a repository whose visibility has another form',
-      FORBIDDEN,
-      () => {},
-      { status: 200, body: { private: 'yes' } },
-      false,
-    ],
+  const refusedLists: [string, Answer, () => void, 'public' | 'private', boolean][] = [
+    ['403 to the pull requests of a private repository', FORBIDDEN, () => {}, 'private', true],
+    ['403 to the runs of a private repository', FORBIDDEN, runsRefused, 'private', true],
+    ['429 to the pull requests of a private repository', LIMITED, () => {}, 'private', true],
+    ['422 to the pull requests of a private repository', UNPROCESSABLE, () => {}, 'private', true],
+    ['403 to the pull requests of a public repository', FORBIDDEN, () => {}, 'public', false],
+    ['403 to the runs of a public repository', FORBIDDEN, runsRefused, 'public', false],
   ];
   for (const [name, refused, arrange, visibility, isRightNamed] of refusedLists)
     test(`keeps its next, and adds the rights for a private repository alone, on a ${name}`, async () => {
+      answers.clear();
+      fitting(visibility);
       answers.set(pullsKey(), refused);
       arrange();
       answers.set(runsKey(HEAD), refused);
-      answers.set(REPOSITORY_KEY, visibility);
       const result = await findReruns();
       assert.equal(result.status, 2);
       assert.equal(result.output, '');
@@ -678,12 +681,39 @@ describe('find-reruns', () => {
       assert.ok(next.includes(OWN), next);
       assert.equal(next.includes(RIGHTS), isRightNamed, next);
       assert.equal(next.includes('actions: read'), isRightNamed, next);
-      assert.equal(requests.at(-1)?.key, REPOSITORY_KEY);
+      // the visibility read once, before every list
+      assert.deepEqual(
+        requests.flatMap(({ key }, at) => (key === REPOSITORY_KEY ? [at] : [])),
+        [0],
+      );
     });
 
-  test('keeps a failure of GitHub for a re-run, and asks for no visibility', async () => {
+  const forbiddenRecords: ['public' | 'private', boolean][] = [
+    ['private', true],
+    ['public', false],
+  ];
+  for (const [visibility, isRightNamed] of forbiddenRecords)
+    test(`keeps its next, and adds the rights for a private repository alone, on a 403 to a workflow's record of a ${visibility} repository`, async () => {
+      answers.clear();
+      fitting(visibility);
+      answers.set(workflowKey('dependabot-rerun.yml'), FORBIDDEN);
+      answers.set(pullsKey(), { status: 200, body: [] });
+      const result = await findReruns();
+      assert.equal(result.status, 2);
+      assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+      const next = readRefusal(result.stderr.split('\n').slice(1, -2).join('\n'))?.next ?? '';
+      assert.ok(next.includes(OWN), next);
+      assert.equal(next.includes(RIGHTS), isRightNamed, next);
+      assert.deepEqual(
+        requests.filter(({ key }) => key.startsWith(`GET /repos/${REPOSITORY}/pulls`)),
+        [],
+      );
+    });
+
+  test('keeps a failure of GitHub for a re-run, and adds no right', async () => {
+    answers.clear();
+    fitting('private');
     answers.set(pullsKey(), { status: 502, body: { message: 'Bad Gateway' } });
-    answers.set(REPOSITORY_KEY, PRIVATE);
     const result = await findReruns();
     assert.equal(result.status, 2);
     assert.deepEqual(refusalOf(result.stderr), { kind: 'retry', step: STEP });
@@ -691,9 +721,168 @@ describe('find-reruns', () => {
     assert.equal(next, 're-run the job in a few minutes');
     assert.deepEqual(
       requests.map(({ key }) => key),
-      [pullsKey()],
+      [...CHECKED, pullsKey()],
     );
   });
+
+  test('passes a private repository with its two workflows, GitHub knowing no dependabot-rerun-active.yml', async () => {
+    answers.clear();
+    fitting('private');
+    answers.set(pullsKey(), { status: 200, body: [] });
+    const result = await findReruns();
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(
+      requests.map(({ key }) => key),
+      [...CHECKED, pullsKey()],
+    );
+  });
+
+  test('passes a private repository whose dependabot-rerun-active.yml GitHub names deleted', async () => {
+    answers.clear();
+    fitting('private');
+    const name = 'dependabot-rerun-active.yml';
+    answers.set(workflowKey(name), workflowAnswer(name, 'deleted'));
+    answers.set(pullsKey(), { status: 200, body: [] });
+    const result = await findReruns();
+    assert.equal(result.status, 0, result.stderr);
+  });
+
+  // GitHub runs other Dependabot workflows than those of the visibility: the case, how the fake
+  // answers it, the refusal's kind, and a text its reason holds or, after '!', does not hold.
+  const unfitWorkflows: [string, () => void, string, string[]][] = [
+    [
+      'a public repository without dependabot-rerun-active.yml, as a private one made public',
+      () => answers.delete(workflowKey('dependabot-rerun-active.yml')),
+      'ask',
+      ['dependabot-auto-merge/workflows/public/', '!actions: read'],
+    ],
+    [
+      'a public repository without dependabot-auto-merge.yml',
+      () => answers.delete(workflowKey('dependabot-auto-merge.yml')),
+      'ask',
+      ['dependabot-auto-merge/workflows/public/', '!actions: read'],
+    ],
+    [
+      'a private repository whose dependabot-rerun-active.yml is active, as a public one made private',
+      () => {
+        answers.clear();
+        fitting('private');
+        answers.set(
+          workflowKey('dependabot-rerun-active.yml'),
+          workflowAnswer('dependabot-rerun-active.yml'),
+        );
+      },
+      'ask',
+      ['dependabot-auto-merge/workflows/private/', 'only a public repository'],
+    ],
+    [
+      'a private repository whose dependabot-rerun-active.yml GitHub turned off',
+      () => {
+        answers.clear();
+        fitting('private');
+        answers.set(
+          workflowKey('dependabot-rerun-active.yml'),
+          workflowAnswer('dependabot-rerun-active.yml', 'disabled_inactivity'),
+        );
+      },
+      'ask',
+      ['dependabot-auto-merge/workflows/private/', 'only a public repository'],
+    ],
+    [
+      'a private repository whose workflows all answer 404, as to a find job without rights',
+      () => {
+        answers.clear();
+        answers.set(REPOSITORY_KEY, { status: 200, body: { visibility: 'private' } });
+      },
+      'ask',
+      ['dependabot-auto-merge/workflows/private/', 'actions: read'],
+    ],
+    [
+      'a workflow GitHub turned off',
+      () =>
+        answers.set(
+          workflowKey('dependabot-rerun.yml'),
+          workflowAnswer('dependabot-rerun.yml', 'disabled_manually'),
+        ),
+      'ask',
+      ['gh workflow enable dependabot-rerun.yml -R honeyglass/oriko'],
+    ],
+    [
+      "a workflow in a state GitHub's list does not hold",
+      () =>
+        answers.set(
+          workflowKey('dependabot-auto-merge.yml'),
+          workflowAnswer('dependabot-auto-merge.yml', 'paused'),
+        ),
+      'ask',
+      ['gh workflow enable dependabot-auto-merge.yml -R honeyglass/oriko'],
+    ],
+    [
+      'a workflow GitHub names at another path',
+      () =>
+        answers.set(
+          workflowKey('dependabot-rerun.yml'),
+          workflowAnswer(
+            'dependabot-rerun.yml',
+            'active',
+            '.github/workflows/old/dependabot-rerun.yml',
+          ),
+        ),
+      'ask',
+      ['.github/workflows/old/dependabot-rerun.yml'],
+    ],
+    [
+      'a repository GitHub names internal',
+      () => answers.set(REPOSITORY_KEY, { status: 200, body: { visibility: 'internal' } }),
+      'ask',
+      ['"internal"'],
+    ],
+    [
+      'a repository GitHub names no visibility for',
+      () => answers.set(REPOSITORY_KEY, { status: 200, body: { private: false } }),
+      'ask',
+      ['no visibility'],
+    ],
+    [
+      'a workflow GitHub fails to show',
+      () => answers.set(workflowKey('dependabot-rerun.yml'), { status: 502, body: {} }),
+      'retry',
+      [],
+    ],
+    [
+      'a workflow GitHub refuses to show',
+      () => answers.set(workflowKey('dependabot-rerun.yml'), { status: 403, body: {} }),
+      'ask',
+      [],
+    ],
+    // An empty 2xx body reads as null, as requested reads it, which the record's schema refuses.
+    [
+      'a workflow record GitHub answers with no body',
+      () => answers.set(workflowKey('dependabot-rerun.yml'), { status: 200, body: undefined }),
+      'bug',
+      ['does not match its schema', '!no JSON'],
+    ],
+  ];
+  for (const [name, arrange, kind, texts] of unfitWorkflows)
+    test(`refuses ${name} as ${kind}, before any list`, async () => {
+      arrange();
+      answers.set(pullsKey(), { status: 200, body: [] });
+      const result = await findReruns();
+      assert.equal(result.status, 2);
+      assert.equal(result.output, '');
+      assert.deepEqual(refusalOf(result.stderr), { kind, step: STEP });
+      assert.deepEqual(
+        requests.filter(({ key }) => key.startsWith(`GET /repos/${REPOSITORY}/pulls`)),
+        [],
+      );
+      const reason = readRefusal(result.stderr.split('\n').slice(1, -2).join('\n'))?.reason ?? '';
+      for (const text of texts)
+        assert.equal(
+          reason.includes(text.replace(/^!/, '')),
+          text.startsWith('!') === false,
+          reason,
+        );
+    });
 
   const misplaced: [string, Record<string, string>, string[]][] = [
     ['a job without an output file', { GITHUB_OUTPUT: '' }, []],
@@ -1205,6 +1394,15 @@ describe('the workflow templates', () => {
     assert.deepEqual(
       VISIBILITIES.map(visibility => namesIn(visibility)),
       [[...WORKFLOWS.public], [...WORKFLOWS.private]],
+    );
+  });
+
+  test('differ in their names between the two visibilities, so a change of visibility shows', () => {
+    const only = (one: string, other: string) =>
+      namesIn(one).filter(name => namesIn(other).includes(name) === false);
+    assert.deepEqual(
+      [only('public', 'private'), only('private', 'public')],
+      [['dependabot-rerun-active.yml'], []],
     );
   });
 
