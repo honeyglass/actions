@@ -12,7 +12,8 @@ import type { Fetch, SupplyHit } from '../index.ts';
 export declare const trackedHits: (top: string, repository: string, token: string | undefined, jobRepository: string | undefined) => Promise<SupplyHit[] | Refusal>;
 /**
  * GitHub's answer through Node's fetch, its header names in lower case as Headers gives them, its
- * body read up to ANSWER_BYTES; a larger body throws, and the rest is not read.
+ * body read up to ANSWER_BYTES; a larger body throws, and the rest is not read. A redirect is an
+ * answer, never followed, so the token goes to the address asked alone.
  *
  * @param url - the URL of the GET
  * @param init - the headers and the signal that aborts the request past FETCH_MS

@@ -49,12 +49,13 @@ and its README lists them with the steps only the person does in the browser.
   alone, and only in `check` mode, to ask GitHub's API about a pinned commit, the repository's
   visibility, and honeyglass/actions' workflow templates at the commit its Dependabot workflows
   pin. The plugin-validate action gets no token.
-- **The requests to GitHub follow no redirect.** The programs dependabot-auto-merge and
-  organization send their token to GitHub's API alone and take only the answer of the address
-  they asked, as the registry reads do. GitHub's description of its API documents two redirects
-  for their reads: a contents read answered 302, and a repository read answered 301, as a
-  renamed or transferred repository answers. Each is left to the person and not followed with
-  the token, so no answer of another address decides a merge or a setting.
+- **The requests to GitHub follow no redirect.** No request of the programs
+  dependabot-auto-merge, organization and supply-check to GitHub's API follows a redirect: each
+  sends its token to GitHub's API alone and takes only the answer of the address it asked, as the
+  registry reads do. GitHub's description of its API documents two redirects for their reads: a
+  contents read answered 302, and a repository read answered 301, as a renamed or transferred
+  repository answers. Each is left to the person and not followed with the token, so no answer of
+  another address decides a merge, a setting or a pass of the supply check.
 - **Only the person changes a default branch or a tag.** Two rulesets of the organization
   honeyglass cover every repository, a new one included: `main: only the person` refuses a push,
   a force push and a deletion on the default branch, and `tags: only the person` refuses

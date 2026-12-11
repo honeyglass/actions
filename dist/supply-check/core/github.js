@@ -234,7 +234,7 @@ const compareAnswer = async (url, text) => {
     return ON_MAIN.includes(compared.status);
 };
 // A status the request does not read: GitHub's limit or failure to wait out, or the person's to
-// look at.
+// look at, a redirect among them.
 const statusRefusal = (url, { status, headers, text }, asked) => {
     const reason = `GitHub's API answered ${status} at ${url}, so ${asked.unchecked} went unchecked`;
     if (isLimited(status, headers)) {
@@ -252,6 +252,21 @@ const statusRefusal = (url, { status, headers, text }, asked) => {
             step: STEP,
             reason,
             next: 're-run the CI job in a few minutes',
+            cause: text,
+        };
+    }
+    // GitHub's description documents a 301 for a repository's read, as a renamed or transferred
+    // repository answers, and a 302 for a contents read; neither is followed with the token.
+    if (status >= 300 && status < 400) {
+        const location = headers['location'];
+        const to = location === undefined ? '' : ` to ${quoted(location)}`;
+        return {
+            kind: 'ask',
+            step: STEP,
+            reason: `GitHub's API answered ${status} at ${url}, a redirect${to} that the check does not follow with the token, so ${asked.unchecked} went unchecked`,
+            next: status === 301
+                ? 'ask the user whether the repository was renamed or transferred, and to name it by its current name; the CI job stays red until it does'
+                : 'ask the user to look at the redirect, which the check does not follow with the token; the CI job stays red until it does',
             cause: text,
         };
     }

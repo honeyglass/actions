@@ -3174,6 +3174,47 @@ describe('the supply check of the Dependabot workflows', () => {
         assert.match(answer.next, /the CI job/);
       });
 
+  // No redirect is followed with the token: GitHub documents a 301 for the repository's read, as a
+  // renamed or transferred repository answers, and a 302 for a contents read; a 307 of the compare
+  // is a second case of the same cause.
+  const MOVED = 'https://api.github.com/repositories/1';
+  const redirects: [number, string, (url: string) => boolean, string][] = [
+    [
+      301,
+      "the repository's visibility",
+      url => url === OWN_API,
+      'ask the user whether the repository was renamed or transferred, and to name it by its current name; the CI job stays red until it does',
+    ],
+    [
+      302,
+      'a workflow template',
+      url => CONTENTS_URL.exec(url)?.[2] !== undefined,
+      'ask the user to look at the redirect, which the check does not follow with the token; the CI job stays red until it does',
+    ],
+    [
+      307,
+      "the compare of honeyglass/actions' main with the pin",
+      url => COMPARE_URL.test(url),
+      'ask the user to look at the redirect, which the check does not follow with the token; the CI job stays red until it does',
+    ],
+  ];
+  for (const [status, read, isRead, next] of redirects)
+    test(`refuses a ${status} at ${read} as ask, naming the redirect it does not follow`, async () => {
+      const healthy = workflowGitHub();
+      const fetch: Fetch = async (url, init) =>
+        isRead(url) ? { status, headers: { location: MOVED }, text: '' } : healthy(url, init);
+      const answer = await workflowHitsOf({ files: workflowsOf('public'), fetch });
+      assert.ok(isRefusal(answer), `hits in place of a refusal: ${JSON.stringify(answer)}`);
+      assert.deepEqual([answer.kind, answer.step], ['ask', 'supply check']);
+      assert.match(
+        answer.reason,
+        new RegExp(
+          `^GitHub's API answered ${status} at \\S+, a redirect to "${MOVED}" that the check does not follow with the token, so (the Dependabot workflows|whether main holds the commit) went unchecked$`,
+        ),
+      );
+      assert.equal(answer.next, next);
+    });
+
   test('reads a file as a workflow only directly in .github/workflows/, by a .yml or .yaml name in any case', () => {
     assert.deepEqual(
       [
@@ -3194,11 +3235,20 @@ describe('the supply check of the Dependabot workflows', () => {
 describe("the supply check's fetch port in CI", () => {
   // 10 MiB, the most bytes the port reads of one answer.
   const BOUND = 10 * 1024 * 1024;
-  // A server on this machine that answers `bytes` bytes of the letter a.
+  // A server on this machine that answers `bytes` bytes of the letter a, or with `status` a
+  // redirect to five bytes, and records each request.
+  const asked: string[] = [];
   const server = createServer((request, response) => {
-    const bytes = Number(new URL(request.url ?? '/', 'http://127.0.0.1').searchParams.get('bytes'));
+    asked.push(request.url ?? '/');
+    const searched = new URL(request.url ?? '/', 'http://127.0.0.1').searchParams;
+    const status = searched.get('status');
+    if (status !== null) {
+      response.writeHead(Number(status), { location: '/?bytes=5' });
+      response.end();
+      return;
+    }
     response.writeHead(200, { 'content-type': 'text/plain' });
-    response.end(Buffer.alloc(bytes, 'a'));
+    response.end(Buffer.alloc(Number(searched.get('bytes')), 'a'));
   });
   let url = '';
   before(async () => {
@@ -3221,6 +3271,17 @@ describe("the supply check's fetch port in CI", () => {
   test('throws for an answer one byte larger, and reads no more of it', async () => {
     await assert.rejects(nodeFetch(`${url}?bytes=${BOUND + 1}`, init()), RangeError);
   });
+
+  // A 302, as GitHub documents for a contents read, and a 301, its answer for a renamed repository.
+  for (const status of [302, 301])
+    test(`answers a ${status} as it is, and follows it not`, async () => {
+      asked.length = 0;
+      const answer = z
+        .object({ status: z.number(), headers: z.record(z.string(), z.string()) })
+        .parse(await nodeFetch(`${url}?status=${status}`, init()));
+      assert.deepEqual([answer.status, answer.headers['location']], [status, '/?bytes=5']);
+      assert.deepEqual(asked, [`/?status=${status}`]);
+    });
 });
 
 describe("the supply check's program on the workflow files", () => {

@@ -99,7 +99,8 @@ node_modules/.bin/supply-check staged --no-repository --tree <tree> -- <path>...
 
 `check` and `links` exit 0 when nothing is refused and 1 for a hit or a refusal. `check` reads
 `GITHUB_TOKEN` from the environment when set, for GitHub's API, and `GITHUB_REPOSITORY`, which it
-needs only for the workflow files above.
+needs only for the workflow files above. It follows no redirect of GitHub's API: a 3xx answer,
+such as the 301 of a renamed or transferred repository, is refused for the user to look at.
 
 `staged` is for a commit tool. Each path is one the commit stages, as git names it from the top
 level, read as the index holds it or as the tree `--tree` names; a path neither lists counts as

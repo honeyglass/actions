@@ -3,7 +3,8 @@
  * file, read as the index holds it.
  *
  * trackedHits: the hits of the tracked files, and of each file the worktree holds otherwise.
- * nodeFetch: GitHub's answer through Node's fetch, its body read up to a bound.
+ * nodeFetch: GitHub's answer through Node's fetch, its body read up to a bound, no redirect
+ * followed.
  *
  * The check asks GitHub's API through Node's fetch, so this file alone lends the network.
  *
@@ -74,7 +75,8 @@ const workflowsOf = async (top, entries, kindOf, jobRepository, token) => {
 };
 /**
  * GitHub's answer through Node's fetch, its header names in lower case as Headers gives them, its
- * body read up to ANSWER_BYTES; a larger body throws, and the rest is not read.
+ * body read up to ANSWER_BYTES; a larger body throws, and the rest is not read. A redirect is an
+ * answer, never followed, so the token goes to the address asked alone.
  *
  * @param url - the URL of the GET
  * @param init - the headers and the signal that aborts the request past FETCH_MS
@@ -82,7 +84,7 @@ const workflowsOf = async (top, entries, kindOf, jobRepository, token) => {
  * @example const answer = await nodeFetch('https://api.github.com/repos/honeyglass/actions', init)
  */
 export const nodeFetch = async (url, init) => {
-    const answer = await fetch(url, init);
+    const answer = await fetch(url, { ...init, redirect: 'manual' });
     const chunks = [];
     let size = 0;
     for await (const chunk of answer.body ?? []) {
