@@ -206,8 +206,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Runs npm code and reads the pull requests' text with a token that can only read runs and pull
-  # requests, and answers run ids.
+  # Runs npm code and reads the pull requests' text with a token that writes nothing, and answers
+  # run ids. The token holds pull-requests: read, and actions: read, which also reads every run's
+  # logs, artifacts and caches and the rest GitHub lists for it; SECURITY.md names all of it.
   find:
     runs-on: ubuntu-latest
     permissions:
