@@ -6,7 +6,7 @@ token. These are the rules this repository follows. A rule that acts at one line
 workflow, of `supply-check/action.yml`, of `claude/plugin-validate/action.yml`, of
 `pnpm-workspace.yaml` or of `.github/dependabot.yml` also stands there as a comment.
 The settings of the organization honeyglass act on GitHub, not in a file of this repository:
-the two rulesets, the workflow token's default, the pinning by commit id, pull requests by
+the three rulesets, the workflow token's default, the pinning by commit id, pull requests by
 GitHub Actions, and Dependabot alerts and security updates for new repositories. The program
 `organization` of
 [honeyglass/actions](https://github.com/honeyglass/actions/tree/main/organization) writes them,
@@ -55,6 +55,21 @@ and its README lists them with the steps only the person does in the browser.
   repositories the person installed it on. Otherwise a stolen token with write access, or a
   workflow whose token can write, could put code on the default branch or move a tag to other
   code, and every workflow that pins it would run that code.
+- **Only Dependabot creates or updates a Dependabot branch.** A third ruleset of the
+  organization, `dependabot: only Dependabot`, covers every branch under `dependabot/` in every
+  repository and refuses creating one and pushing to one, a force push and the "Update branch"
+  button included, from anyone but Dependabot's GitHub App, an organization admin included. The
+  merge app merges a pull request only when its one commit is Dependabot's, so a commit of anyone
+  else would hold the pull request for the person; GitHub refuses that push instead. Deleting
+  such a branch stays open, as the merge app deletes one after the merge and holds no bypass
+  there, which would let it push too.
+  `setup` reads each ruleset back after it writes it and stops when GitHub holds a field other
+  than sent, so a bypass GitHub did not keep as sent, which would refuse Dependabot's pushes
+  without a sign, shows when `setup` runs. Before it writes, it takes GitHub's list of rulesets
+  as whole only when the list holds fewer than a full page of 100, as a ruleset of a name it
+  writes could stand on the next page and get a second one beside it, and it refuses a name
+  GitHub lists twice, as it could not tell which of the two to replace; either refusal writes
+  nothing.
 - **The merge app merges only what the check of dependabot-auto-merge lets through.** The check
   passes a pull request Dependabot opened against the default branch with one verified commit of
   its own that changes only `package.json` and `pnpm-lock.yaml`, when every version it moves is a

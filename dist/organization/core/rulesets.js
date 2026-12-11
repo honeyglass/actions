@@ -7,12 +7,13 @@ export const ORGANIZATION_ADMIN = {
 const EVERY_REPOSITORY = { include: ['~ALL'], exclude: [] };
 /**
  * The ruleset 'main: only the person', with the merge app as a bypass for pull requests only,
- * and the ruleset 'tags: only the person', which no app bypasses.
+ * the ruleset 'tags: only the person', which no app bypasses, and the ruleset
+ * 'dependabot: only Dependabot', which Dependabot alone bypasses.
  *
- * @param appId - the merge app's id
- * @returns both rulesets
+ * @param appIds - the GitHub App ids: merge, the merge app's; dependabot, Dependabot's
+ * @returns the three rulesets, in this order
  */
-export const rulesetsOf = (appId) => [
+export const rulesetsOf = (appIds) => [
     {
         name: 'main: only the person',
         target: 'branch',
@@ -24,7 +25,7 @@ export const rulesetsOf = (appId) => [
         rules: [{ type: 'update' }, { type: 'deletion' }, { type: 'non_fast_forward' }],
         bypass_actors: [
             ORGANIZATION_ADMIN,
-            { actor_id: appId, actor_type: 'Integration', bypass_mode: 'pull_request' },
+            { actor_id: appIds.merge, actor_type: 'Integration', bypass_mode: 'pull_request' },
         ],
     },
     // A tag names a commit that someone may run, so no one but the person creates, moves or
@@ -39,5 +40,22 @@ export const rulesetsOf = (appId) => [
         },
         rules: [{ type: 'creation' }, { type: 'update' }, { type: 'deletion' }],
         bypass_actors: [ORGANIZATION_ADMIN],
+    },
+    // dependabot-auto-merge merges a pull request only when its one commit is Dependabot's, so no one
+    // else, the person included, creates or pushes to a branch under dependabot/. Deleting one stays
+    // open, as the merge app deletes the branch after the merge and holds no bypass here, which would
+    // let it push too.
+    {
+        name: 'dependabot: only Dependabot',
+        target: 'branch',
+        enforcement: 'active',
+        conditions: {
+            ref_name: { include: ['refs/heads/dependabot/**/*'], exclude: [] },
+            repository_name: EVERY_REPOSITORY,
+        },
+        rules: [{ type: 'creation' }, { type: 'update' }],
+        bypass_actors: [
+            { actor_id: appIds.dependabot, actor_type: 'Integration', bypass_mode: 'always' },
+        ],
     },
 ];

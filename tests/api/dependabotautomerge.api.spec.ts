@@ -2933,9 +2933,36 @@ describe('setup', () => {
   const setup = (...checks: string[]) =>
     run(['setup', REPOSITORY, '--', ...checks], { GITHUB_OUTPUT: '' });
 
+  // The ruleset 'main: required checks' as GitHub holds it after a write, as the repositories'
+  // rulesets read on 2026-12-11 hold it: no id for the role OrganizationAdmin.
+  const heldChecks = (id: number, contexts: string[]) => ({
+    id,
+    name: 'main: required checks',
+    target: 'branch',
+    source_type: 'Repository',
+    source: REPOSITORY,
+    enforcement: 'active',
+    conditions: { ref_name: { exclude: [], include: ['~DEFAULT_BRANCH'] } },
+    rules: [
+      {
+        parameters: {
+          do_not_enforce_on_create: false,
+          required_status_checks: contexts.map(context => ({ context, integration_id: 15368 })),
+          strict_required_status_checks_policy: false,
+        },
+        type: 'required_status_checks',
+      },
+    ],
+    bypass_actors: [{ actor_id: null, actor_type: 'OrganizationAdmin', bypass_mode: 'always' }],
+  });
+
   test('creates the ruleset of the required checks', async () => {
     answers.set(`GET ${RULESETS}?includes_parents=false&per_page=100`, { status: 200, body: [] });
     answers.set(`POST ${RULESETS}`, { status: 201, body: { id: 1, name: 'any' } });
+    answers.set(`GET ${RULESETS}/1`, {
+      status: 200,
+      body: heldChecks(1, ['checks (ubuntu-latest)', 'checks (macos-latest)']),
+    });
     const result = await setup('checks (ubuntu-latest)', 'checks (macos-latest)');
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(result.stdout.trim().split('\n'), [
@@ -2972,12 +2999,40 @@ describe('setup', () => {
       ],
     });
     answers.set(`PUT ${RULESETS}/26521479`, { status: 200, body: { id: 26521479, name: 'any' } });
+    answers.set(`GET ${RULESETS}/26521479`, {
+      status: 200,
+      body: heldChecks(26521479, ['checks (ubuntu-latest)']),
+    });
     const result = await setup('checks (ubuntu-latest)');
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout, 'honeyglass/oriko: ruleset "main: required checks" replaced\n');
     assert.deepEqual(
       requests.map(({ key }) => key),
-      [`GET ${RULESETS}?includes_parents=false&per_page=100`, `PUT ${RULESETS}/26521479`],
+      [
+        `GET ${RULESETS}?includes_parents=false&per_page=100`,
+        `PUT ${RULESETS}/26521479`,
+        `GET ${RULESETS}/26521479`,
+      ],
+    );
+  });
+
+  test('stops at a ruleset GitHub holds without a required check it sent, and names the field', async () => {
+    answers.set(`GET ${RULESETS}?includes_parents=false&per_page=100`, { status: 200, body: [] });
+    answers.set(`POST ${RULESETS}`, { status: 201, body: { id: 1, name: 'any' } });
+    answers.set(`GET ${RULESETS}/1`, {
+      status: 200,
+      body: heldChecks(1, ['checks (ubuntu-latest)']),
+    });
+    const result = await setup('checks (ubuntu-latest)', 'skill');
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout, '');
+    assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+    assert.equal(requests.at(-1)?.key, `GET ${RULESETS}/1`);
+    const found = readRefusal(result.stderr.split('\n').slice(1, -2).join('\n'));
+    assert.match(found?.reason ?? '', /"main: required checks" of honeyglass\/oriko with rules /);
+    assert.equal(
+      found?.state,
+      'Written before the failure: honeyglass/oriko: ruleset "main: required checks" created. A re-run of setup writes them all again.',
     );
   });
 
@@ -2997,6 +3052,10 @@ describe('setup', () => {
       body: rulesetPage(99),
     });
     answers.set(`PUT ${RULESETS}/26521479`, { status: 200, body: { id: 26521479, name: 'any' } });
+    answers.set(`GET ${RULESETS}/26521479`, {
+      status: 200,
+      body: heldChecks(26521479, ['checks (ubuntu-latest)']),
+    });
     const result = await setup('checks (ubuntu-latest)');
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout, 'honeyglass/oriko: ruleset "main: required checks" replaced\n');

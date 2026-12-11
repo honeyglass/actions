@@ -138,7 +138,7 @@ const setupLines = async (api, args) => {
     const isValid = REPOSITORY.test(repository) && end === '--' && checks.length > 0;
     if (isValid === false || checks.includes(''))
         return usageRefusal(args);
-    return setUp(api, `/repos/${repository}/rulesets`, repository, rulesetsOf(checks));
+    return setUp(api, `/repos/${repository}/rulesets`, repository, rulesetsOf(checks), []);
 };
 // The interval and the limit, each at most once and a whole number of milliseconds; undefined for
 // any other list.

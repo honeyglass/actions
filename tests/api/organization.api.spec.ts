@@ -30,6 +30,15 @@ const PERMISSIONS = '/orgs/honeyglass/actions/permissions';
 const STEP = 'organization';
 const ADMIN = { actor_id: 1, actor_type: 'OrganizationAdmin', bypass_mode: 'always' };
 const EVERY_REPOSITORY = { include: ['~ALL'], exclude: [] };
+const DEPENDABOT = 'GET /apps/dependabot';
+
+// Dependabot's GitHub App as GitHub answers it, with the id it has on github.com.
+const DEPENDABOT_APP = {
+  id: 29110,
+  slug: 'dependabot',
+  name: 'Dependabot',
+  owner: { login: 'github', type: 'Organization' },
+};
 
 // What the fake answers a request, by method and path, and every request it got.
 type Answer = { status: number; body: unknown };
@@ -37,13 +46,55 @@ type Request = { key: string; body: unknown };
 const answers = new Map<string, Answer>();
 const requests: Request[] = [];
 
+// A ruleset as GitHub holds it after a write of the body: with its id and source, and no id for
+// the role OrganizationAdmin, as the organization's rulesets read on 2026-12-11 hold it.
+const heldOf = (sent: unknown, id: number) => {
+  const { bypass_actors: actors, ...fields } = z
+    .looseObject({ bypass_actors: z.array(z.looseObject({ actor_type: z.string() })) })
+    .parse(sent);
+  return {
+    id,
+    source_type: 'Organization',
+    source: 'honeyglass',
+    ...fields,
+    bypass_actors: actors.map(actor =>
+      actor.actor_type === 'OrganizationAdmin' ? { ...actor, actor_id: null } : actor,
+    ),
+    node_id: `RRS_${id}`,
+  };
+};
+
+// The organization's rulesets as the fake keeps them: a POST creates one under the next id, a PUT
+// replaces one, and a GET answers it as GitHub holds it; an answer a case sets wins.
+const held = new Map<number, unknown>();
+let nextId = 1001;
+const rulesetAnswer = (method: string, url: string, body: unknown): Answer | undefined => {
+  if (method === 'POST' && url === RULESETS) {
+    const id = nextId++;
+    held.set(id, heldOf(body, id));
+    return { status: 201, body: held.get(id) };
+  }
+  const id = Number(/^\/orgs\/honeyglass\/rulesets\/(\d+)$/.exec(url)?.[1]);
+  if (method === 'PUT' && id > 0) {
+    held.set(id, heldOf(body, id));
+    return { status: 200, body: held.get(id) };
+  }
+  if (method === 'GET' && held.has(id)) return { status: 200, body: held.get(id) };
+  return undefined;
+};
+
 const server = createServer((request, response) => {
   let text = '';
   request.on('data', (chunk: Buffer) => (text += chunk.toString()));
   request.on('end', () => {
     const key = `${request.method} ${request.url}`;
-    requests.push({ key, body: text === '' ? undefined : JSON.parse(text) });
-    const answer = answers.get(key) ?? { status: 404, body: { message: 'Not Found' } };
+    const body: unknown = text === '' ? undefined : JSON.parse(text);
+    requests.push({ key, body });
+    const answer = answers.get(key) ??
+      rulesetAnswer(request.method ?? '', request.url ?? '', body) ?? {
+        status: 404,
+        body: { message: 'Not Found' },
+      };
     response.writeHead(answer.status, { 'content-type': 'application/json' });
     response.end(JSON.stringify(answer.body));
   });
@@ -57,6 +108,9 @@ after(() => server.close());
 beforeEach(() => {
   answers.clear();
   requests.length = 0;
+  held.clear();
+  nextId = 1001;
+  answers.set(DEPENDABOT, { status: 200, body: DEPENDABOT_APP });
 });
 
 type Run = { status: number | null; stdout: string; stderr: string };
@@ -189,16 +243,70 @@ const CONFIGURATION_LINES = [
   `honeyglass: code security configuration "${NAME}" default for new repositories`,
 ];
 
-// The lines of the rulesets and the Actions settings, which every step after them names as written.
-const EARLIER =
-  'honeyglass: ruleset "main: only the person" created; honeyglass: ruleset "tags: only the person" created; honeyglass: workflow token read, pull requests by GitHub Actions off; honeyglass: actions pinned by commit sha required';
+// The lines of the two rulesets setup writes first, as the state of a later refusal names them.
+const RULESETS_CREATED =
+  'honeyglass: ruleset "main: only the person" created; honeyglass: ruleset "tags: only the person" created';
+
+// The lines of those rulesets and the Actions settings, which every step after them names as
+// written.
+const EARLIER = `${RULESETS_CREATED}; honeyglass: workflow token read, pull requests by GitHub Actions off; honeyglass: actions pinned by commit sha required`;
+
+// Every line before the ruleset 'dependabot: only Dependabot', which setup writes last.
+const BEFORE_DEPENDABOT = `${EARLIER}; ${CONFIGURATION_LINES.join('; ')}`;
+
+// The line of the last ruleset.
+const DEPENDABOT_LINE = 'honeyglass: ruleset "dependabot: only Dependabot" created';
 
 const bodyOf = (key: string) => requests.find(request => request.key === key)?.body;
 
+// The three rulesets as setup sends them for the merge app 1234567 and Dependabot's app 29110.
+const MAIN_RULESET = {
+  name: 'main: only the person',
+  target: 'branch',
+  enforcement: 'active',
+  conditions: {
+    ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] },
+    repository_name: EVERY_REPOSITORY,
+  },
+  rules: [{ type: 'update' }, { type: 'deletion' }, { type: 'non_fast_forward' }],
+  bypass_actors: [
+    ADMIN,
+    { actor_id: 1234567, actor_type: 'Integration', bypass_mode: 'pull_request' },
+  ],
+};
+const TAGS_RULESET = {
+  name: 'tags: only the person',
+  target: 'tag',
+  enforcement: 'active',
+  conditions: {
+    ref_name: { include: ['~ALL'], exclude: [] },
+    repository_name: EVERY_REPOSITORY,
+  },
+  rules: [{ type: 'creation' }, { type: 'update' }, { type: 'deletion' }],
+  bypass_actors: [ADMIN],
+};
+// Only Dependabot creates or pushes to its branches; an organization admin does not bypass.
+const DEPENDABOT_RULESET = {
+  name: 'dependabot: only Dependabot',
+  target: 'branch',
+  enforcement: 'active',
+  conditions: {
+    ref_name: { include: ['refs/heads/dependabot/**/*'], exclude: [] },
+    repository_name: EVERY_REPOSITORY,
+  },
+  rules: [{ type: 'creation' }, { type: 'update' }],
+  bypass_actors: [{ actor_id: 29110, actor_type: 'Integration', bypass_mode: 'always' }],
+};
+
+// Dependabot's ruleset as GitHub holds it after its creation, the third ruleset setup creates.
+const heldDependabot = (fields: Record<string, unknown>) => ({
+  ...heldOf(DEPENDABOT_RULESET, 1003),
+  ...fields,
+});
+
 describe('setup', () => {
-  test('creates both rulesets for every repository of the organization', async () => {
+  test('creates the three rulesets for every repository of the organization, the Dependabot one last', async () => {
     answers.set(LIST, { status: 200, body: [] });
-    answers.set(`POST ${RULESETS}`, { status: 201, body: { id: 1, name: 'any' } });
     answerActions();
     answerConfiguration();
     const result = await setup();
@@ -209,34 +317,241 @@ describe('setup', () => {
       'honeyglass: workflow token read, pull requests by GitHub Actions off',
       'honeyglass: actions pinned by commit sha required',
       ...CONFIGURATION_LINES,
+      DEPENDABOT_LINE,
     ]);
-    const [, main, tags] = requests;
-    assert.deepEqual(main?.body, {
-      name: 'main: only the person',
-      target: 'branch',
-      enforcement: 'active',
-      conditions: {
-        ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] },
-        repository_name: EVERY_REPOSITORY,
-      },
-      rules: [{ type: 'update' }, { type: 'deletion' }, { type: 'non_fast_forward' }],
-      bypass_actors: [
-        ADMIN,
-        { actor_id: 1234567, actor_type: 'Integration', bypass_mode: 'pull_request' },
-      ],
-    });
-    assert.deepEqual(tags?.body, {
-      name: 'tags: only the person',
-      target: 'tag',
-      enforcement: 'active',
-      conditions: {
-        ref_name: { include: ['~ALL'], exclude: [] },
-        repository_name: EVERY_REPOSITORY,
-      },
-      rules: [{ type: 'creation' }, { type: 'update' }, { type: 'deletion' }],
-      bypass_actors: [ADMIN],
-    });
+    assert.deepEqual(
+      requests.filter(({ key }) => key === `POST ${RULESETS}`).map(({ body }) => body),
+      [MAIN_RULESET, TAGS_RULESET, DEPENDABOT_RULESET],
+    );
   });
+
+  // What GitHub holds after the write, other than setup sent: the id of the ruleset read back, the
+  // ruleset as GitHub holds it, the field the refusal names, and the lines written up to it. The
+  // fake gives the three rulesets the ids 1001, 1002 and 1003 in the order setup creates them.
+  const otherwise: [string, number, unknown, string, string][] = [
+    [
+      'a dropped bypass actor',
+      1003,
+      heldDependabot({ bypass_actors: [] }),
+      'bypass_actors',
+      `${BEFORE_DEPENDABOT}; ${DEPENDABOT_LINE}`,
+    ],
+    [
+      'an added bypass actor',
+      1003,
+      heldDependabot({
+        bypass_actors: [...DEPENDABOT_RULESET.bypass_actors, { ...ADMIN, actor_id: null }],
+      }),
+      'bypass_actors',
+      `${BEFORE_DEPENDABOT}; ${DEPENDABOT_LINE}`,
+    ],
+    [
+      'another bypass mode',
+      1003,
+      heldDependabot({
+        bypass_actors: [
+          { actor_id: 29110, actor_type: 'Integration', bypass_mode: 'pull_request' },
+        ],
+      }),
+      'bypass_actors',
+      `${BEFORE_DEPENDABOT}; ${DEPENDABOT_LINE}`,
+    ],
+    [
+      'the Dependabot bypass under another app id',
+      1003,
+      heldDependabot({
+        bypass_actors: [{ actor_id: 29111, actor_type: 'Integration', bypass_mode: 'always' }],
+      }),
+      'bypass_actors',
+      `${BEFORE_DEPENDABOT}; ${DEPENDABOT_LINE}`,
+    ],
+    [
+      'the Dependabot bypass without its app id',
+      1003,
+      heldDependabot({
+        bypass_actors: [{ actor_id: null, actor_type: 'Integration', bypass_mode: 'always' }],
+      }),
+      'bypass_actors',
+      `${BEFORE_DEPENDABOT}; ${DEPENDABOT_LINE}`,
+    ],
+    [
+      'another pattern',
+      1003,
+      heldDependabot({
+        conditions: {
+          ref_name: { include: ['refs/heads/dependabot/*'], exclude: [] },
+          repository_name: EVERY_REPOSITORY,
+        },
+      }),
+      'conditions',
+      `${BEFORE_DEPENDABOT}; ${DEPENDABOT_LINE}`,
+    ],
+    [
+      'its bypass actors left out',
+      1003,
+      heldDependabot({ bypass_actors: undefined }),
+      'bypass_actors',
+      `${BEFORE_DEPENDABOT}; ${DEPENDABOT_LINE}`,
+    ],
+    [
+      'its enforcement disabled',
+      1003,
+      heldDependabot({ enforcement: 'disabled' }),
+      'enforcement',
+      `${BEFORE_DEPENDABOT}; ${DEPENDABOT_LINE}`,
+    ],
+    [
+      'a field setup did not send beside the ones GitHub adds',
+      1003,
+      heldDependabot({ evaluate_on: 'push' }),
+      'evaluate_on',
+      `${BEFORE_DEPENDABOT}; ${DEPENDABOT_LINE}`,
+    ],
+    [
+      'a missing rule',
+      1001,
+      {
+        ...heldOf(MAIN_RULESET, 1001),
+        rules: [{ type: 'update' }, { type: 'non_fast_forward' }],
+      },
+      'rules',
+      'honeyglass: ruleset "main: only the person" created',
+    ],
+  ];
+  for (const [name, id, ruleset, field, written] of otherwise) {
+    test(`stops at a ruleset GitHub holds with ${name} and names the field`, async () => {
+      answers.set(LIST, { status: 200, body: [] });
+      answers.set(`GET ${RULESETS}/${id}`, { status: 200, body: ruleset });
+      answerActions();
+      answerConfiguration();
+      const result = await setup();
+      assert.equal(result.status, 2);
+      assert.equal(result.stdout, '');
+      assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+      assert.equal(requests.at(-1)?.key, `GET ${RULESETS}/${id}`);
+      const named = z.object({ name: z.string() }).parse(ruleset).name;
+      assert.match(
+        reasonOf(result.stderr) ?? '',
+        new RegExp(`"${named}" of honeyglass with ${field} `),
+      );
+      assert.equal(
+        stateOf(result.stderr),
+        `Written before the failure: ${written}. A re-run of setup writes them all again.`,
+      );
+    });
+  }
+
+  test('says the ruleset GitHub holds otherwise stands on GitHub, and how to take it back', async () => {
+    answers.set(LIST, { status: 200, body: [] });
+    answers.set(`GET ${RULESETS}/1003`, {
+      status: 200,
+      body: heldDependabot({ bypass_actors: [] }),
+    });
+    answerActions();
+    answerConfiguration();
+    const result = await setup();
+    assert.equal(
+      readRefusal(result.stderr.split('\n').slice(1, -2).join('\n'))?.next,
+      'ask the person to look at the ruleset "dependabot: only Dependabot", which now stands on GitHub as GitHub holds it, and to set its enforcement to disabled or delete it in the rulesets of honeyglass until it holds the fields named as setup sends them',
+    );
+  });
+
+  test('passes a ruleset GitHub holds with its own fields beside the ones sent', async () => {
+    answers.set(LIST, { status: 200, body: [] });
+    answers.set(`GET ${RULESETS}/1003`, {
+      status: 200,
+      body: heldDependabot({
+        current_user_can_bypass: 'never',
+        created_at: '2026-12-11T09:00:00.000+01:00',
+        updated_at: '2026-12-11T09:00:00.000+01:00',
+        _links: { self: { href: 'https://api.github.com/orgs/honeyglass/rulesets/1003' } },
+      }),
+    });
+    answerActions();
+    answerConfiguration();
+    const result = await setup();
+    assert.equal(result.status, 0, result.stderr);
+  });
+
+  test('passes a ruleset GitHub holds with its lists in another order', async () => {
+    answers.set(LIST, { status: 200, body: [] });
+    const main = heldOf(MAIN_RULESET, 1001);
+    answers.set(`GET ${RULESETS}/1001`, {
+      status: 200,
+      body: {
+        ...main,
+        rules: [...MAIN_RULESET.rules].reverse(),
+        bypass_actors: [...main.bypass_actors].reverse(),
+      },
+    });
+    answerActions();
+    answerConfiguration();
+    const result = await setup();
+    assert.equal(result.status, 0, result.stderr);
+  });
+
+  test('refuses a read-back of another ruleset than it wrote', async () => {
+    answers.set(LIST, { status: 200, body: [] });
+    answers.set(`GET ${RULESETS}/1001`, { status: 200, body: heldOf(TAGS_RULESET, 1002) });
+    const result = await setup();
+    assert.equal(result.status, 2);
+    assert.deepEqual(refusalOf(result.stderr), { kind: 'bug', step: STEP });
+    assert.equal(requests.at(-1)?.key, `GET ${RULESETS}/1001`);
+  });
+
+  test('names Dependabot in its ruleset by the id GitHub answers for its app', async () => {
+    answers.set(DEPENDABOT, { status: 200, body: { ...DEPENDABOT_APP, id: 4242 } });
+    answers.set(LIST, { status: 200, body: [] });
+    answerActions();
+    answerConfiguration();
+    const result = await setup();
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(
+      z
+        .object({ bypass_actors: z.array(z.unknown()) })
+        .parse(requests.filter(({ key }) => key === `POST ${RULESETS}`)[2]?.body).bypass_actors,
+      [{ actor_id: 4242, actor_type: 'Integration', bypass_mode: 'always' }],
+    );
+  });
+
+  // Answers to the read of Dependabot's app that name no app GitHub owns under that slug, and the
+  // refusal's kind.
+  const notDependabot: [string, Answer, string][] = [
+    [
+      'an app of another owner',
+      { status: 200, body: { ...DEPENDABOT_APP, owner: { login: 'someone' } } },
+      'bug',
+    ],
+    [
+      'an app of another slug',
+      { status: 200, body: { ...DEPENDABOT_APP, slug: 'dependabot-preview' } },
+      'bug',
+    ],
+    ['an app id of 0', { status: 200, body: { ...DEPENDABOT_APP, id: 0 } }, 'bug'],
+    [
+      'an app id that is no whole number',
+      { status: 200, body: { ...DEPENDABOT_APP, id: 1.5 } },
+      'bug',
+    ],
+    ['no app', { status: 404, body: { message: 'Not Found' } }, 'ask'],
+  ];
+  for (const [name, answer, kind] of notDependabot) {
+    test(`refuses ${name} for Dependabot before it writes anything`, async () => {
+      answers.set(DEPENDABOT, answer);
+      answers.set(LIST, { status: 200, body: [] });
+      answerActions();
+      answerConfiguration();
+      const result = await setup();
+      assert.equal(result.status, 2);
+      assert.equal(result.stdout, '');
+      assert.deepEqual(refusalOf(result.stderr), { kind, step: STEP });
+      assert.equal(stateOf(result.stderr), 'Nothing was written.');
+      assert.deepEqual(
+        requests.map(({ key }) => key),
+        [DEPENDABOT],
+      );
+    });
+  }
 
   test('replaces a ruleset of the same name and leaves the others', async () => {
     answers.set(LIST, {
@@ -246,8 +561,6 @@ describe('setup', () => {
         { id: 8, name: 'something else' },
       ],
     });
-    answers.set(`PUT ${RULESETS}/7`, { status: 200, body: { id: 7, name: 'any' } });
-    answers.set(`POST ${RULESETS}`, { status: 201, body: { id: 9, name: 'any' } });
     answerActions();
     answerConfiguration();
     const result = await setup();
@@ -255,14 +568,20 @@ describe('setup', () => {
     assert.deepEqual(
       requests.map(({ key }) => key),
       [
+        DEPENDABOT,
         LIST,
         `PUT ${RULESETS}/7`,
+        `GET ${RULESETS}/7`,
         `POST ${RULESETS}`,
+        `GET ${RULESETS}/1001`,
         ...ACTIONS_REQUESTS,
         CONFIGURATION_LIST,
         `POST ${CONFIGURATIONS}`,
         `GET ${CONFIGURATIONS}/${CREATED}`,
         `PUT ${CONFIGURATIONS}/${CREATED}/defaults`,
+        LIST,
+        `POST ${RULESETS}`,
+        `GET ${RULESETS}/1002`,
       ],
     );
   });
@@ -279,27 +598,29 @@ describe('setup', () => {
 
   test('replaces and creates its rulesets beside 98 others', async () => {
     answers.set(LIST, { status: 200, body: rulesetPage(99) });
-    answers.set(`PUT ${RULESETS}/7`, { status: 200, body: { id: 7, name: 'any' } });
-    answers.set(`POST ${RULESETS}`, { status: 201, body: { id: 9, name: 'any' } });
     answerActions();
     answerConfiguration();
     const result = await setup();
     assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(result.stdout.trim().split('\n').slice(0, 2), [
-      'honeyglass: ruleset "main: only the person" replaced',
-      'honeyglass: ruleset "tags: only the person" created',
-    ]);
-    assert.deepEqual(requests.map(({ key }) => key).slice(0, 3), [
-      LIST,
-      `PUT ${RULESETS}/7`,
-      `POST ${RULESETS}`,
-    ]);
+    const lines = result.stdout.trim().split('\n');
+    assert.deepEqual(
+      [...lines.slice(0, 2), lines.at(-1)],
+      [
+        'honeyglass: ruleset "main: only the person" replaced',
+        'honeyglass: ruleset "tags: only the person" created',
+        DEPENDABOT_LINE,
+      ],
+    );
+    assert.deepEqual(
+      requests
+        .map(({ key }) => key)
+        .filter(key => key.startsWith(`POST ${RULESETS}`) || key.startsWith(`PUT ${RULESETS}`)),
+      [`PUT ${RULESETS}/7`, `POST ${RULESETS}`, `POST ${RULESETS}`],
+    );
   });
 
   test('refuses a full page of 100 rulesets before it writes anything', async () => {
     answers.set(LIST, { status: 200, body: rulesetPage(100) });
-    answers.set(`PUT ${RULESETS}/7`, { status: 200, body: { id: 7, name: 'any' } });
-    answers.set(`POST ${RULESETS}`, { status: 201, body: { id: 9, name: 'any' } });
     answerActions();
     answerConfiguration();
     const result = await setup();
@@ -313,7 +634,7 @@ describe('setup', () => {
     assert.equal(stateOf(result.stderr), 'Nothing was written.');
     assert.deepEqual(
       requests.map(({ key }) => key),
-      [LIST],
+      [DEPENDABOT, LIST],
     );
   });
 
@@ -326,7 +647,6 @@ describe('setup', () => {
         { id: 9, name: 'tags: only the person' },
       ],
     });
-    answers.set(`PUT ${RULESETS}/7`, { status: 200, body: { id: 7, name: 'any' } });
     answerActions();
     answerConfiguration();
     const result = await setup();
@@ -340,13 +660,12 @@ describe('setup', () => {
     assert.equal(stateOf(result.stderr), 'Nothing was written.');
     assert.deepEqual(
       requests.map(({ key }) => key),
-      [LIST],
+      [DEPENDABOT, LIST],
     );
   });
 
   test('lets the workflow token only read and GitHub Actions open or approve no pull request', async () => {
     answers.set(LIST, { status: 200, body: [] });
-    answers.set(`POST ${RULESETS}`, { status: 201, body: { id: 1, name: 'any' } });
     answerActions();
     answerConfiguration();
     const result = await setup();
@@ -383,7 +702,6 @@ describe('setup', () => {
   for (const [name, current, expected] of kept) {
     test(`requires actions pinned by commit sha and keeps ${name}`, async () => {
       answers.set(LIST, { status: 200, body: [] });
-      answers.set(`POST ${RULESETS}`, { status: 201, body: { id: 1, name: 'any' } });
       answerActions(current);
       answerConfiguration();
       const result = await setup();
@@ -394,7 +712,6 @@ describe('setup', () => {
 
   test('refuses to write Actions permissions it could not read', async () => {
     answers.set(LIST, { status: 200, body: [] });
-    answers.set(`POST ${RULESETS}`, { status: 201, body: { id: 1, name: 'any' } });
     answerActions({ allowed_actions: 'all' });
     const result = await setup();
     assert.equal(result.status, 2);
@@ -402,7 +719,7 @@ describe('setup', () => {
     assert.equal(requests.at(-1)?.key, `GET ${PERMISSIONS}`);
     assert.equal(
       stateOf(result.stderr),
-      'Written before the failure: honeyglass: ruleset "main: only the person" created; honeyglass: ruleset "tags: only the person" created. A re-run of setup writes them all again.',
+      `Written before the failure: ${RULESETS_CREATED}. A re-run of setup writes them all again.`,
     );
   });
 
@@ -429,30 +746,48 @@ describe('setup', () => {
       'the second ruleset',
       [
         [LIST, { status: 200, body: [{ id: 7, name: 'main: only the person' }] }],
-        [`PUT ${RULESETS}/7`, { status: 200, body: { id: 7, name: 'any' } }],
         [`POST ${RULESETS}`, { status: 422, body: { message: 'Validation Failed' } }],
       ],
       `POST ${RULESETS}`,
       'Written before the failure: honeyglass: ruleset "main: only the person" replaced. A re-run of setup writes them all again.',
     ],
     [
+      // GitHub may refuse Dependabot as a bypass of an organization's ruleset.
+      'the Dependabot ruleset',
+      [
+        [
+          LIST,
+          {
+            status: 200,
+            body: [
+              { id: 7, name: 'main: only the person' },
+              { id: 8, name: 'tags: only the person' },
+            ],
+          },
+        ],
+        [`POST ${RULESETS}`, { status: 422, body: { message: 'Validation Failed' } }],
+      ],
+      `POST ${RULESETS}`,
+      `Written before the failure: honeyglass: ruleset "main: only the person" replaced; honeyglass: ruleset "tags: only the person" replaced; honeyglass: workflow token read, pull requests by GitHub Actions off; honeyglass: actions pinned by commit sha required; ${CONFIGURATION_LINES.join('; ')}. A re-run of setup writes them all again.`,
+    ],
+    [
       'the workflow token',
       [[`PUT ${WORKFLOW}`, { status: 403, body: { message: 'Must have admin rights' } }]],
       `PUT ${WORKFLOW}`,
-      'Written before the failure: honeyglass: ruleset "main: only the person" created; honeyglass: ruleset "tags: only the person" created. A re-run of setup writes them all again.',
+      `Written before the failure: ${RULESETS_CREATED}. A re-run of setup writes them all again.`,
     ],
     [
       'the sha pinning',
       [[`PUT ${PERMISSIONS}`, { status: 422, body: { message: 'Validation Failed' } }]],
       `PUT ${PERMISSIONS}`,
-      'Written before the failure: honeyglass: ruleset "main: only the person" created; honeyglass: ruleset "tags: only the person" created; honeyglass: workflow token read, pull requests by GitHub Actions off. A re-run of setup writes them all again.',
+      `Written before the failure: ${RULESETS_CREATED}; honeyglass: workflow token read, pull requests by GitHub Actions off. A re-run of setup writes them all again.`,
     ],
   ];
   for (const [name, refused, last, state] of stops) {
     test(`stops at ${name} GitHub refuses and names what it wrote before`, async () => {
       answers.set(LIST, { status: 200, body: [] });
-      answers.set(`POST ${RULESETS}`, { status: 201, body: { id: 1, name: 'any' } });
       answerActions();
+      answerConfiguration();
       for (const [key, answer] of refused) answers.set(key, answer);
       const result = await setup();
       assert.equal(result.status, 2);
@@ -466,7 +801,6 @@ describe('setup', () => {
   // Answers every request before the configuration, so a case sets only the configuration's.
   const answerEarlier = () => {
     answers.set(LIST, { status: 200, body: [] });
-    answers.set(`POST ${RULESETS}`, { status: 201, body: { id: 1, name: 'any' } });
     answerActions();
   };
 
@@ -475,7 +809,7 @@ describe('setup', () => {
     answerConfiguration();
     const result = await setup();
     assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(result.stdout.trim().split('\n').slice(-2), CONFIGURATION_LINES);
+    assert.deepEqual(result.stdout.trim().split('\n').slice(-3, -1), CONFIGURATION_LINES);
     assert.deepEqual(bodyOf(`POST ${CONFIGURATIONS}`), CONFIGURATION);
     assert.deepEqual(bodyOf(`PUT ${CONFIGURATIONS}/${CREATED}/defaults`), {
       default_for_new_repos: 'all',
@@ -497,7 +831,7 @@ describe('setup', () => {
     answers.set(`PATCH ${CONFIGURATIONS}/${CREATED}`, { status: 200, body: listed(CREATED) });
     const second = await setup();
     assert.equal(second.status, 0, second.stderr);
-    assert.deepEqual(second.stdout.trim().split('\n').slice(-2), [
+    assert.deepEqual(second.stdout.trim().split('\n').slice(-3, -1), [
       `honeyglass: code security configuration "${NAME}" updated; ${LEFT_OUT}`,
       `honeyglass: code security configuration "${NAME}" default for new repositories`,
     ]);
@@ -712,7 +1046,7 @@ describe('setup', () => {
     });
     const result = await setup();
     assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(result.stdout.trim().split('\n').slice(-2), [
+    assert.deepEqual(result.stdout.trim().split('\n').slice(-3, -1), [
       `honeyglass: code security configuration "${NAME}" created`,
       `honeyglass: code security configuration "${NAME}" default for new repositories`,
     ]);

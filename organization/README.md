@@ -6,18 +6,46 @@ restores a setting changed by hand.
 
 ## The rulesets
 
-Two rulesets let only the person change a default branch or a tag, in every repository of the
-organization, a new one included, so no repository waits for a setup of its own.
+Three rulesets cover every repository of the organization, a new one included, so no repository
+waits for a setup of its own: two let only the person change a default branch or a tag, the third
+lets only Dependabot create and push to a branch of its own.
 
 | Ruleset | Covers | Refuses | Bypass |
 | :-- | :-- | :-- | :-- |
 | `main: only the person` | the default branch | update, deletion, force push | organization admin always; the merge app through a pull request only |
 | `tags: only the person` | every tag | creation, update, deletion | organization admin always |
+| `dependabot: only Dependabot` | every branch under `dependabot/` | creation, update, a force push included | Dependabot always |
 
 A tag names a commit that someone may run, so whoever moves it changes what runs. The merge app
 is the GitHub App [`dependabot-auto-merge`](../dependabot-auto-merge/README.md) merges with; it
 acts only in the repositories the person installed it on. The checks it waits for are a ruleset
 of each repository, as their list differs per repository.
+
+dependabot-auto-merge merges a pull request only when its one commit is Dependabot's, so a push
+of anyone else to a Dependabot branch, the person's "Update branch" included, would hold the pull
+request for the person. `dependabot: only Dependabot` refuses that push on GitHub, and the
+creation of such a branch by anyone else too. Deleting one stays open, as the merge app deletes
+the branch after the merge and holds no bypass here, which would let it push too. `setup` reads
+the id of Dependabot's GitHub App from GitHub, as the app of the slug `dependabot` that GitHub
+owns, and names it as the only bypass. The ruleset covers Dependabot's branches under the default
+prefix `dependabot/`; a repository whose `.github/dependabot.yml` sets another
+`pull-request-branch-name` separator has branches it does not cover.
+
+`setup` writes this ruleset last, after every other setting. Whether GitHub takes Dependabot as
+the bypass of an organization's ruleset shows only when `setup` runs: if GitHub refuses it, as a
+422 to the ruleset's request, `setup` stops at this ruleset on every run, and every setting before
+it is written and restored as before.
+
+> [!WARNING]
+> `setup` checks that GitHub holds Dependabot as the only bypass, not that GitHub lets Dependabot's
+> push pass by it. A push of Dependabot's that the ruleset refuses fails without a sign in the
+> pull request: Dependabot then opens or updates none. Each repository's rule insights, under its
+> Settings → Rules → Insights
+> ([GitHub's docs](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/managing-rulesets-for-a-repository#viewing-insights-for-rulesets)),
+> show it, the organization's rulesets included:
+> `gh api 'repos/honeyglass/<repository>/rulesets/rule-suites?rule_suite_result=fail'`. The
+> organization's own list of rule suites needs GitHub Enterprise. To change a Dependabot pull
+> request, comment `@dependabot recreate` on it, or close it.
 
 > [!WARNING]
 > A ruleset of the same name in a repository stays beside the organization's, and GitHub applies
@@ -99,16 +127,22 @@ honeyglass: workflow token read, pull requests by GitHub Actions off
 honeyglass: actions pinned by commit sha required
 honeyglass: code security configuration "dependabot: alerts and security updates" updated; GitHub answers no dependabot_reachability, code_security, secret_protection
 honeyglass: code security configuration "dependabot: alerts and security updates" default for new repositories
+honeyglass: ruleset "dependabot: only Dependabot" replaced
 ```
 
 It creates a ruleset, or replaces the one of the same name, so each name has one writer, and
 refuses to write any when two rulesets carry a name it writes, or GitHub lists a full page of 100
-rulesets, behind which one of such a name may stand. It creates the code security configuration,
-or updates the one of the same name with every field it sends, and refuses to write it when two
-carry the name, the one that does is GitHub's or the enterprise's, or GitHub lists a full page of
-100 configurations, behind which one of the name may stand. A refusal stops `setup` at the request
-GitHub refused, or at a check of its own before a write, and names the settings written before it;
-the ones after it were not written, and a run of `setup` writes them all again.
+rulesets, behind which one of such a name may stand. After each write it reads the ruleset back
+and stops when GitHub holds a field other than sent, such as another bypass, or a field beside
+GitHub's own that it did not send; it compares lists in any order and leaves out the id of the
+role organization admin, which GitHub ignores. Such a ruleset stands on GitHub as GitHub holds it
+until the person sets its enforcement to disabled or deletes it. It creates
+the code security configuration, or updates the one of the same name with every field it sends,
+and refuses to write it when two carry the name, the one that does is GitHub's or the
+enterprise's, or GitHub lists a full page of 100 configurations, behind which one of the name may
+stand. A refusal stops `setup` at the request GitHub refused, or at a check of its own, and names
+the settings written before it; the ones after it were not written, and a run of `setup` writes
+them all again.
 
 > [!WARNING]
 > Two settings break workflows that are not ready for them, so the first run waits until:

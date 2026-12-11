@@ -28,11 +28,11 @@ How to run them, and the repository settings they need:
 
 ## organization
 
-Writes the organization's settings: two rulesets, which let only the person change a default
-branch or a tag, in every repository, a new one included, a read-only workflow token, no pull
-requests by GitHub Actions, actions pinned by commit sha, and Dependabot alerts and security
-updates for every new repository. How to run it, and what the person sets in the browser:
-[organization/README.md](organization/README.md).
+Writes the organization's settings: three rulesets, which let only the person change a default
+branch or a tag and only Dependabot create or push to a branch of its own, in every repository, a
+new one included, a read-only workflow token, no pull requests by GitHub Actions, actions pinned
+by commit sha, and Dependabot alerts and security updates for every new repository. How to run it,
+and what the person sets in the browser: [organization/README.md](organization/README.md).
 
 ## Development
 

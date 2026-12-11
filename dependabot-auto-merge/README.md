@@ -290,7 +290,9 @@ GITHUB_TOKEN=$(gh auth token) node dist/dependabot-auto-merge/ci/index.js \
 
 It creates the ruleset `main: required checks`, or replaces the one of that name, and refuses to
 write it when two rulesets of the repository carry that name, or GitHub lists a full page of 100
-rulesets of the repository, behind which one of that name may stand. Each check is named as GitHub
+rulesets of the repository, behind which one of that name may stand. After the write it reads the
+ruleset back, as [`organization`](../organization/README.md#the-command) does, and stops when
+GitHub holds a field other than sent. Each check is named as GitHub
 names the job, with its matrix values, and binds to the GitHub Actions app, so a status another
 app reports under the same name does not count. The merge app's bypass comes from the
 organization's ruleset, which [`organization`](../organization/README.md) writes once for every

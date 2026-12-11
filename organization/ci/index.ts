@@ -3,11 +3,14 @@
  * The settings of the organization as a program, the package's bin organization.
  *
  * `setup <org> <app id>` runs once per organization, with the GITHUB_TOKEN of one of its admins:
- * it writes the rulesets 'main: only the person' and 'tags: only the person', replacing a ruleset
- * of the same name, then the settings of GitHub Actions, one line each. They cover every
+ * it reads the id of Dependabot's GitHub App, writes the rulesets 'main: only the person' and
+ * 'tags: only the person', replacing a ruleset of the same name, then the settings of GitHub
+ * Actions, then the code security configuration 'dependabot: alerts and security updates', the
+ * default for every new repository, one line each. Last it writes the ruleset
+ * 'dependabot: only Dependabot': whether GitHub takes Dependabot as its bypass shows only when
+ * setup runs, so a refusal of it holds back no setting before it. The rulesets cover every
  * repository of the organization, a new one included, so no repository waits for its own setup.
- * Last it writes the code security configuration 'dependabot: alerts and security updates', the
- * default for every new repository. Run again, it restores a setting changed by hand.
+ * Run again, it restores a setting changed by hand.
  *
  * Any other argument list, an organization that is no login, an app id that is no number and an
  * API URL that is neither GitHub's nor this machine's are refused. A refusal exits 2 and goes to
@@ -17,12 +20,13 @@
  */
 import { $try, isRefusal, quoted } from '@honeyglass/utils/ts';
 import type { Refusal } from '@honeyglass/utils/ts';
-import { apiOf } from '../../dependabot-auto-merge/ci/github.ts';
+import { z } from 'zod';
+import { apiOf, requested } from '../../dependabot-auto-merge/ci/github.ts';
 import { fenced } from '../../supply-check/ci/fence.ts';
 import { rulesetsOf } from '../core/rulesets.ts';
 import { setUpConfiguration } from './configuration.ts';
 import { setUpPermissions } from './permissions.ts';
-import { setUp } from './setup.ts';
+import { setUp, stateOf } from './setup.ts';
 
 const STEP = 'organization';
 const USAGE = "'organization setup <org> <app id>'";
@@ -30,6 +34,14 @@ const USAGE = "'organization setup <org> <app id>'";
 const REFUSED = 2;
 const ORGANIZATION = /^[A-Za-z0-9-]+$/;
 const APP_ID = /^[1-9]\d{0,11}$/;
+
+// Dependabot's GitHub App as GitHub answers it by its slug: GitHub's own app of that slug, whose id
+// the bypass of 'dependabot: only Dependabot' names.
+const DependabotSchema = z.object({
+  id: z.number().int().positive(),
+  slug: z.literal('dependabot'),
+  owner: z.object({ login: z.literal('github') }),
+});
 
 /**
  * Runs the command the arguments name and answers the exit code: 2 for a refusal, else 0.
@@ -65,14 +77,24 @@ const linesOf = async (
   if (isSetup === false) return usageRefusal(args);
   const api = apiOf(env, STEP);
   if (isRefusal(api)) return api;
+  const dependabot = await requested(api, 'GET', '/apps/dependabot', DependabotSchema);
+  if (isRefusal(dependabot)) return { ...dependabot, state: stateOf([]) };
   const path = `/orgs/${organization}/rulesets`;
-  const rulesets = await setUp(api, path, organization, rulesetsOf(Number(appId)));
+  const [main, tags, dependabotRuleset] = rulesetsOf({
+    merge: Number(appId),
+    dependabot: dependabot.id,
+  });
+  const rulesets = await setUp(api, path, organization, [main, tags], []);
   if (isRefusal(rulesets)) return rulesets;
   const permissions = await setUpPermissions(api, organization, rulesets);
   if (isRefusal(permissions)) return permissions;
   const configuration = await setUpConfiguration(api, organization, [...rulesets, ...permissions]);
   if (isRefusal(configuration)) return configuration;
-  return [...rulesets, ...permissions, ...configuration];
+  const written = [...rulesets, ...permissions, ...configuration];
+  // Last, so a refusal of Dependabot as its bypass holds back none of the settings above.
+  const last = await setUp(api, path, organization, [dependabotRuleset], written);
+  if (isRefusal(last)) return last;
+  return [...written, ...last];
 };
 
 const usageRefusal = (args: readonly string[]): Refusal => ({
