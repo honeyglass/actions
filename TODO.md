@@ -1,7 +1,7 @@
 # TODO
 
 Open work on honeyglass/actions, the GitHub Actions of the honeyglass repositories.
-<!-- last item number: 11 -->
+<!-- last item number: 12 -->
 
 ## Next
 
@@ -32,3 +32,5 @@ Open work on honeyglass/actions, the GitHub Actions of the honeyglass repositori
 - [ ] #11 Let Dependabot's security pull requests reach main without the person, within the security rules: dependabot-auto-merge judges a security pull request, whose commit names no update type, by the versions its pnpm-lock.yaml changes; a security pull request whose fix was younger than three days, which CI refuses with ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION, gets its checks run again once the fix is three days old; decide whether the three repositories without the auto-merge workflow, this one included, get it, whether new repositories get alerts and security updates through organization's setup, and whether security updates come as one group per repository (the person, 2026-12-10: "dass es unsere Sicherheitskriterien erfüllt und weitestgehend automatisiert ist") (added 2026-12-10)
       Plan: 'plannings/security-pull-requests/plan.md'
       Done in part (2026-12-11): on main are the lockfile judgment (e5c2f92), the rule for sub-dependencies and new package names with the registry reads (b62da88, f4adf17), the wait for a direct dependency's prerelease (5f57c22), the re-run after three days (c2df42f, 170ebd3) with the check that the rerun workflow is on (93d710f), the code security configuration in organization's setup with Advanced Security held disabled (3356156, a4e320a), and the refusal of lists GitHub may cut (881d963, 8031f29); honeyglass/utils, honeyglass/oriko and honeyglass/adx pin 8031f29; the plan's section 10 names what waits (the person's steps, the remaining repositories, the trials), and its section 9.3 the person's open decisions
+- [ ] #12 Do the steps of #11 that need the person's word or hand, in two rounds. Right along, once the packages of 2026-12-11 are pushed: run `organization setup` for the ruleset `dependabot: only Dependabot`; give honeyglass/actions and honeyglass/skills auto-merge in the same round as the pin move in utils, oriko, adx and blog (install the merge app on both, add both to the secrets' repositories, run `dependabot-auto-merge setup` for both); pull request 6 stays open as the first real case for the rule on updates of GitHub Actions. Later: the private repositories, after the check of the workflow files in CI is built and after the person raised the budget for GitHub Actions (added 2026-12-11)
+      Plan: 'plannings/security-pull-requests/plan.md' section 10
