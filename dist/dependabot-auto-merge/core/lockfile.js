@@ -34,11 +34,11 @@
  *   public for 14 days and is still served with the lockfile's integrity.
  * A version the commit adds that moves a major or is new passes only when dependencies reach it
  * and a step let each of them through, which never holds for an importer's: a direct major, 0.x
- * minor or 0.0.x move waits. Every other change waits: a version that moves down, one equal to a
- * version of the parent written another way, a key that is no registry version, an importer that
- * starts to use a dependency, one that moves to or from an alias, a link or a tarball, a lockfile
- * whose settings or catalogs change, one with a dependency at a registry version its packages lack,
- * one that moves no version.
+ * minor or 0.0.x move waits, and so does a direct move from or to a prerelease. Every other change
+ * waits: a version that moves down, one equal to a version of the parent written another way, a
+ * key that is no registry version, an importer that starts to use a dependency, one that moves to
+ * or from an alias, a link or a tarball, a lockfile whose settings or catalogs change, one with a
+ * dependency at a registry version its packages lack, one that moves no version.
  *
  * @example const updates = await updatesOf(changes, registry, Date.now())
  */
@@ -175,11 +175,16 @@ const movesOf = (path, parent, commit, judge) => {
     const direct = importerMoves(path, parent, commit);
     if (typeof direct === 'string')
         return direct;
-    // No step lets an importer's dependency through, so a move outside ^from waits at once, with the
-    // text the verdict gives it: it is the project's own package that moves.
-    const outside = direct.find(move => isMinorOrPatch(move) === false);
-    if (outside !== undefined)
-        return `${quoted(outside.name)} ${outside.from} → ${outside.to} is ${quoted(outside.updateType)}, and only minor and patch versions merge`;
+    // No step lets an importer's dependency through: it is the project's own package that moves, so
+    // only a minor or patch between two releases passes, and any other move waits at once.
+    const waiting = direct.find(move => isReleaseMove(move) === false);
+    if (waiting !== undefined) {
+        const { name, from, to, updateType } = waiting;
+        const move = `${quoted(name)} ${from} → ${to}`;
+        if (isRelease(from) && isRelease(to))
+            return `${move} is ${quoted(updateType)}, and only minor and patch versions merge`;
+        return `${move} moves from or to a prerelease, and a direct dependency merges only between two releases`;
+    }
     const snapshots = snapshotEdges(path, parent, commit, versions, added);
     const edges = snapshots.flatMap(found => (typeof found === 'string' ? [] : found));
     const { edges: admitted, keys: admittedKeys, refusals, isAccepted, } = admissionsOf(held, added, edges, judge);
@@ -526,6 +531,11 @@ const passes = (edge) => edge.isNew === false && (edge.move === undefined || isM
 // Whether a move lies inside ^from: a minor or a patch, the two types that pass as they are.
 const isMinorOrPatch = (move) => typeof move === 'object' && (move.updateType === MINOR || move.updateType === PATCH);
 const isMajor = (move) => typeof move === 'object' && move.updateType === MAJOR;
+// Whether a direct dependency's move passes as it is: a minor or patch from a release to a release,
+// neither version with a prerelease part; a build part counts for nothing, as in precedence.
+const isReleaseMove = (move) => isMinorOrPatch(move) && isRelease(move.from) && isRelease(move.to);
+// Whether a version is a release: a registry version without a prerelease part.
+const isRelease = (text) => versionOf(text)?.pre.length === 0;
 // The package key a dependency's value reaches, its peer suffix left out: name@version for a
 // registry version, the value itself for an alias, undefined for a link, a file or a tarball.
 const targetOf = (name, value) => {
@@ -581,10 +591,10 @@ const splitOf = (key) => {
 const versionOf = (text) => {
     if (EXACT_VERSION.test(text) === false)
         return undefined;
-    const [release = ''] = text.split('+');
-    const dash = release.indexOf('-');
-    const core = (dash < 0 ? release : release.slice(0, dash)).split('.').map(BigInt);
-    const pre = dash < 0 ? [] : release.slice(dash + 1).split('.');
+    const [withoutBuild = ''] = text.split('+');
+    const dash = withoutBuild.indexOf('-');
+    const core = (dash < 0 ? withoutBuild : withoutBuild.slice(0, dash)).split('.').map(BigInt);
+    const pre = dash < 0 ? [] : withoutBuild.slice(dash + 1).split('.');
     return { text, core, pre };
 };
 // The update type of `to` from `from`: major outside npm's caret range `^from`, else minor when
@@ -598,8 +608,8 @@ const typeOf = (from, to) => {
 // stays, and a prerelease lies in it only beside a prerelease `from` of the same three numbers.
 const isInCaret = (from, to) => {
     const [major = 0n, minor = 0n, patch = 0n] = from.core;
-    const isSameRelease = from.core.every((part, at) => part === to.core[at]);
-    if (to.pre.length > 0 && (from.pre.length === 0 || isSameRelease === false))
+    const isSameCore = from.core.every((part, at) => part === to.core[at]);
+    if (to.pre.length > 0 && (from.pre.length === 0 || isSameCore === false))
         return false;
     if (major > 0n)
         return to.core[0] === major;

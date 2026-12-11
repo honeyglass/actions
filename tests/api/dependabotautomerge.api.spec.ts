@@ -550,7 +550,7 @@ describe('check, the versions a lockfile moves', () => {
       '"@types/node" 24.19.2 → 24.19.4 (patch)',
     ],
     [
-      'the next prerelease of a prerelease',
+      'the next prerelease of a prerelease that no importer depends on',
       ['foo@1.2.3-rc.1'],
       ['foo@1.2.3-rc.2'],
       '"foo" 1.2.3-rc.1 → 1.2.3-rc.2 (patch)',
@@ -1726,6 +1726,80 @@ describe('verdictOf, the steps that let a dependency through', () => {
         assert.equal(await reasonOn(parent, head, registry), reason);
       });
     }
+  });
+
+  describe("a direct dependency's prerelease", () => {
+    // The root importer depends on foo at `version` in `field`, the one version of foo the lockfile
+    // holds.
+    const direct = (version: string, field = 'dependencies') =>
+      lockDocument([`foo@${version}`], {
+        '.': { [field]: { foo: locked(version, version) } },
+      });
+    const merging: [string, string, string, string][] = [
+      ['a patch between two releases', '1.2.3', '1.2.4', 'version-update:semver-patch'],
+      ['a minor between two releases', '1.2.3', '1.3.0', 'version-update:semver-minor'],
+      [
+        'a patch between two releases with a build part',
+        '1.2.3+a',
+        '1.2.4+b',
+        'version-update:semver-patch',
+      ],
+      [
+        'a patch between two releases whose build parts hold a hyphen',
+        '1.2.3+a-b',
+        '1.2.4+c-d',
+        'version-update:semver-patch',
+      ],
+    ];
+    for (const [name, from, to, updateType] of merging) {
+      test(`merges ${name}`, async () => {
+        assert.deepEqual(await verdictOn(direct(from), direct(to)), {
+          merge: true,
+          updates: [{ name: 'foo', from, to, updateType }],
+        });
+      });
+    }
+
+    const waiting: [string, string, string, string?][] = [
+      ['the next prerelease of a prerelease', '1.2.3-rc.1', '1.2.3-rc.2'],
+      ['a prerelease to a minor release', '4.0.0-beta.0', '4.1.1'],
+      ['a prerelease to its own release', '2.0.0-alpha.22', '2.0.0'],
+      ['a release to a prerelease', '1.2.3', '1.2.4-rc.1'],
+      ['a prerelease with a build part', '1.2.3-rc.1+build', '1.2.3-rc.2+build'],
+      ['a prerelease to the next major release', '1.2.3-rc.1', '2.0.0'],
+      ['a prerelease of a dev dependency', '1.2.3-rc.1', '1.2.3-rc.2', 'devDependencies'],
+      [
+        'a prerelease of an optional dependency',
+        '1.2.3-rc.1',
+        '1.2.3-rc.2',
+        'optionalDependencies',
+      ],
+    ];
+    for (const [name, from, to, field] of waiting) {
+      test(`leaves ${name} to the person`, async () => {
+        assert.equal(
+          await reasonOn(direct(from, field), direct(to, field)),
+          `"foo" ${from} → ${to} moves from or to a prerelease, and a direct dependency merges only between two releases`,
+        );
+      });
+    }
+
+    test("merges a sub-dependency's next prerelease under a package that moves a patch", async () => {
+      const lock = (bar: string, foo: string) =>
+        snapped([`bar@${bar}`, `foo@${foo}`], { [`bar@${bar}`]: { foo }, [`foo@${foo}`]: {} });
+      assert.deepEqual(await verdictOn(lock('1.0.0', '1.2.3-rc.1'), lock('1.0.1', '1.2.3-rc.2')), {
+        merge: true,
+        updates: [
+          { name: 'bar', from: '1.0.0', to: '1.0.1', updateType: 'version-update:semver-patch' },
+          {
+            name: 'foo',
+            from: '1.2.3-rc.1',
+            to: '1.2.3-rc.2',
+            updateType: 'version-update:semver-patch',
+          },
+        ],
+      });
+    });
   });
 
   describe('what stays left to the person', () => {

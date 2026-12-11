@@ -4,10 +4,10 @@ Two actions, one per job, merge a pull request Dependabot opened and pushed, whe
 `package.json` and `pnpm-lock.yaml` and every version its lockfiles add moves a minor or patch
 version or a step of the lockfile rule lets it through, once the checks the default branch requires
 pass, the supply check among them. Everything else waits for the person: a direct dependency's
-major version, a package new to the lockfile, a version that moves down, a `package.json` change
-beyond its dependency values, an update of a GitHub Action, a push by someone else, a second
-commit, a commit GitHub did not verify, another target branch, a required check that failed, after
-at most one re-run by the [rerun workflow](#the-rerun-workflow).
+major version or a move from or to a prerelease, a package new to the lockfile, a version that
+moves down, a `package.json` change beyond its dependency values, an update of a GitHub Action, a
+push by someone else, a second commit, a commit GitHub did not verify, another target branch, a
+required check that failed, after at most one re-run by the [rerun workflow](#the-rerun-workflow).
 
 The check reads each changed `pnpm-lock.yaml` and `package.json` at the commit's parent and at the
 commit, so a security update, whose commit names no update type, is judged as a weekly one is.
@@ -29,7 +29,8 @@ the package it moves under.
 > Every version a lockfile adds counts, a sub-dependency's too. A weekly update or a security fix
 > that brings in a package new to the lockfile, a version below every one the lockfile holds, or a
 > direct dependency's major, 0.x minor or 0.0.x version waits for the person, and so does a
-> sub-dependency's major under a package whose own version stays.
+> sub-dependency's major under a package whose own version stays. A direct dependency merges only
+> between two releases: a move from or to a prerelease waits, also `1.2.3-rc.1` to `1.2.3-rc.2`.
 
 ## Why a GitHub App merges
 

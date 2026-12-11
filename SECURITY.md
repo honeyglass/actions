@@ -55,6 +55,13 @@ and its README lists them with the steps only the person does in the browser.
   repositories the person installed it on. Otherwise a stolen token with write access, or a
   workflow whose token can write, could put code on the default branch or move a tag to other
   code, and every workflow that pins it would run that code.
+- **The merge app merges only what the check of dependabot-auto-merge lets through.** The check
+  passes a pull request Dependabot opened against the default branch with one verified commit of
+  its own that changes only `package.json` and `pnpm-lock.yaml`, when every version it moves is a
+  minor or patch or one a step of the lockfile rule lets through, a direct dependency moves only
+  between two releases, and the required checks passed. The app bypasses `main: only the person`,
+  so this check is all that stands between a package of the registry and the default branch. The
+  steps and what waits stand in [dependabot-auto-merge/README.md](dependabot-auto-merge/README.md).
 - **Dependabot moves the pins forward weekly, within their major version.** A pin nobody
   updates rots, and a rotten pin is an action that no longer gets its fixes. `ignore` in
   `.github/dependabot.yml` keeps the version updates of actions and packages from proposing a
