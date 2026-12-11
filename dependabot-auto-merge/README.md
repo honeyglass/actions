@@ -207,7 +207,71 @@ Listing the open pull requests needs `pull-requests: read`; `gh`'s `--jq` keeps 
 alone, so no title, branch name or text reaches the shell. A re-run keeps its run's actor, event and commit, so it runs with
 Dependabot's privileges, and the check judges the same commit again.
 
-`.github/workflows/dependabot-rerun.yml` in each repository with the auto-merge workflow:
+In a public repository the `find` job asks for no permission, `permissions: {}`, and its token then
+holds `Metadata: read` alone. Measured on 2026-12-11 in a public repository of the organization: a
+job under `permissions: {}`, whose log listed `Metadata: read` as its token's one permission, ran
+`find-reruns`, which passed on an empty list of open pull requests (HTTP 200), and a separate `gh`
+request of the same job read the runs of a Dependabot head commit (HTTP 200). A list that holds
+an open pull request was not read by such a token in a run; the same day, a request with no token
+at all got the one open Dependabot pull request of this repository with HTTP 200. GitHub's docs
+data marks both lists as readable for public resources (`allowsPublicRead`). In a private
+repository the job holds `actions: read` and `pull-requests: read`. A private repository's file
+without them should fail; no run there measured it. When GitHub refuses a list for the person,
+`find-reruns` keeps the refusal's next and asks GitHub for the repository's visibility, as the
+scheduled event carries no payload; only for a private repository does it add the two rights, as
+the step to take if one is missing. The `rerun` job holds `actions: write` and
+`pull-requests: read` in both files.
+
+`.github/workflows/dependabot-rerun.yml` in each public repository with the auto-merge workflow:
+
+```yaml
+name: dependabot-rerun
+
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A dispatch while the scheduled run is still going waits for it, so it reads the attempts the
+# first run's re-runs made. cancel-in-progress stays false, as a cancelled run could stop between
+# the checks of rerun.sh and its re-runs.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  # Runs npm code and reads the pull requests' text with a token that writes nothing, and answers
+  # run ids. A public repository's pull requests and runs need no permission beyond
+  # Metadata: read.
+  find:
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      rerun: ${{ steps.find.outputs.rerun }}
+      rerun-failed-jobs: ${{ steps.find.outputs.rerun-failed-jobs }}
+    steps:
+      # Pinned to the same commit of honeyglass/actions as the auto-merge workflow.
+      - id: find
+        uses: honeyglass/actions/dependabot-auto-merge/find-reruns@<commit>
+  # A machine of its own, where no npm code ran, holds the token that re-runs.
+  rerun:
+    needs: find
+    if: needs.find.outputs.rerun != '' || needs.find.outputs['rerun-failed-jobs'] != ''
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      pull-requests: read
+    steps:
+      - uses: honeyglass/actions/dependabot-auto-merge/rerun@<commit>
+        with:
+          rerun: ${{ needs.find.outputs.rerun }}
+          rerun-failed-jobs: ${{ needs.find.outputs['rerun-failed-jobs'] }}
+```
+
+`.github/workflows/dependabot-rerun.yml` in each private repository with the auto-merge workflow:
 
 ```yaml
 name: dependabot-rerun
@@ -257,6 +321,14 @@ jobs:
           rerun: ${{ needs.find.outputs.rerun }}
           rerun-failed-jobs: ${{ needs.find.outputs['rerun-failed-jobs'] }}
 ```
+
+> [!WARNING]
+> A public repository that holds the private repository's `dependabot-rerun.yml` passes on every
+> run, and its `find` job holds `actions: read` and `pull-requests: read` it does not need. That
+> also happens when a private repository is made public later; a public repository made private
+> should fail its next `find`, whose refusal then names the two rights. `find-reruns` learns the
+> visibility, but not its token's rights, so it cannot refuse the larger right: each repository
+> takes the file of its visibility, again after the visibility changes.
 
 In a public repository GitHub disables a scheduled workflow after 60 days without activity, and
 then no re-run comes; the workflow cannot report that itself. So in a public repository a third

@@ -621,6 +621,78 @@ describe('find-reruns', () => {
     assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
   });
 
+  // The rights a private repository's find job needs, which a refusal adds as a condition beside
+  // its own next, and a public repository's refusal never names.
+  const RIGHTS =
+    'if a right is missing, give the find job permissions: actions: read and pull-requests: read';
+  const OWN = "check the token's permissions";
+  const FORBIDDEN = { status: 403, body: { message: 'Resource not accessible by integration' } };
+  const LIMITED = { status: 429, body: { message: 'API rate limit exceeded' } };
+  const UNPROCESSABLE = { status: 422, body: { message: 'Validation Failed' } };
+  const PRIVATE = { status: 200, body: { private: true } };
+  const REPOSITORY_KEY = `GET /repos/${REPOSITORY}`;
+  const runsRefused = () => answers.set(pullsKey(), { status: 200, body: [listedPullRequest()] });
+
+  // The answer GitHub refuses a list with, which list, the visibility GitHub names, and whether the
+  // refusal adds the rights.
+  const refusedLists: [string, Answer, () => void, Answer, boolean][] = [
+    ['403 to the pull requests of a private repository', FORBIDDEN, () => {}, PRIVATE, true],
+    ['403 to the runs of a private repository', FORBIDDEN, runsRefused, PRIVATE, true],
+    ['429 to the pull requests of a private repository', LIMITED, () => {}, PRIVATE, true],
+    ['422 to the pull requests of a private repository', UNPROCESSABLE, () => {}, PRIVATE, true],
+    [
+      '403 to the pull requests of a public repository',
+      FORBIDDEN,
+      () => {},
+      { status: 200, body: { private: false } },
+      false,
+    ],
+    [
+      '403 to the pull requests of a repository whose visibility GitHub does not name',
+      FORBIDDEN,
+      () => {},
+      { status: 404, body: { message: 'Not Found' } },
+      false,
+    ],
+    [
+      '403 to the pull requests of a repository whose visibility has another form',
+      FORBIDDEN,
+      () => {},
+      { status: 200, body: { private: 'yes' } },
+      false,
+    ],
+  ];
+  for (const [name, refused, arrange, visibility, isRightNamed] of refusedLists)
+    test(`keeps its next, and adds the rights for a private repository alone, on a ${name}`, async () => {
+      answers.set(pullsKey(), refused);
+      arrange();
+      answers.set(runsKey(HEAD), refused);
+      answers.set(REPOSITORY_KEY, visibility);
+      const result = await findReruns();
+      assert.equal(result.status, 2);
+      assert.equal(result.output, '');
+      assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+      const next = readRefusal(result.stderr.split('\n').slice(1, -2).join('\n'))?.next ?? '';
+      assert.ok(next.includes(OWN), next);
+      assert.equal(next.includes(RIGHTS), isRightNamed, next);
+      assert.equal(next.includes('actions: read'), isRightNamed, next);
+      assert.equal(requests.at(-1)?.key, REPOSITORY_KEY);
+    });
+
+  test('keeps a failure of GitHub for a re-run, and asks for no visibility', async () => {
+    answers.set(pullsKey(), { status: 502, body: { message: 'Bad Gateway' } });
+    answers.set(REPOSITORY_KEY, PRIVATE);
+    const result = await findReruns();
+    assert.equal(result.status, 2);
+    assert.deepEqual(refusalOf(result.stderr), { kind: 'retry', step: STEP });
+    const next = readRefusal(result.stderr.split('\n').slice(1, -2).join('\n'))?.next ?? '';
+    assert.equal(next, 're-run the job in a few minutes');
+    assert.deepEqual(
+      requests.map(({ key }) => key),
+      [pullsKey()],
+    );
+  });
+
   const misplaced: [string, Record<string, string>, string[]][] = [
     ['a job without an output file', { GITHUB_OUTPUT: '' }, []],
     ['a repository that is no owner/name', { GITHUB_REPOSITORY: 'oriko' }, []],

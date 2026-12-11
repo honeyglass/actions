@@ -6,11 +6,16 @@
  * The release age is the minimumReleaseAge the supply check allows for the repository, so the two
  * cannot part.
  *
+ * A public repository's job holds Metadata: read alone, which GitHub's docs mark as enough for both
+ * lists; a private one's holds actions: read and pull-requests: read. A list GitHub refuses for the
+ * person keeps its refusal's next, and gains these rights as a condition only once GitHub calls the
+ * repository private; the scheduled event that starts the job carries no payload that would say so.
+ *
  * @example const reruns = await found(api, 'honeyglass/oriko', Date.now())
  */
 import { isRefusal } from '@honeyglass/utils/ts';
 import type { Refusal } from '@honeyglass/utils/ts';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { EXCEPTIONS, TEMPLATE, widened } from '../../supply-check/core/template.ts';
 import { headsOf, rerunsOf } from '../core/reruns.ts';
 import type { PullRequest, Reruns, WorkflowRun } from '../types.ts';
@@ -22,6 +27,8 @@ import { PullRequestsSchema, WorkflowRunsSchema } from './github.schema.ts';
 const PAGE = 100;
 // GitHub's list of a commit's runs answers at most 1000; a tenth full page may hold more.
 const PAGES = 10;
+// The one field of the repository a refusal needs, which the token reads with Metadata: read.
+const VisibilitySchema = z.object({ private: z.boolean() });
 
 /**
  * The runs to re-run among the pull request runs of Dependabot's open pull requests.
@@ -56,7 +63,7 @@ const pullRequestsOf = async (
   repository: string,
 ): Promise<Omit<PullRequest, 'sender'>[] | Refusal> => {
   const path = `/repos/${repository}/pulls?state=open&per_page=${PAGE}`;
-  const pullRequests = await pagesOf(api, path, PullRequestsSchema, answer => answer);
+  const pullRequests = await pagesOf(api, repository, path, PullRequestsSchema, answer => answer);
   if (isRefusal(pullRequests)) return pullRequests;
   return pullRequests.map(({ user, head, base }) => ({
     author: user.login,
@@ -76,7 +83,13 @@ const runsOf = async (
   head: string,
 ): Promise<WorkflowRun[] | Refusal> => {
   const path = `/repos/${repository}/actions/runs?head_sha=${head}&event=pull_request&per_page=${PAGE}`;
-  const runs = await pagesOf(api, path, WorkflowRunsSchema, answer => answer.workflow_runs);
+  const runs = await pagesOf(
+    api,
+    repository,
+    path,
+    WorkflowRunsSchema,
+    answer => answer.workflow_runs,
+  );
   if (isRefusal(runs)) return runs;
   return runs.map(run => ({
     id: run.id,
@@ -97,6 +110,7 @@ const runsOf = async (
 // page may hold more, and is refused.
 const pagesOf = async <Answer, Entry>(
   api: Api,
+  repository: string,
   path: string,
   schema: z.ZodType<Answer>,
   entriesOf: (answer: Answer) => Entry[],
@@ -104,7 +118,8 @@ const pagesOf = async <Answer, Entry>(
   const entries: Entry[] = [];
   for (let page = 1; page <= PAGES; page += 1) {
     const answer = await requested(api, 'GET', `${path}&page=${page}`, schema);
-    if (isRefusal(answer)) return answer;
+    if (isRefusal(answer))
+      return answer.kind === 'ask' ? listRefusal(api, repository, answer) : answer;
     const listed = entriesOf(answer);
     entries.push(...listed);
     if (listed.length < PAGE) return entries;
@@ -115,6 +130,18 @@ const pagesOf = async <Answer, Entry>(
     reason: `GitHub listed more than ${PAGE * PAGES} entries for ${path}`,
     next: `ask the person to re-run the failed runs of Dependabot's open pull requests by hand, as find-reruns reads at most ${PAGE * PAGES} entries of a list`,
     state: 'Nothing was re-run.',
+  };
+};
+
+// The refusal of a list GitHub refused for the person, its own next kept: only when GitHub calls
+// the repository private does it gain the two rights, as a condition, so no text sends a public
+// repository to a right its job does not need, and an answer such as a rate limit loses nothing.
+const listRefusal = async (api: Api, repository: string, refusal: Refusal): Promise<Refusal> => {
+  const shown = await requested(api, 'GET', `/repos/${repository}`, VisibilitySchema);
+  if (isRefusal(shown) || shown.private === false) return refusal;
+  return {
+    ...refusal,
+    next: `${refusal.next}; if a right is missing, give the find job permissions: actions: read and pull-requests: read, which a private repository needs, as dependabot-auto-merge's README shows`,
   };
 };
 

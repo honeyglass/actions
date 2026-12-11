@@ -3,13 +3,14 @@
 #
 # It holds no secret and only the job's token, which writes nothing, as it runs npm code and reads
 # text from outside: every open pull request, whoever opened it, with titles and texts from
-# outside, and the runs of Dependabot's. The token holds pull-requests: read, and actions: read,
-# which also reads every run's logs, artifacts and caches and the rest GitHub lists for it. Its
-# schemas keep the logins, branches, commit ids, run ids, events, workflow files, attempts, times
-# and outcomes it decides by, and drop every other field. The program's own dependencies (yaml,
-# zod, '@honeyglass/utils') are installed from this repository's pnpm-lock.yaml, frozen, without
-# install scripts or a pnpmfile, in the action's own folder. The re-run is the rerun action's, in a
-# job of its own, on a machine where none of this code ran. The step checks out nothing.
+# outside, and the runs of Dependabot's. In a public repository the token holds Metadata: read
+# alone; in a private one pull-requests: read, and actions: read, which also reads every run's
+# logs, artifacts and caches and the rest GitHub lists for it. Its schemas keep the logins,
+# branches, commit ids, run ids, events, workflow files, attempts, times and outcomes it decides
+# by, and drop every other field. The program's own dependencies (yaml, zod, '@honeyglass/utils')
+# are installed from this repository's pnpm-lock.yaml, frozen, without install scripts or a
+# pnpmfile, in the action's own folder. The re-run is the rerun action's, in a job of its own, on a
+# machine where none of this code ran. The step checks out nothing.
 name: dependabot-auto-merge-find-reruns
 description: Names the runs of Dependabot's open pull requests to re-run, for the rerun action.
 
@@ -39,8 +40,8 @@ runs:
       run: |
         corepack enable
         pnpm install --frozen-lockfile --prod --ignore-scripts --ignore-pnpmfile
-    # Reads the open pull requests and their runs, which the caller grants as pull-requests: read
-    # and actions: read.
+    # Reads the open pull requests and their runs: in a public repository with Metadata: read
+    # alone, in a private one with pull-requests: read and actions: read, which the caller grants.
     - id: find
       shell: bash
       env:
