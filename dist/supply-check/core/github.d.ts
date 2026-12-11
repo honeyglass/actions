@@ -16,3 +16,40 @@ export declare const FETCH_MS = 30000;
  * unasked, as their form passed; a fetch beside it is asked.
  */
 export declare const settledHits: (found: Found[], github: GitHub | FormOnly, repository: string | undefined) => Promise<SupplyHit[] | Refusal>;
+/**
+ * Whether GitHub's compare of the repository's main with `sha` says main holds it, or why
+ * GitHub did not say.
+ *
+ * GitHub serves a fork's commit under the repository's URL too, so owner and sha prove
+ * nothing; only main's history does: "identical" for its head, "behind" for a commit below it.
+ * A commit GitHub does not know answers 404. Every other answer refuses, so none passes unasked,
+ * and an answer past FETCH_MS refuses too, its request aborted where the fetch honors the signal.
+ * The repository and the sha come from a grammar's allow-list alone.
+ */
+export declare const mainAnswer: (repository: string, sha: string, github: GitHub) => Promise<boolean | Refusal>;
+/**
+ * The visibility GitHub's API names for the repository, as it names it, or why GitHub did not
+ * answer; the caller judges the value.
+ *
+ * The repository is GITHUB_REPOSITORY of GitHub's runner, which goes into the URL only as an
+ * owner/name of OWNER_NAME; any other value, none included, is refused before the request.
+ */
+export declare const visibilityOf: (repository: string | undefined, github: GitHub) => Promise<string | Refusal>;
+/**
+ * The entries of the folder `path` of the repository at `sha`, each by name and type, undefined
+ * when GitHub answers 404, or why GitHub did not answer.
+ *
+ * The repository, the path and the sha come from the caller's constants and grammars alone.
+ */
+export declare const contentsOf: (repository: string, path: string, sha: string, github: GitHub) => Promise<{
+    name: string;
+    type: string;
+}[] | undefined | Refusal>;
+/**
+ * The text of the file `path` of the repository at `sha`, as GitHub's raw media type serves it,
+ * or why GitHub did not answer; a 404 refuses as any other status, as the caller asks only for a
+ * file the folder listed.
+ *
+ * The repository, the path and the sha come from the caller's constants and grammars alone.
+ */
+export declare const rawTextOf: (repository: string, path: string, sha: string, github: GitHub) => Promise<string | Refusal>;

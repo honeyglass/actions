@@ -1,16 +1,18 @@
 /**
- * The check before the install: every tracked dependency file and symlink, read as the index holds it.
+ * The check before the install: every tracked dependency file and symlink, and every workflow
+ * file, read as the index holds it.
  *
  * trackedHits: the hits of the tracked files, and of each file the worktree holds otherwise.
+ * nodeFetch: GitHub's answer through Node's fetch, its body read up to a bound.
  *
  * The check asks GitHub's API through Node's fetch, so this file alone lends the network.
  *
- * @example const hits = await trackedHits(top, 'honeyglass/blog', process.env.GITHUB_TOKEN);
+ * @example const hits = await trackedHits(top, 'honeyglass/blog', process.env.GITHUB_TOKEN, process.env.GITHUB_REPOSITORY);
  */
 import { lstat, readFile, readlink } from 'node:fs/promises';
 import { setTimeout as wait } from 'node:timers/promises';
 import { $try, anyError, isRefusal } from '@honeyglass/utils/ts';
-import { isInModules, isSupplyFile, supplyHits } from "../index.js";
+import { isInModules, isSupplyFile, isWorkflowFile, supplyHits, workflowHits } from "../index.js";
 import { entriesIn, indexedFiles } from "./git.js";
 import { kindsIn, LINK_MODE } from "./kind.js";
 // The root workspace pnpm reads its settings from; the check refuses a tree without it.
@@ -21,8 +23,11 @@ const DRIFT = 'the worktree, which pnpm reads, holds other bytes here than the i
  *
  * Every tracked file counts as staged, so the check sees the whole tree that a commit outside
  * lean-code may have changed, and a root pnpm-workspace.yaml the index lacks counts as deleted.
+ * The workflow files are judged by the repository the job runs in, as GitHub's runner names it,
+ * never by `repository`, which a caller sets and which selects the exceptions. GitHub's refusal
+ * of either check stands only where no hit does, so the hits come first.
  */
-export const trackedHits = async (top, repository, token) => {
+export const trackedHits = async (top, repository, token, jobRepository) => {
     const entries = await entriesIn(top, { tree: undefined, paths: [] });
     if (isRefusal(entries))
         return entries;
@@ -48,14 +53,52 @@ export const trackedHits = async (top, repository, token) => {
     });
     if (isRefusal(hits))
         return hits;
-    return [...(await driftHits(top, files)), ...hits];
+    const workflows = await workflowsOf(top, entries, kindOf, jobRepository, token);
+    const found = [
+        ...(await driftHits(top, files)),
+        ...hits,
+        ...(isRefusal(workflows) ? [] : workflows),
+    ];
+    return isRefusal(workflows) && found.length === 0 ? workflows : found;
 };
-// GitHub's answer through Node's fetch, its header names in lower case as Headers gives them.
-const nodeFetch = async (url, init) => {
+// The hits of the workflow files, each regular file read as the index holds it, as GitHub runs
+// the pushed commit; an entry of another kind goes in with no text, which the check refuses.
+const workflowsOf = async (top, entries, kindOf, jobRepository, token) => {
+    const workflows = entries.filter(({ path }) => isWorkflowFile(path));
+    const read = await indexedFiles(top, workflows.filter(({ path }) => kindOf(path) === 'file'));
+    if (isRefusal(read))
+        return read;
+    const texts = new Map(read.map(({ path, bytes }) => [path, bytes.toString()]));
+    const files = workflows.map(({ path, mode }) => ({ path, mode, text: texts.get(path) ?? '' }));
+    return workflowHits(files, jobRepository, { fetch: nodeFetch, sleep: unrefSleep, token });
+};
+/**
+ * GitHub's answer through Node's fetch, its header names in lower case as Headers gives them, its
+ * body read up to ANSWER_BYTES; a larger body throws, and the rest is not read.
+ *
+ * @param url - the URL of the GET
+ * @param init - the headers and the signal that aborts the request past FETCH_MS
+ * @returns the status, the headers and the body as text
+ * @example const answer = await nodeFetch('https://api.github.com/repos/honeyglass/actions', init)
+ */
+export const nodeFetch = async (url, init) => {
     const answer = await fetch(url, init);
-    const text = await answer.text();
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of answer.body ?? []) {
+        size += chunk.byteLength;
+        if (size > ANSWER_BYTES)
+            throw new RangeError(`GitHub's answer at ${url} holds more than ${ANSWER_BYTES} bytes`);
+        chunks.push(chunk);
+    }
+    const text = new TextDecoder().decode(Buffer.concat(chunks));
     return { status: answer.status, headers: Object.fromEntries(answer.headers), text };
 };
+// 10 MiB, the most bytes the check reads of one answer of GitHub's API. On 2026-12-11 the largest
+// answer of each read was under 25 KB: a compare of a pinned commit on main lists no commit and no
+// file, and a repository, a folder's entries and a workflow template are small; a compare of a
+// commit off main, which can list 300 files with their patches, fails the check either way.
+const ANSWER_BYTES = 10 * 1024 * 1024;
 // A wait that holds no exit, so the deadline of a fetch that answered keeps the job no longer.
 const unrefSleep = (ms) => wait(ms, undefined, { ref: false });
 /**

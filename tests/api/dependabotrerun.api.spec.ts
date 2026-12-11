@@ -1,7 +1,8 @@
 /**
  * The rerun workflow of Dependabot auto-merge: the finding rerunsOf at the package's subpath
  * './dependabot-auto-merge', the command find-reruns of the bin dependabot-auto-merge against a
- * fake GitHub API on this machine, and rerun.sh and rerun-active.sh, each with a fake gh on PATH.
+ * fake GitHub API on this machine, and rerun.sh and rerun-active.sh, each with a fake gh on PATH;
+ * and the workflow templates a caller copies, as files of this repository.
  *
  * The finding's cases pass an exact clock; the command's cases run on this machine's clock, their
  * runs a margin of an hour away from each boundary. Run with `pnpm test`, which runs the committed
@@ -9,7 +10,7 @@
  */
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -20,6 +21,7 @@ import { rerunsOf } from '@honeyglass/actions/dependabot-auto-merge';
 import type { PullRequest, WorkflowRun } from '@honeyglass/actions/dependabot-auto-merge';
 import { readRefusal } from '@honeyglass/utils/ts';
 import { z } from 'zod';
+import { WORKFLOWS } from '../../dist/supply-check/core/workflows.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const MANIFEST = z
@@ -1173,4 +1175,46 @@ describe('rerun-active.sh', () => {
       assert.equal(result.stderr.includes(RIGHT), false, result.stderr);
       assert.deepEqual(result.calls, []);
     });
+});
+
+describe('the workflow templates', () => {
+  const FOLDERS = join(ROOT, 'dependabot-auto-merge/workflows');
+  const VISIBILITIES = ['public', 'private'];
+  const namesIn = (visibility: string) => readdirSync(join(FOLDERS, visibility)).toSorted();
+  const action = (name: string) => `honeyglass/actions/dependabot-auto-merge/${name}@<commit>`;
+  // Each file's values that name honeyglass/actions/, in their order.
+  const PINS: Record<string, string[]> = {
+    'public/dependabot-auto-merge.yml': [action('check'), action('merge')],
+    'public/dependabot-rerun-active.yml': [action('rerun-active')],
+    'public/dependabot-rerun.yml': [action('find-reruns'), action('rerun')],
+    'private/dependabot-auto-merge.yml': [action('check'), action('merge')],
+    'private/dependabot-rerun.yml': [action('find-reruns'), action('rerun')],
+  };
+
+  test('pin every action of honeyglass/actions at <commit>, where a caller writes its commit', () => {
+    const pins = VISIBILITIES.flatMap(visibility =>
+      namesIn(visibility).map(name => {
+        const text = readFileSync(join(FOLDERS, visibility, name), 'utf8');
+        return [`${visibility}/${name}`, text.match(/honeyglass\/actions\/\S*/g) ?? []];
+      }),
+    );
+    assert.deepEqual(Object.fromEntries(pins), PINS);
+  });
+
+  test('are the files WORKFLOWS names for each visibility', () => {
+    assert.deepEqual(
+      VISIBILITIES.map(visibility => namesIn(visibility)),
+      [[...WORKFLOWS.public], [...WORKFLOWS.private]],
+    );
+  });
+
+  test("are each linked from dependabot-auto-merge's README", () => {
+    const readme = readFileSync(join(ROOT, 'dependabot-auto-merge/README.md'), 'utf8');
+    const unlinked = VISIBILITIES.flatMap(visibility =>
+      namesIn(visibility)
+        .map(name => `workflows/${visibility}/${name}`)
+        .filter(path => readme.includes(`](${path})`) === false),
+    );
+    assert.deepEqual(unlinked, []);
+  });
 });

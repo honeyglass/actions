@@ -108,50 +108,19 @@ deletes the pull request's branch under `dependabot/`, as Dependabot leaves some
 
 ## As an action
 
-`.github/workflows/dependabot-auto-merge.yml` in each repository:
+Each repository copies the workflow templates of its visibility into `.github/workflows/`, under
+their names, with every `<commit>` one pushed commit of honeyglass/actions whose CI was green:
+the files of [`workflows/public/`](workflows/public/) or [`workflows/private/`](workflows/private/).
+The [supply check](../supply-check/README.md) refuses any other text under these names, and any
+other file that names one of these actions.
 
-```yaml
-name: dependabot-auto-merge
+`.github/workflows/dependabot-auto-merge.yml` in each repository, the same text in both folders:
+[`workflows/public/dependabot-auto-merge.yml`](workflows/public/dependabot-auto-merge.yml) and
+[`workflows/private/dependabot-auto-merge.yml`](workflows/private/dependabot-auto-merge.yml).
 
-on:
-  pull_request:
-
-permissions:
-  contents: read
-
-jobs:
-  # Runs the check's npm code with a read-only token and no secret, and answers merge true or false.
-  # github.actor is who pushed, as GitHub names it; the pull request's author alone proves nothing.
-  check:
-    if: github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: read
-      checks: read
-    outputs:
-      merge: ${{ steps.check.outputs.merge }}
-    steps:
-      # Pinned to a pushed commit of honeyglass/actions whose CI was green, as ci.yml pins the
-      # supply check. The check allows only the minor and patch versions pnpm-lock.yaml moves,
-      # what the steps of its lockfile rule let through, and package.json values the lockfile
-      # records; see its README.
-      - id: check
-        uses: honeyglass/actions/dependabot-auto-merge/check@<commit>
-  # A machine of its own, where no npm code ran, holds the merge app's key.
-  merge:
-    needs: check
-    if: needs.check.outputs.merge == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: honeyglass/actions/dependabot-auto-merge/merge@<commit>
-        with:
-          client-id: ${{ secrets.DEPENDABOT_AUTO_MERGE_CLIENT_ID }}
-          private-key: ${{ secrets.DEPENDABOT_AUTO_MERGE_PRIVATE_KEY }}
-```
-
-A workflow Dependabot starts sees only Dependabot secrets, so both are Dependabot secrets of the
-organization.
+A workflow Dependabot starts sees only Dependabot secrets, so the merge app's client id and key,
+`DEPENDABOT_AUTO_MERGE_CLIENT_ID` and `DEPENDABOT_AUTO_MERGE_PRIVATE_KEY`, are Dependabot secrets
+of the organization.
 
 ## The rerun workflow
 
@@ -230,112 +199,14 @@ the step to take if one is missing. The `rerun` job holds `actions: write` and
 `pull-requests: read` in both files.
 
 `.github/workflows/dependabot-rerun.yml` in each public repository with the auto-merge workflow:
-
-```yaml
-name: dependabot-rerun
-
-on:
-  schedule:
-    - cron: '17 5 * * *'
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
-# A dispatch while the scheduled run is still going waits for it, so it reads the attempts the
-# first run's re-runs made. cancel-in-progress stays false, as a cancelled run could stop between
-# the checks of rerun.sh and its re-runs.
-concurrency:
-  group: ${{ github.workflow }}
-  cancel-in-progress: false
-
-jobs:
-  # Runs npm code and reads the pull requests' text with a token that writes nothing, and answers
-  # run ids. A public repository's pull requests and runs need no permission beyond
-  # Metadata: read.
-  find:
-    runs-on: ubuntu-latest
-    permissions: {}
-    outputs:
-      rerun: ${{ steps.find.outputs.rerun }}
-      rerun-failed-jobs: ${{ steps.find.outputs.rerun-failed-jobs }}
-    steps:
-      # Pinned to the same commit of honeyglass/actions as the auto-merge workflow.
-      - id: find
-        uses: honeyglass/actions/dependabot-auto-merge/find-reruns@<commit>
-  # A machine of its own, where no npm code ran, holds the token that re-runs.
-  rerun:
-    needs: find
-    if: needs.find.outputs.rerun != '' || needs.find.outputs['rerun-failed-jobs'] != ''
-    runs-on: ubuntu-latest
-    permissions:
-      actions: write
-      pull-requests: read
-    steps:
-      - uses: honeyglass/actions/dependabot-auto-merge/rerun@<commit>
-        with:
-          rerun: ${{ needs.find.outputs.rerun }}
-          rerun-failed-jobs: ${{ needs.find.outputs['rerun-failed-jobs'] }}
-```
+[`workflows/public/dependabot-rerun.yml`](workflows/public/dependabot-rerun.yml).
 
 `.github/workflows/dependabot-rerun.yml` in each private repository with the auto-merge workflow:
-
-```yaml
-name: dependabot-rerun
-
-on:
-  schedule:
-    - cron: '17 5 * * *'
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
-# A dispatch while the scheduled run is still going waits for it, so it reads the attempts the
-# first run's re-runs made. cancel-in-progress stays false, as a cancelled run could stop between
-# the checks of rerun.sh and its re-runs.
-concurrency:
-  group: ${{ github.workflow }}
-  cancel-in-progress: false
-
-jobs:
-  # Runs npm code and reads the pull requests' text with a token that writes nothing, and answers
-  # run ids. The token holds pull-requests: read, and actions: read, which also reads every run's
-  # logs, artifacts and caches and the rest GitHub lists for it; SECURITY.md names all of it.
-  find:
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-      pull-requests: read
-    outputs:
-      rerun: ${{ steps.find.outputs.rerun }}
-      rerun-failed-jobs: ${{ steps.find.outputs.rerun-failed-jobs }}
-    steps:
-      # Pinned to the same commit of honeyglass/actions as the auto-merge workflow.
-      - id: find
-        uses: honeyglass/actions/dependabot-auto-merge/find-reruns@<commit>
-  # A machine of its own, where no npm code ran, holds the token that re-runs.
-  rerun:
-    needs: find
-    if: needs.find.outputs.rerun != '' || needs.find.outputs['rerun-failed-jobs'] != ''
-    runs-on: ubuntu-latest
-    permissions:
-      actions: write
-      pull-requests: read
-    steps:
-      - uses: honeyglass/actions/dependabot-auto-merge/rerun@<commit>
-        with:
-          rerun: ${{ needs.find.outputs.rerun }}
-          rerun-failed-jobs: ${{ needs.find.outputs['rerun-failed-jobs'] }}
-```
+[`workflows/private/dependabot-rerun.yml`](workflows/private/dependabot-rerun.yml).
 
 > [!WARNING]
-> A public repository that holds the private repository's `dependabot-rerun.yml` passes on every
-> run, and its `find` job holds `actions: read` and `pull-requests: read` it does not need. That
-> also happens when a private repository is made public later; a public repository made private
-> should fail its next `find`, whose refusal then names the two rights. `find-reruns` learns the
-> visibility, but not its token's rights, so it cannot refuse the larger right: each repository
-> takes the file of its visibility, again after the visibility changes.
+> A public repository with the private `dependabot-rerun.yml` fails the supply check at its next
+> push or pull request, as the file is not the public workflow template.
 
 In a public repository GitHub disables a scheduled workflow after 60 days without activity, and
 then no re-run comes; the workflow cannot report that itself. So in a public repository a third
@@ -375,28 +246,7 @@ without a repository gives, stops it before any request as well.
 > and says to delete it.
 
 `.github/workflows/dependabot-rerun-active.yml` in each public repository with the rerun workflow:
-
-```yaml
-name: dependabot-rerun-active
-
-on:
-  pull_request:
-
-permissions:
-  contents: read
-
-jobs:
-  # Fails while GitHub has turned the rerun workflow off; runs gh alone, with no npm code.
-  # github.actor is who pushed, as GitHub names it; the pull request's author alone proves nothing.
-  rerun-active:
-    if: github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]'
-    runs-on: ubuntu-latest
-    # GitHub shows a public repository's workflow state to a token without any right.
-    permissions: {}
-    steps:
-      # Pinned to the same commit of honeyglass/actions as the auto-merge workflow.
-      - uses: honeyglass/actions/dependabot-auto-merge/rerun-active@<commit>
-```
+[`workflows/public/dependabot-rerun-active.yml`](workflows/public/dependabot-rerun-active.yml).
 
 ## The repository's settings
 

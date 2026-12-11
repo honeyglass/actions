@@ -7,6 +7,8 @@
  * CONVERSIONS, conversionHits: the attributes that convert a file in the worktree, and their hits.
  * entriesOf, hitLine, shownPath: git's listing as entries, a hit as one line, a path as shown.
  * TEMPLATE, FETCH_MS: lean-code's template, and how long GitHub's answer may take.
+ * isWorkflowFile, workflowHits: whether GitHub runs a file as a workflow, and the hits of the
+ * Dependabot workflows against honeyglass/actions' workflow templates, which CI alone asks.
  *
  * Functions over the texts of the files a commit stages; the caller reads them from git, answers
  * what a path of the tree is and, in CI alone, lends its network. It is an allow-list: a dependency
@@ -29,6 +31,7 @@ import { EXCEPTIONS, TEMPLATE, widened } from "./core/template.js";
 export { FETCH_MS } from "./core/github.js";
 export { isInModules } from "./core/files.js";
 export { TEMPLATE } from "./core/template.js";
+export { isWorkflowFile, workflowHits } from "./core/workflows.js";
 /**
  * Whether the check reads a staged file: a symlink, a path in a node_modules folder, or a file pnpm
  * reads as a manifest, a workspace, a lockfile, a pnpmfile or a .npmrc, its name folded as APFS

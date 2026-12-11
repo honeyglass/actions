@@ -1,21 +1,25 @@
 /**
- * Whether GitHub's API places each pinned commit on the main branch of the repository it pins.
+ * What the check asks GitHub's API: whether each pinned commit lies on the main branch of the
+ * repository it pins, and what the check of the Dependabot workflows reads.
  *
  * FETCH_MS: how long the check waits for GitHub's answer.
  * settledHits: the hits once each pin's name was bound and GitHub answered, or why GitHub left
  * a pin unchecked.
+ * mainAnswer: whether main holds a commit, or why GitHub did not say.
+ * visibilityOf, contentsOf, rawTextOf: a repository's visibility, a folder's entries and a file's
+ * text at a commit, or why GitHub did not answer them.
  *
  * GitHub serves a fork's commit under the URL of the repository too, so only main's history
  * proves a pin. Every answer but "on main" or "unknown commit" refuses, so none passes unasked.
  *
  * @example return settledHits([...removed, ...hits.flat()], github, repository);
  */
-import { $try, isRefusal, parseJson } from '@honeyglass/utils/ts';
+import { $try, isRefusal, parseJson, quoted } from '@honeyglass/utils/ts';
 import type { Refusal } from '@honeyglass/utils/ts';
 import type { FormOnly, GitHub, SupplyHit } from '../types.ts';
-import { AnswerSchema, CompareSchema } from './supply.schema.ts';
+import { AnswerSchema, CompareSchema, ContentsSchema, RepositorySchema } from './supply.schema.ts';
 import type { Answer } from './supply.schema.ts';
-import { sourcesOf } from './grammar.ts';
+import { OWNER_NAME, sourcesOf } from './grammar.ts';
 import { offMain, unboundSource } from './reasons.ts';
 import type { Found, Pin } from './types.ts';
 
@@ -111,32 +115,115 @@ const settled = (
  * nothing; only main's history does: "identical" for its head, "behind" for a commit below it.
  * A commit GitHub does not know answers 404. Every other answer refuses, so none passes unasked,
  * and an answer past FETCH_MS refuses too, its request aborted where the fetch honors the signal.
+ * The repository and the sha come from a grammar's allow-list alone.
  */
-const mainAnswer = async (
+export const mainAnswer = async (
   repository: string,
   sha: string,
-  { fetch, sleep, token }: GitHub,
+  github: GitHub,
 ): Promise<boolean | Refusal> => {
   const url = `${API}${repository}/compare/main...${sha}`;
+  const answer = await answerOf(url, JSON_MEDIA, github, COMPARE);
+  if (isRefusal(answer)) return answer;
+  if (answer.status === 404) return false;
+  if (answer.status === 200) return compareAnswer(url, answer.text);
+  return statusRefusal(url, answer, COMPARE);
+};
+
+/**
+ * The visibility GitHub's API names for the repository, as it names it, or why GitHub did not
+ * answer; the caller judges the value.
+ *
+ * The repository is GITHUB_REPOSITORY of GitHub's runner, which goes into the URL only as an
+ * owner/name of OWNER_NAME; any other value, none included, is refused before the request.
+ */
+export const visibilityOf = async (
+  repository: string | undefined,
+  github: GitHub,
+): Promise<string | Refusal> => {
+  if (repository === undefined || OWNER_NAME.test(repository) === false)
+    return repositoryRefusal(repository);
+  const url = `${API}${repository}`;
+  const answer = await answerOf(url, JSON_MEDIA, github, DEPENDABOT_WORKFLOWS);
+  if (isRefusal(answer)) return answer;
+  if (answer.status !== 200) return statusRefusal(url, answer, DEPENDABOT_WORKFLOWS);
+  const read = await parseJson(answer.text, RepositorySchema);
+  return isRefusal(read)
+    ? unreadRefusal(url, "a repository's visibility", read.cause)
+    : read.visibility;
+};
+
+/**
+ * The entries of the folder `path` of the repository at `sha`, each by name and type, undefined
+ * when GitHub answers 404, or why GitHub did not answer.
+ *
+ * The repository, the path and the sha come from the caller's constants and grammars alone.
+ */
+export const contentsOf = async (
+  repository: string,
+  path: string,
+  sha: string,
+  github: GitHub,
+): Promise<{ name: string; type: string }[] | undefined | Refusal> => {
+  const url = `${API}${repository}/contents/${path}?ref=${sha}`;
+  const answer = await answerOf(url, JSON_MEDIA, github, DEPENDABOT_WORKFLOWS);
+  if (isRefusal(answer)) return answer;
+  if (answer.status === 404) return undefined;
+  if (answer.status !== 200) return statusRefusal(url, answer, DEPENDABOT_WORKFLOWS);
+  const read = await parseJson(answer.text, ContentsSchema);
+  return isRefusal(read) ? unreadRefusal(url, "a folder's entries", read.cause) : read;
+};
+
+/**
+ * The text of the file `path` of the repository at `sha`, as GitHub's raw media type serves it,
+ * or why GitHub did not answer; a 404 refuses as any other status, as the caller asks only for a
+ * file the folder listed.
+ *
+ * The repository, the path and the sha come from the caller's constants and grammars alone.
+ */
+export const rawTextOf = async (
+  repository: string,
+  path: string,
+  sha: string,
+  github: GitHub,
+): Promise<string | Refusal> => {
+  const url = `${API}${repository}/contents/${path}?ref=${sha}`;
+  const answer = await answerOf(url, RAW_MEDIA, github, DEPENDABOT_WORKFLOWS);
+  if (isRefusal(answer)) return answer;
+  return answer.status === 200 ? answer.text : statusRefusal(url, answer, DEPENDABOT_WORKFLOWS);
+};
+
+// What a request asks, as its refusals name it: what goes unchecked without its answer, and the
+// request.
+type Asked = { unchecked: string; request: string };
+const COMPARE: Asked = { unchecked: 'whether main holds the commit', request: 'the compare' };
+const DEPENDABOT_WORKFLOWS: Asked = { unchecked: 'the Dependabot workflows', request: 'the read' };
+
+// GitHub's answer to a GET of `url` in the media type `accept`, or why none came: the host not
+// reached or a body past the port's bound, no answer within FETCH_MS, or an answer the fetch port
+// should not hand back.
+const answerOf = async (
+  url: string,
+  accept: string,
+  { fetch, sleep, token }: GitHub,
+  asked: Asked,
+): Promise<Answer | Refusal> => {
   const stop = new AbortController();
-  const asked = { headers: headersOf(token), signal: stop.signal };
-  const { data, error } = await $try(() => Promise.race([fetch(url, asked), lateAfter(sleep)]));
+  const init = { headers: headersOf(token, accept), signal: stop.signal };
+  const { data, error } = await $try(() => Promise.race([fetch(url, init), lateAfter(sleep)]));
   stop.abort();
   if (error !== null) {
     return {
       kind: 'ask',
       step: STEP,
-      reason: `GitHub's API at ${url} could not be reached, so whether main holds the commit went unchecked`,
-      next: 'ask the user whether the CI runner reaches api.github.com; the CI job stays red until it does',
+      reason: `GitHub's API at ${url} could not be reached, or answered more bytes than the caller's fetch port reads, so ${asked.unchecked} went unchecked`,
+      next: 'ask the user whether the CI runner reaches api.github.com, or why the answer is that large, as the cause says; the CI job stays red until it does',
       cause: error,
     };
   }
-  if (data === LATE) return lateRefusal(url);
+  if (data === LATE) return lateRefusal(url, asked);
   const answer = AnswerSchema.safeParse(data);
-  if (answer.success === false) return malformedRefusal(url, answer.error);
-  if (answer.data.status === 404) return false;
-  if (answer.data.status === 200) return compareAnswer(url, answer.data.text);
-  return statusRefusal(url, answer.data);
+  return answer.success ? answer.data : malformedRefusal(url, answer.error, asked);
 };
 
 // LATE once FETCH_MS passed, so a fetch that hangs loses the race.
@@ -145,25 +232,43 @@ const lateAfter = async (sleep: GitHub['sleep']) => {
   return LATE;
 };
 
-const lateRefusal = (url: string): Refusal => ({
+const lateRefusal = (url: string, asked: Asked): Refusal => ({
   kind: 'retry',
   step: STEP,
-  reason: `GitHub's API at ${url} did not answer within ${FETCH_MS / 1000} s, so whether main holds the commit went unchecked`,
+  reason: `GitHub's API at ${url} did not answer within ${FETCH_MS / 1000} s, so ${asked.unchecked} went unchecked`,
   next: 're-run the CI job in a few minutes',
 });
 
 // An answer without a number status, headers and text, which no fetch port should hand back.
-const malformedRefusal = (url: string, cause: unknown): Refusal => ({
+const malformedRefusal = (url: string, cause: unknown, asked: Asked): Refusal => ({
   kind: 'ask',
   step: STEP,
-  reason: `the fetch port answered ${url} without a status, headers and text, so whether main holds the commit went unchecked`,
+  reason: `the fetch port answered ${url} without a status, headers and text, so ${asked.unchecked} went unchecked`,
   next: "ask the user to look at the caller's fetch port, supply-check/ci/tracked.ts in CI; the CI job stays red until it answers",
   cause,
 });
 
-// GitHub's JSON in the API version the check reads; GitHub refuses a request without a User-Agent.
-const headersOf = (token: string | undefined): Record<string, string> => ({
-  accept: 'application/vnd.github+json',
+// The caller's to fix: the check runs where GitHub's runner names the repository.
+const repositoryRefusal = (repository: string | undefined): Refusal => ({
+  kind: 'fix',
+  step: STEP,
+  reason: `GITHUB_REPOSITORY is ${repository === undefined ? 'unset' : quoted(repository)}, not an owner/name, so ${DEPENDABOT_WORKFLOWS.unchecked} went unchecked`,
+  next: 'run check in a GitHub Actions job, whose runner sets GITHUB_REPOSITORY',
+});
+
+// A 200 whose JSON is not what the request reads, which GitHub would not answer.
+const unreadRefusal = (url: string, what: string, cause: unknown): Refusal => ({
+  kind: 'ask',
+  step: STEP,
+  reason: `GitHub's API at ${url} answered 200 without ${what}, so ${DEPENDABOT_WORKFLOWS.unchecked} went unchecked`,
+  next: "ask the user to look at GitHub's answer; the CI job stays red until it holds them",
+  cause,
+});
+
+// GitHub's answer in `accept`, in the API version the check reads; GitHub refuses a request
+// without a User-Agent.
+const headersOf = (token: string | undefined, accept: string): Record<string, string> => ({
+  accept,
   'x-github-api-version': '2022-11-28',
   'user-agent': 'honeyglass-supply-check',
   ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
@@ -184,9 +289,10 @@ const compareAnswer = async (url: string, text: string): Promise<boolean | Refus
   return ON_MAIN.includes(compared.status);
 };
 
-// A status beside 200 and 404: GitHub's limit or failure to wait out, or the person's to look at.
-const statusRefusal = (url: string, { status, headers, text }: Answer): Refusal => {
-  const reason = `GitHub's API answered ${status} at ${url}, so whether main holds the commit went unchecked`;
+// A status the request does not read: GitHub's limit or failure to wait out, or the person's to
+// look at.
+const statusRefusal = (url: string, { status, headers, text }: Answer, asked: Asked): Refusal => {
+  const reason = `GitHub's API answered ${status} at ${url}, so ${asked.unchecked} went unchecked`;
   if (isLimited(status, headers)) {
     return {
       kind: 'retry',
@@ -209,7 +315,7 @@ const statusRefusal = (url: string, { status, headers, text }: Answer): Refusal 
     kind: 'ask',
     step: STEP,
     reason,
-    next: "ask the user why GitHub's API refuses the compare; the CI job stays red until it answers",
+    next: `ask the user why GitHub's API refuses ${asked.request}; the CI job stays red until it answers`,
     cause: text,
   };
 };
@@ -230,7 +336,10 @@ const resetOf = (headers: Record<string, string>) => {
 
 // What lateAfter answers once the deadline passed, which no fetch answers.
 const LATE = Symbol('late');
-// GitHub's API of a repository, whose compare of main with a commit the check asks, and the
-// statuses by which main holds it. The repository comes from the grammar's allow-list alone.
+// GitHub's API of a repository, and the statuses of a compare by which main holds a commit. Each
+// value a URL holds comes from a grammar's allow-list or a constant alone.
 const API = 'https://api.github.com/repos/';
 const ON_MAIN = ['identical', 'behind'];
+// GitHub's JSON, and a file's own bytes as the contents API serves them in its raw media type.
+const JSON_MEDIA = 'application/vnd.github+json';
+const RAW_MEDIA = 'application/vnd.github.raw+json';

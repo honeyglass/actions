@@ -1,6 +1,7 @@
 # The supply check as a step: before a repository's install it refuses a local link, a pnpm
 # setting outside lean-code's template and every other dependency form the check does not allow;
-# after the install it refuses a symlink that leaves the checkout.
+# after the install it refuses a symlink that leaves the checkout. Before the install it also
+# refuses Dependabot workflows other than this repository's workflow templates.
 #
 # The step first installs the check's own dependencies (yaml, zod, '@honeyglass/utils') from this
 # repository's pnpm-lock.yaml, frozen, with every integrity hash, without install scripts or a
@@ -41,8 +42,11 @@ runs:
     # The mode is matched exactly first; any other value fails before the program runs. Only check
     # gets TOKEN, the job's token; give the job contents: read. check asks GitHub's API whether a
     # pinned commit of a git source the repository may use lies on the main branch of that
-    # source, and GitHub allows 60 requests an hour to an address without a token. check takes
-    # the repository as its second argument, which selects its exceptions and its git sources.
+    # source, and GitHub allows 60 requests an hour to an address without a token. Where a
+    # workflow runs an action of dependabot-auto-merge, it also asks for the visibility of the
+    # repository GITHUB_REPOSITORY names, which the runner sets, and for this repository's
+    # workflow templates at the commit the workflows pin. check takes the repository as its second
+    # argument, which selects its exceptions and its git sources.
     - shell: bash
       env:
         MODE: ${{ inputs.mode }}

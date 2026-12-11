@@ -46,8 +46,9 @@ and its README lists them with the steps only the person does in the browser.
   token stays in `.git/config`, and every later step, including anything a dependency
   runs, can read it and use it.
 - **No secrets.** No job gets a secret. The supply check gets the job's read-only token
-  alone, and only in `check` mode, to ask GitHub's API about a pinned commit. The
-  plugin-validate action gets no token.
+  alone, and only in `check` mode, to ask GitHub's API about a pinned commit, the repository's
+  visibility, and honeyglass/actions' workflow templates at the commit its Dependabot workflows
+  pin. The plugin-validate action gets no token.
 - **Only the person changes a default branch or a tag.** Two rulesets of the organization
   honeyglass cover every repository, a new one included: `main: only the person` refuses a push,
   a force push and a deletion on the default branch, and `tags: only the person` refuses
@@ -104,6 +105,19 @@ and its README lists them with the steps only the person does in the browser.
   must reach no other server, and an answer of the registry decides a merge, so no other server
   may give it and none may stall the job. The steps and what waits stand in
   [dependabot-auto-merge/README.md](dependabot-auto-merge/README.md).
+- **A repository's Dependabot workflows are honeyglass/actions' workflow templates.** The supply
+  check finds every workflow file in `.github/workflows/` under the name of a workflow template,
+  in any letter case, and every one whose YAML names an action of
+  `honeyglass/actions/dependabot-auto-merge/`. When there is one, the files must be exactly those
+  of `dependabot-auto-merge/workflows/public/` or `.../private/`, by the visibility GitHub names
+  for the repository, byte for byte, with every pin one commit that GitHub places on
+  honeyglass/actions' main. So a widened right, the other visibility's file, a leftover, a missing
+  file or pins at two commits fail the required job, and nothing merges with them. A workflow file
+  the check cannot read, one tracked as a symlink or YAML with an anchor, an alias, a merge key or
+  an explicit tag, fails in every repository, as it may run one. The check reads a file by its
+  name and by what it names: a workflow that runs the actions without naming them, through an
+  action of the repository or a reusable workflow, passes it. Each of its reads of GitHub's API
+  takes at most 30 seconds and 10 MiB.
 - **Dependabot moves the pins forward weekly, within their major version.** A pin nobody
   updates rots, and a rotten pin is an action that no longer gets its fixes. `ignore` in
   `.github/dependabot.yml` keeps the version updates of actions and packages from proposing a

@@ -6,6 +6,9 @@
  * `check <owner/name>` runs before the install: every tracked dependency file and symlink is read
  * as if a commit staged it, the exceptions of that repository apply, and the worktree, which pnpm
  * reads, must hold each file as the index does; it asks GitHub's API with the caller's GITHUB_TOKEN.
+ * Where a workflow file runs an action of honeyglass/actions/dependabot-auto-merge/, the workflow
+ * files must be honeyglass/actions' workflow templates for the visibility GitHub names for the
+ * repository GITHUB_REPOSITORY names, the one GitHub's runner runs the job in.
  * `links` runs after the install: every symlink in the checkout must resolve inside it.
  * `staged <owner/name>|--no-repository [--tree <tree>] -- <path>...` reads the given paths alone,
  * from the index or the tree, on their form alone: no network and no token.
@@ -30,10 +33,11 @@ import { usageRefusal } from "./usage.js";
  *
  * @param args - 'check' and the repository's owner/name, or 'links' alone
  * @param token - the job's GITHUB_TOKEN, if the caller sets it
+ * @param jobRepository - the job's GITHUB_REPOSITORY, if the runner sets it
  * @returns the exit code
  */
-const main = async (args, token) => {
-    const hits = await hitsOf(args, token);
+const main = async (args, token, jobRepository) => {
+    const hits = await hitsOf(args, token, jobRepository);
     if (isRefusal(hits)) {
         process.stderr.write(fenced(hits));
         return 1;
@@ -43,7 +47,7 @@ const main = async (args, token) => {
     return hits.length === 0 ? 0 : 1;
 };
 // The hits of the check the arguments name, in the checkout around the working folder.
-const hitsOf = async (args, token) => {
+const hitsOf = async (args, token, jobRepository) => {
     const [command, repository = '', ...extra] = args;
     const isCheck = command === 'check' && repository !== '' && extra.length === 0;
     const isLinks = command === 'links' && args.length === 1;
@@ -52,11 +56,11 @@ const hitsOf = async (args, token) => {
     const top = await topOf();
     if (isRefusal(top))
         return top;
-    return isLinks ? linkHits(top) : trackedHits(top, repository, token);
+    return isLinks ? linkHits(top) : trackedHits(top, repository, token, jobRepository);
 };
-// staged reads no GITHUB_TOKEN, so only check and links get it.
+// staged reads no GITHUB_TOKEN and no GITHUB_REPOSITORY, so only check and links get them.
 const args = process.argv.slice(2);
 process.exitCode =
     args[0] === 'staged'
         ? await stagedMain(args.slice(1))
-        : await main(args, process.env.GITHUB_TOKEN || undefined);
+        : await main(args, process.env.GITHUB_TOKEN || undefined, process.env.GITHUB_REPOSITORY || undefined);

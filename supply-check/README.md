@@ -20,6 +20,33 @@ outside lean-code's `templates/repo`, which holds the template exactly. Every
 pnpmfile, a `.npmrc` key, a dependency file tracked as a symlink and a tracked path in a
 `node_modules` folder never pass.
 
+In `check` mode the check also reads each workflow file directly in `.github/workflows/` whose
+name ends in `.yml` or `.yaml`, in any letter case. A Dependabot workflow is one under the name of
+a workflow template, in any letter case, or one with a string value that names an action of
+`honeyglass/actions/dependabot-auto-merge/`, in any letter case. When one stands, the workflow
+files must be exactly the workflow templates of
+[`dependabot-auto-merge/workflows/public/`](../dependabot-auto-merge/workflows/public/) or
+[`dependabot-auto-merge/workflows/private/`](../dependabot-auto-merge/workflows/private/), by the
+visibility GitHub names for the repository the job runs in, `GITHUB_REPOSITORY`, byte for byte,
+with every `<commit>` the one commit of honeyglass/actions that every value naming
+`honeyglass/actions/` in them pins, as a full commit sha that GitHub places on its main. A
+workflow template the repository lacks, a file of other bytes under a workflow template's name,
+and a Dependabot workflow under another name each fail, and so does a file under a workflow
+template's name while no Dependabot workflow pins a commit. A workflow file that is no regular
+file, or that the check cannot read as YAML without anchors, aliases, merge keys and explicit
+tags, fails in every repository, as it may run one. A repository without a Dependabot workflow
+passes without a read; one with them costs six reads of GitHub's API in a public repository, five
+in a private one, each read at most 10 MiB within 30 seconds.
+
+The check sees a file by its name and by what it names. A workflow that runs the actions without
+naming them, through an action of the repository or a reusable workflow, passes it.
+
+> [!WARNING]
+> GitHub reads YAML anchors and aliases in a workflow, and may read an explicit tag otherwise than
+> the check; the supply check reads none of them: a workflow file with one fails the check in every
+> repository, with or without Dependabot workflows. Write each workflow without anchors, aliases,
+> merge keys and explicit tags.
+
 ## As an action
 
 Run it before the install, and with `mode: links` after it. Pin the action to a full commit sha:
@@ -69,7 +96,8 @@ node_modules/.bin/supply-check staged --no-repository --tree <tree> -- <path>...
 ```
 
 `check` and `links` exit 0 when nothing is refused and 1 for a hit or a refusal. `check` reads
-`GITHUB_TOKEN` from the environment when set, for GitHub's API.
+`GITHUB_TOKEN` from the environment when set, for GitHub's API, and `GITHUB_REPOSITORY`, which it
+needs only for the workflow files above.
 
 `staged` is for a commit tool. Each path is one the commit stages, as git names it from the top
 level, read as the index holds it or as the tree `--tree` names; a path neither lists counts as

@@ -1,11 +1,13 @@
 /**
  * The documents of a YAML text as plain values, or why the check cannot read them.
  *
- * yamlOf: the one place the supply check reads YAML through the yaml package.
+ * yamlOf, workflowYamlOf: the one place the supply check reads YAML through the yaml package, for
+ * a file pnpm reads and for a workflow file.
  *
  * pnpm writes no anchor, alias or merge key, and a merge key can hold a resolution beside the one
- * the check reads, so each refuses the file before a value is read. A reason names yaml's code
- * and position alone, never its message, as CI prints it.
+ * the check reads, so each refuses the file before a value is read. A workflow file is refused for
+ * the same, and for an explicit tag, by which GitHub may read a value otherwise than the yaml
+ * package. A reason names yaml's code and position alone, never its message, as CI prints it.
  *
  * @example const documents = await yamlOf(text);
  */
@@ -13,15 +15,21 @@ import { $try, anyError } from '@honeyglass/utils/ts';
 import { isScalar, parseAllDocuments, visit } from 'yaml';
 // The documents of a YAML text as plain values, or why the check cannot read them; reading one
 // nested past the stack throws, and counts as unreadable.
-export const yamlOf = (text) => $try(() => valuesOf(text), { or: 'YAML the check could not read whole', expected: anyError });
-const valuesOf = (text) => {
+export const yamlOf = (text) => $try(() => valuesOf(text, shortcutsIn, 'which pnpm never writes'), {
+    or: 'YAML the check could not read whole',
+    expected: anyError,
+});
+// The documents of a workflow file as plain values, or why the check cannot read them: yamlOf's
+// refusals, and an explicit tag such as !!binary or !x.
+export const workflowYamlOf = (text) => $try(() => valuesOf(text, document => [...shortcutsIn(document), ...tagsIn(document)], 'which the check does not read in a workflow'), { or: 'YAML the check could not read whole', expected: anyError });
+const valuesOf = (text, refusedIn, why) => {
     const documents = parseAllDocuments(text, { merge: false });
     const [error] = documents.flatMap(document => document.errors);
     if (error !== undefined)
         return `YAML with an error (${codeAt(error)})`;
-    const [shortcut] = documents.flatMap(document => shortcutsIn(document));
-    if (shortcut !== undefined)
-        return `YAML with ${shortcut}, which pnpm never writes`;
+    const [refused] = documents.flatMap(document => refusedIn(document));
+    if (refused !== undefined)
+        return `YAML with ${refused}, ${why}`;
     return documents.map(document => {
         const value = document.toJS();
         return value;
@@ -52,6 +60,18 @@ const shortcutsIn = (document) => {
         Pair: (_, pair) => {
             if (isScalar(pair.key) && pair.key.value === '<<')
                 found.push('a merge key <<');
+        },
+    });
+    return found;
+};
+// The explicit tags of a document, each a node the source names a tag for; an implicit tag the
+// yaml package resolves itself leaves a node's tag unset. Their names stay out of the hit.
+const tagsIn = (document) => {
+    const found = [];
+    visit(document, {
+        Node: (_, node) => {
+            if (node.tag !== undefined)
+                found.push('an explicit tag');
         },
     });
     return found;

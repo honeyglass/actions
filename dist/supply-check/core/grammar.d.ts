@@ -5,6 +5,7 @@
  * RESOLVED, PEER, PINNED_PEER, ALONE, isResolved: a resolved version with its peer suffixes.
  * GIT_SOURCES, sourcesOf: per checked repository, each package name and the repository it
  * may pin.
+ * OWNER_NAME: a GitHub repository as owner/name, whose name is no path step.
  * PINNED, HOSTED, GITHOSTED_KEY, EXACT_VERSION: a repository of them at a full commit sha.
  * VERSION_HEADS, KEY_HEADS: the heads of a resolved version and of a snapshot key.
  * PACKAGE_NAME, PEER_RANGE, INTEGRITY: a dependency's name, a package's peer range, its hash.
@@ -38,6 +39,7 @@ export declare const PEER: RegExp;
  * approves this list; only the person adds to it.
  */
 export declare const GIT_SOURCES: ReadonlyMap<string, ReadonlyMap<string, string>>;
+export declare const OWNER_NAME: RegExp;
 export declare const sourcesOf: (repository: string | undefined) => ReadonlyMap<string, string>;
 export declare const PINNED: RegExp;
 export declare const HOSTED: RegExp;

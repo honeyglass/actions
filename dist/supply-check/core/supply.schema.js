@@ -4,6 +4,7 @@
  * JsonValueSchema: any value, for JSON whose shape the next schema checks with paths.
  * ManifestSchema, WorkspaceSchema, LockfileSchema: a package.json, a pnpm-workspace.yaml, a lockfile.
  * AnswerSchema, CompareSchema: the caller's fetch answer, and GitHub's compare in it.
+ * RepositorySchema, ContentsSchema: a repository's visibility, and a folder's entries, as GitHub answers them.
  * Package, Answer, Issues: a lockfile's package, the fetch answer, and a failed check's issues.
  *
  * A lockfile is a strict allow-list down to each package's fields, so a key pnpm 12 never writes
@@ -84,6 +85,10 @@ export const AnswerSchema = z.looseObject({
 export const CompareSchema = z.looseObject({
     status: z.enum(['ahead', 'behind', 'identical', 'diverged']),
 });
+/** A repository as GitHub's API answers it, for its visibility, which the caller judges. */
+export const RepositorySchema = z.looseObject({ visibility: z.string() });
+/** A folder's entries as GitHub's contents API answers them, each by name and type. */
+export const ContentsSchema = z.array(z.looseObject({ name: z.string(), type: z.string() }));
 /** One document of a pnpm 12 lockfile, with packageManager set its first holds pnpm itself. */
 export const LockfileSchema = z.strictObject({
     lockfileVersion: z.literal('9.0'),

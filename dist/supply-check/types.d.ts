@@ -32,7 +32,8 @@ export type SupplyHit = {
  * A GET through the caller's fetch port.
  *
  * It answers status, headers by lower-case name, and text; the check reads the answer as unknown
- * input. The signal aborts a request past FETCH_MS where the caller's fetch honors it.
+ * input. The signal aborts a request past FETCH_MS where the caller's fetch honors it. A port
+ * that bounds the body throws past its bound, which refuses the check as an unreached API does.
  */
 export type Fetch = (url: string, init: {
     headers: Record<string, string>;

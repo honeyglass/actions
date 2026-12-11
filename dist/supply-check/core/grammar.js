@@ -5,6 +5,7 @@
  * RESOLVED, PEER, PINNED_PEER, ALONE, isResolved: a resolved version with its peer suffixes.
  * GIT_SOURCES, sourcesOf: per checked repository, each package name and the repository it
  * may pin.
+ * OWNER_NAME: a GitHub repository as owner/name, whose name is no path step.
  * PINNED, HOSTED, GITHOSTED_KEY, EXACT_VERSION: a repository of them at a full commit sha.
  * VERSION_HEADS, KEY_HEADS: the heads of a resolved version and of a snapshot key.
  * PACKAGE_NAME, PEER_RANGE, INTEGRITY: a dependency's name, a package's peer range, its hash.
@@ -89,6 +90,9 @@ export const GIT_SOURCES = new Map([
     ['honeyglass/adx', new Map([['@honeyglass/utils', 'honeyglass/utils']])],
     ['honeyglass/actions', new Map([['@honeyglass/utils', 'honeyglass/utils']])],
 ]);
+// A GitHub repository as owner/name, as GitHub's runner names it in GITHUB_REPOSITORY, before it
+// goes into a URL; a name of dots alone is a path step there, which climbs.
+export const OWNER_NAME = /^[A-Za-z0-9-]+\/(?!\.+$)[A-Za-z0-9._-]+$/;
 // The git sources of a checked repository: none for one the list does not name, or none named.
 export const sourcesOf = (repository) => (repository === undefined ? undefined : GIT_SOURCES.get(repository)) ?? new Map();
 // Every repository a git source of the list pins, as a group, its dots escaped. The grammar

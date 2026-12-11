@@ -4,13 +4,23 @@
  *
  * The rows came from lean-code's 'tests/api/supply.api.test.ts', whose check moved here whole, so
  * each hit's file, field, value and reason stays as lean-code asserted it.
+ * The check of the Dependabot workflows runs against a fake GitHub as the compare's rows do, its
+ * program's check command in temp git repositories with every request sent to a closed port, and
+ * the fetch port of CI against a server on this machine.
  * Run with `pnpm test`, which runs the committed build in 'dist/' through the package's own name.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { describe, test } from 'node:test';
-import { isRefusal } from '@honeyglass/utils/ts';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { isRefusal, readRefusal } from '@honeyglass/utils/ts';
 import type { Refusal } from '@honeyglass/utils/ts';
+import { z } from 'zod';
 import type { Fetch, PathKind, SupplyHit } from '@honeyglass/actions/supply-check';
 import {
   CONVERSIONS,
@@ -18,9 +28,12 @@ import {
   hitLine,
   isAttributesFile,
   isSupplyFile,
+  isWorkflowFile,
   kindsIn,
   supplyHits,
+  workflowHits,
 } from '@honeyglass/actions/supply-check';
+import { nodeFetch } from '../../dist/supply-check/ci/tracked.js';
 
 const PNPM =
   'pnpm@12.9.0+sha512.8f64efa0b792986ca98ae568791bcd7722807e274c4f0c1d9853c62116495c584119db98762a2a5343b1684d361b9ae26fdd16d551666d7635346d3fae830ddd';
@@ -2558,3 +2571,740 @@ const GIT_REPOSITORIES: Record<string, string[]> = {
   'honeyglass/adx': ['honeyglass/utils'],
   'honeyglass/actions': ['honeyglass/utils'],
 };
+
+// The Dependabot workflows: a repository's workflow files against honeyglass/actions' workflow
+// templates of its visibility, at the one commit they pin, as CI alone asks it.
+
+// The commit the Dependabot workflows pin, on honeyglass/actions' main; a second one on main; one
+// GitHub places beside main, ahead of it, or does not know; one on main from before the workflow
+// templates.
+const PIN = '5'.repeat(40);
+const SECOND_PIN = '6'.repeat(40);
+const DIVERGED_PIN = '7'.repeat(40);
+const AHEAD_PIN = '8'.repeat(40);
+const UNKNOWN_PIN = '9'.repeat(40);
+const OLD_PIN = 'b'.repeat(40);
+const OWN_REPOSITORY = 'honeyglass/oriko';
+const OWN_API = `https://api.github.com/repos/${OWN_REPOSITORY}`;
+const ACTIONS_API = 'https://api.github.com/repos/honeyglass/actions';
+const RAW_MEDIA = 'application/vnd.github.raw+json';
+const JSON_MEDIA = 'application/vnd.github+json';
+// The workflow templates of each visibility, in the order GitHub lists a folder: by name.
+const WORKFLOW_TEMPLATE_NAMES: Record<string, string[]> = {
+  public: ['dependabot-auto-merge.yml', 'dependabot-rerun-active.yml', 'dependabot-rerun.yml'],
+  private: ['dependabot-auto-merge.yml', 'dependabot-rerun.yml'],
+};
+// A workflow template as this repository holds it.
+const workflowTemplateOf = (visibility: string, name: string) =>
+  readFileSync(
+    new URL(`../../dependabot-auto-merge/workflows/${visibility}/${name}`, import.meta.url),
+    'utf8',
+  );
+// A workflow template as a caller copies it, with every <commit> as `pin`.
+const copied = (visibility: string, name: string, pin = PIN) =>
+  workflowTemplateOf(visibility, name).replaceAll('<commit>', pin);
+// The workflow files of a repository of the visibility: each workflow template under its name.
+const workflowsOf = (visibility: string, pin = PIN): Record<string, string> =>
+  Object.fromEntries(
+    (WORKFLOW_TEMPLATE_NAMES[visibility] ?? []).map(name => [
+      `.github/workflows/${name}`,
+      copied(visibility, name, pin),
+    ]),
+  );
+// A CI workflow that runs the supply check alone, at a commit of its own.
+const CI_WORKFLOW = `name: ci
+on:
+  push:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: honeyglass/actions/supply-check@${'c'.repeat(40)}
+`;
+// A workflow that names nothing of honeyglass/actions.
+const CHECKOUT_WORKFLOW = `name: ci
+on:
+  push:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@${'d'.repeat(40)}
+`;
+// A workflow whose one step `uses`, as the old rerun-state workflow ran its action.
+const runningWorkflow = (uses: string) => `name: dependabot-rerun-state
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  rerun-state:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    steps:
+      - uses: ${uses}
+`;
+// The field of each pin in a workflow template, in the order the check reads them.
+const PIN_FIELDS: Record<string, string[]> = {
+  'dependabot-auto-merge.yml': ['jobs.check.steps[0].uses', 'jobs.merge.steps[0].uses'],
+  'dependabot-rerun-active.yml': ['jobs.rerun-active.steps[0].uses'],
+  'dependabot-rerun.yml': ['jobs.find.steps[0].uses', 'jobs.rerun.steps[0].uses'],
+};
+// A hit of `reason` at each pin of a public repository's three workflow templates.
+const publicPinHits = (reason: string) =>
+  WORKFLOW_TEMPLATE_NAMES['public']!.flatMap(name =>
+    (PIN_FIELDS[name] ?? []).map(field => ({ file: `.github/workflows/${name}`, field, reason })),
+  );
+
+const missingReason = (visibility: string, name: string) =>
+  `missing, while a ${visibility} repository with a Dependabot workflow holds every workflow template of dependabot-auto-merge/workflows/${visibility}/ of honeyglass/actions at ${PIN}; copy dependabot-auto-merge/workflows/${visibility}/${name} here, with <commit> as ${PIN}`;
+const differsReason = (visibility: string, name: string) =>
+  `other bytes than the workflow template dependabot-auto-merge/workflows/${visibility}/${name} of honeyglass/actions at ${PIN}, with <commit> read as ${PIN}; copy that workflow template here again`;
+const foreignReason = (visibility: string) =>
+  `a Dependabot workflow, by its name or an action of honeyglass/actions/dependabot-auto-merge/ it names, while dependabot-auto-merge/workflows/${visibility}/ of honeyglass/actions at ${PIN} holds no workflow template of its name; delete the file, or rename it to the workflow template it equals`;
+const PIN_FORM =
+  'a value of a Dependabot workflow which names honeyglass/actions/ other than as honeyglass/actions/<path>@<commit>, a full commit sha in lower case';
+const NO_PIN =
+  "a workflow file under the name of a workflow template of dependabot-auto-merge/workflows/, while no Dependabot workflow pins a commit of honeyglass/actions at which the check reads the workflow template it must equal; copy the workflow templates of the repository's visibility, or rename the file";
+const TWO_PINS =
+  'one of 2 commits of honeyglass/actions that the Dependabot workflows pin, and they pin one, at which the workflow templates are read';
+const OFF_ACTIONS_MAIN =
+  "a commit GitHub's API does not place on the main branch of honeyglass/actions, such as a fork's, which GitHub serves under the repository's URL too";
+const NO_TEMPLATES = `a commit of honeyglass/actions, ${OLD_PIN}, whose dependabot-auto-merge/workflows/public/ holds no workflow templates, so the Dependabot workflows pin a commit that holds them`;
+const NOT_REGULAR =
+  'a workflow file tracked as no regular file, such as a symlink, whose content the supply check does not read, while it may run an action of honeyglass/actions/dependabot-auto-merge/; track it as a regular file';
+const UNREADABLE_WORKFLOW =
+  'a workflow file the supply check cannot read, as it reads workflow files only as YAML without errors, anchors, aliases, merge keys and explicit tags, and one it cannot read whole may run an action of honeyglass/actions/dependabot-auto-merge/ unseen; fix the YAML and write it without them';
+
+const jsonAnswer = (status: number, body: unknown) => ({
+  status,
+  headers: {},
+  text: JSON.stringify(body),
+});
+// GitHub's compare of honeyglass/actions' main with each pin, as its API names the status.
+const PIN_STATUS: Record<string, string> = {
+  [PIN]: 'identical',
+  [SECOND_PIN]: 'behind',
+  [OLD_PIN]: 'behind',
+  [DIVERGED_PIN]: 'diverged',
+  [AHEAD_PIN]: 'ahead',
+};
+const COMPARE_URL =
+  /^https:\/\/api\.github\.com\/repos\/honeyglass\/actions\/compare\/main\.\.\.([0-9a-f]{40})$/;
+const CONTENTS_URL =
+  /^https:\/\/api\.github\.com\/repos\/honeyglass\/actions\/contents\/dependabot-auto-merge\/workflows\/(public|private)(?:\/([^?]+))?\?ref=([0-9a-f]{40})$/;
+/**
+ * GitHub as the check of the workflows asks it: OWN_REPOSITORY with the fields `repository` gives,
+ * the compare of honeyglass/actions' main with each pin of PIN_STATUS, and the workflow templates
+ * of this repository at PIN and SECOND_PIN, a folder's entries as `entries` gives them, each file
+ * in the raw media type alone; 404 for everything else.
+ */
+const workflowGitHub =
+  (repository: Record<string, unknown> = { visibility: 'public' }, entries?: unknown): Fetch =>
+  async (url, { headers }) => {
+    if (url === OWN_API) return jsonAnswer(200, { full_name: OWN_REPOSITORY, ...repository });
+    const status = PIN_STATUS[COMPARE_URL.exec(url)?.[1] ?? ''];
+    if (status !== undefined) return jsonAnswer(200, { status, ahead_by: 0, behind_by: 0 });
+    const [, visibility = '', name, ref] = CONTENTS_URL.exec(url) ?? [];
+    const names =
+      ref === PIN || ref === SECOND_PIN ? (WORKFLOW_TEMPLATE_NAMES[visibility] ?? []) : [];
+    const listed = names.map(entry => ({
+      name: entry,
+      path: `dependabot-auto-merge/workflows/${visibility}/${entry}`,
+      type: 'file',
+    }));
+    if (name === undefined && names.length > 0) return jsonAnswer(200, entries ?? listed);
+    if (name !== undefined && names.includes(name) && headers['accept'] === RAW_MEDIA)
+      return { status: 200, headers: {}, text: workflowTemplateOf(visibility, name) };
+    return jsonAnswer(404, { message: 'Not Found', status: '404' });
+  };
+
+type WorkflowRow = {
+  what: string;
+  files: Record<string, string>;
+  modes?: Record<string, string>;
+  // the repository the job runs in; null for a runner that names none
+  repository?: string | null;
+  fetch?: Fetch;
+  sleep?: (ms: number) => Promise<void>;
+  token?: string;
+};
+
+const workflowHitsOf = ({
+  files,
+  modes = {},
+  repository = OWN_REPOSITORY,
+  fetch = workflowGitHub(),
+  sleep = idle,
+  token,
+}: Omit<WorkflowRow, 'what'>) =>
+  workflowHits(
+    Object.entries(files).map(([path, text]) => ({ path, mode: modes[path] ?? '100644', text })),
+    repository ?? undefined,
+    { fetch, sleep, token },
+  );
+
+const PRIVATE_REPOSITORY = workflowGitHub({ visibility: 'private' });
+const RERUN = '.github/workflows/dependabot-rerun.yml';
+const RERUN_ACTIVE = '.github/workflows/dependabot-rerun-active.yml';
+const AUTO_MERGE = '.github/workflows/dependabot-auto-merge.yml';
+const PUBLIC_RERUN = copied('public', 'dependabot-rerun.yml');
+const PUBLIC_AUTO_MERGE = copied('public', 'dependabot-auto-merge.yml');
+
+describe('the supply check of the Dependabot workflows', () => {
+  test('passes a public repository whose three files are the workflow templates at a pin on main, after six reads', async () => {
+    const { asked, fetch } = recorded(workflowGitHub());
+    const files = { ...workflowsOf('public'), '.github/workflows/ci.yml': CI_WORKFLOW };
+    assert.deepEqual(await workflowHitsOf({ files, fetch, token: 'ghs_x' }), []);
+    const folder = `${ACTIONS_API}/contents/dependabot-auto-merge/workflows/public`;
+    assert.deepEqual(
+      asked.map(({ url, headers }) => [url, headers['accept'], headers['authorization']]),
+      [
+        [OWN_API, JSON_MEDIA, 'Bearer ghs_x'],
+        [`${ACTIONS_API}/compare/main...${PIN}`, JSON_MEDIA, 'Bearer ghs_x'],
+        [`${folder}?ref=${PIN}`, JSON_MEDIA, 'Bearer ghs_x'],
+        [`${folder}/dependabot-auto-merge.yml?ref=${PIN}`, RAW_MEDIA, 'Bearer ghs_x'],
+        [`${folder}/dependabot-rerun-active.yml?ref=${PIN}`, RAW_MEDIA, 'Bearer ghs_x'],
+        [`${folder}/dependabot-rerun.yml?ref=${PIN}`, RAW_MEDIA, 'Bearer ghs_x'],
+      ],
+    );
+  });
+
+  test('passes a workflow template tracked as an executable file', async () => {
+    const files = workflowsOf('public');
+    assert.deepEqual(await workflowHitsOf({ files, modes: { [RERUN]: '100755' } }), []);
+  });
+
+  test('passes a private repository whose two files are the workflow templates, after five reads', async () => {
+    const { asked, fetch } = recorded(PRIVATE_REPOSITORY);
+    assert.deepEqual(await workflowHitsOf({ files: workflowsOf('private'), fetch }), []);
+    assert.equal(asked.length, 5);
+  });
+
+  for (const { what, files } of [
+    { what: 'no workflow file', files: {} },
+    {
+      what: 'a CI workflow that runs the supply check alone',
+      files: { '.github/workflows/ci.yml': CI_WORKFLOW },
+    },
+    {
+      what: 'a workflow of another name that runs an action of the repository',
+      files: { '.github/workflows/ci.yml': runningWorkflow('./.github/actions/merge') },
+    },
+  ])
+    test(`passes ${what}, asking GitHub nothing, whatever the job's repository`, async () => {
+      const { asked, fetch } = recorded(workflowGitHub());
+      assert.deepEqual(await workflowHitsOf({ files, fetch, repository: null }), []);
+      assert.deepEqual(asked, []);
+    });
+
+  // A file under a workflow template's name is a Dependabot workflow whatever it names, so it
+  // must equal its workflow template, and needs a pin to read it at.
+  for (const { what, files } of [
+    {
+      what: 'a workflow under a workflow template name that names no Dependabot action',
+      files: { [RERUN]: CHECKOUT_WORKFLOW },
+    },
+    {
+      what: 'dependabot-auto-merge.yml running merge through an action of the repository',
+      files: { [AUTO_MERGE]: runningWorkflow('./.github/actions/merge') },
+    },
+    {
+      what: 'a workflow template name in upper case that names no Dependabot action',
+      files: { '.github/workflows/DEPENDABOT-RERUN.YML': CHECKOUT_WORKFLOW },
+    },
+  ])
+    test(`refuses ${what} alone, as it pins no commit, asking GitHub nothing`, async () => {
+      const { asked, fetch } = recorded(workflowGitHub());
+      const [file = ''] = Object.keys(files);
+      assertHits(await workflowHitsOf({ files, fetch }), [{ file, field: '', reason: NO_PIN }]);
+      assert.deepEqual(asked, []);
+    });
+
+  const refusedWorkflows: (WorkflowRow & { hits: Partial<SupplyHit>[] })[] = [
+    {
+      what: 'a find job given actions: write',
+      files: {
+        ...workflowsOf('public'),
+        [RERUN]: PUBLIC_RERUN.replace(
+          '    permissions: {}\n',
+          '    permissions:\n      actions: write\n',
+        ),
+      },
+      hits: [{ file: RERUN, field: '', reason: differsReason('public', 'dependabot-rerun.yml') }],
+    },
+    {
+      what: 'a workflow template with CRLF line ends',
+      files: { ...workflowsOf('public'), [RERUN]: PUBLIC_RERUN.replaceAll('\n', '\r\n') },
+      hits: [{ file: RERUN, field: '', reason: differsReason('public', 'dependabot-rerun.yml') }],
+    },
+    {
+      what: 'a public repository with the private dependabot-rerun.yml and without dependabot-rerun-active.yml',
+      files: {
+        [AUTO_MERGE]: PUBLIC_AUTO_MERGE,
+        [RERUN]: copied('private', 'dependabot-rerun.yml'),
+      },
+      hits: [
+        {
+          file: RERUN_ACTIVE,
+          field: '',
+          reason: missingReason('public', 'dependabot-rerun-active.yml'),
+        },
+        { file: RERUN, field: '', reason: differsReason('public', 'dependabot-rerun.yml') },
+      ],
+    },
+    {
+      what: 'a private repository with the public three',
+      files: workflowsOf('public'),
+      fetch: PRIVATE_REPOSITORY,
+      hits: [
+        { file: RERUN, field: '', reason: differsReason('private', 'dependabot-rerun.yml') },
+        { file: RERUN_ACTIVE, field: '', reason: foreignReason('private') },
+      ],
+    },
+    {
+      what: 'a leftover dependabot-rerun-state.yml that runs rerun-state at the pin',
+      files: {
+        ...workflowsOf('public'),
+        '.github/workflows/dependabot-rerun-state.yml': runningWorkflow(
+          `honeyglass/actions/dependabot-auto-merge/rerun-state@${PIN}`,
+        ),
+      },
+      hits: [
+        {
+          file: '.github/workflows/dependabot-rerun-state.yml',
+          field: '',
+          reason: foreignReason('public'),
+        },
+      ],
+    },
+    {
+      what: 'a .yaml twin of dependabot-rerun-active.yml',
+      files: {
+        ...workflowsOf('public'),
+        '.github/workflows/dependabot-rerun-active.yaml': copied(
+          'public',
+          'dependabot-rerun-active.yml',
+        ),
+      },
+      hits: [
+        {
+          file: '.github/workflows/dependabot-rerun-active.yaml',
+          field: '',
+          reason: foreignReason('public'),
+        },
+      ],
+    },
+    {
+      what: 'a workflow under a name in other letter case',
+      files: {
+        ...workflowsOf('public'),
+        '.github/workflows/Dependabot-Rerun-State.YML': runningWorkflow(
+          `honeyglass/actions/dependabot-auto-merge/rerun-state@${PIN}`,
+        ),
+      },
+      hits: [
+        {
+          file: '.github/workflows/Dependabot-Rerun-State.YML',
+          field: '',
+          reason: foreignReason('public'),
+        },
+      ],
+    },
+    {
+      what: 'a leftover rerun-state.yml without the prefix',
+      files: {
+        ...workflowsOf('public'),
+        '.github/workflows/rerun-state.yml': runningWorkflow(
+          `honeyglass/actions/dependabot-auto-merge/rerun-state@${PIN}`,
+        ),
+      },
+      hits: [
+        { file: '.github/workflows/rerun-state.yml', field: '', reason: foreignReason('public') },
+      ],
+    },
+    {
+      what: 'a workflow that names the action through an escape in a double-quoted string',
+      files: {
+        ...workflowsOf('public'),
+        '.github/workflows/old.yml': runningWorkflow(
+          `"honeyglass/actions/dependabot\\u002dauto-merge/rerun-state@${PIN}"`,
+        ),
+      },
+      hits: [{ file: '.github/workflows/old.yml', field: '', reason: foreignReason('public') }],
+    },
+    {
+      what: 'a CI workflow that names the check action in other letter case',
+      files: {
+        ...workflowsOf('public'),
+        '.github/workflows/ci.yml': runningWorkflow(
+          `HoneyGlass/Actions/dependabot-auto-merge/check@${PIN}`,
+        ),
+      },
+      hits: [
+        {
+          file: '.github/workflows/ci.yml',
+          field: 'jobs.rerun-state.steps[0].uses',
+          reason: PIN_FORM,
+        },
+      ],
+    },
+    {
+      what: 'a public repository without dependabot-rerun.yml',
+      files: {
+        [AUTO_MERGE]: PUBLIC_AUTO_MERGE,
+        [RERUN_ACTIVE]: copied('public', 'dependabot-rerun-active.yml'),
+      },
+      hits: [{ file: RERUN, field: '', reason: missingReason('public', 'dependabot-rerun.yml') }],
+    },
+    {
+      what: 'a private repository without dependabot-auto-merge.yml',
+      files: { [RERUN]: copied('private', 'dependabot-rerun.yml') },
+      fetch: PRIVATE_REPOSITORY,
+      hits: [
+        {
+          file: AUTO_MERGE,
+          field: '',
+          reason: missingReason('private', 'dependabot-auto-merge.yml'),
+        },
+      ],
+    },
+    {
+      what: 'two files at two commits',
+      files: {
+        ...workflowsOf('public'),
+        [RERUN_ACTIVE]: copied('public', 'dependabot-rerun-active.yml', SECOND_PIN),
+      },
+      hits: publicPinHits(TWO_PINS),
+    },
+    {
+      what: 'one file at two commits',
+      files: {
+        ...workflowsOf('public'),
+        [AUTO_MERGE]: PUBLIC_AUTO_MERGE.replace(`merge@${PIN}`, `merge@${SECOND_PIN}`),
+      },
+      hits: publicPinHits(TWO_PINS),
+    },
+    // a tag, a short id, a full id in upper case, and one digit too many
+    ...['v1', PIN.slice(0, 7), 'A'.repeat(40), `${PIN}5`].map(ref => ({
+      what: `a pin ${JSON.stringify(ref)}`,
+      files: {
+        ...workflowsOf('public'),
+        [AUTO_MERGE]: PUBLIC_AUTO_MERGE.replace(`check@${PIN}`, `check@${ref}`),
+      },
+      hits: [{ file: AUTO_MERGE, field: 'jobs.check.steps[0].uses', reason: PIN_FORM }],
+    })),
+    {
+      what: 'pins GitHub places beside main',
+      files: workflowsOf('public', DIVERGED_PIN),
+      hits: publicPinHits(OFF_ACTIONS_MAIN),
+    },
+    {
+      what: 'pins ahead of main',
+      files: workflowsOf('public', AHEAD_PIN),
+      hits: publicPinHits(OFF_ACTIONS_MAIN),
+    },
+    {
+      what: 'pins GitHub does not know',
+      files: workflowsOf('public', UNKNOWN_PIN),
+      hits: publicPinHits(OFF_ACTIONS_MAIN),
+    },
+    {
+      what: 'pins at a commit on main without workflow templates',
+      files: workflowsOf('public', OLD_PIN),
+      hits: publicPinHits(NO_TEMPLATES),
+    },
+    {
+      what: 'a workflow file tracked as a symlink',
+      files: { ...workflowsOf('public'), '.github/workflows/x.yml': 'other.yml' },
+      modes: { '.github/workflows/x.yml': '120000' },
+      hits: [{ file: '.github/workflows/x.yml', field: '', reason: NOT_REGULAR }],
+    },
+    {
+      what: 'a workflow file tracked as a submodule',
+      files: { '.github/workflows/x.yml': '' },
+      modes: { '.github/workflows/x.yml': '160000' },
+      hits: [{ file: '.github/workflows/x.yml', field: '', reason: NOT_REGULAR }],
+    },
+    {
+      what: 'a workflow file with an anchor, in a repository without Dependabot workflows',
+      files: { '.github/workflows/ci.yml': `${CI_WORKFLOW}env: &shared\n  A: '1'\n` },
+      hits: [{ file: '.github/workflows/ci.yml', field: '', reason: UNREADABLE_WORKFLOW }],
+    },
+    {
+      what: 'a workflow file with a YAML error',
+      files: { ...workflowsOf('public'), [RERUN]: `${PUBLIC_RERUN}jobs: [\n` },
+      hits: [{ file: RERUN, field: '', reason: UNREADABLE_WORKFLOW }],
+    },
+    {
+      what: 'a workflow that names the action in a !!binary value',
+      files: {
+        '.github/workflows/ci.yml': runningWorkflow(
+          `!!binary ${Buffer.from(`honeyglass/actions/dependabot-auto-merge/merge@${PIN}`).toString('base64')}`,
+        ),
+      },
+      hits: [{ file: '.github/workflows/ci.yml', field: '', reason: UNREADABLE_WORKFLOW }],
+    },
+    {
+      what: 'a workflow file with a tag of its own, in a repository without Dependabot workflows',
+      files: { '.github/workflows/ci.yml': `${CI_WORKFLOW}env: !custom\n  A: '1'\n` },
+      hits: [{ file: '.github/workflows/ci.yml', field: '', reason: UNREADABLE_WORKFLOW }],
+    },
+    {
+      what: 'a workflow template that names no Dependabot action, beside the others',
+      files: { ...workflowsOf('public'), [RERUN]: CHECKOUT_WORKFLOW },
+      hits: [{ file: RERUN, field: '', reason: differsReason('public', 'dependabot-rerun.yml') }],
+    },
+    {
+      what: 'a workflow template name in upper case, beside the workflow templates',
+      files: {
+        ...workflowsOf('public'),
+        '.github/workflows/DEPENDABOT-RERUN.YML': CHECKOUT_WORKFLOW,
+      },
+      hits: [
+        {
+          file: '.github/workflows/DEPENDABOT-RERUN.YML',
+          field: '',
+          reason: foreignReason('public'),
+        },
+      ],
+    },
+  ];
+  for (const { hits, ...row } of refusedWorkflows)
+    test(`refuses ${row.what}, by file and reason`, async () => {
+      assertHits(await workflowHitsOf(row), hits);
+    });
+
+  const refusedAtRead: (WorkflowRow & { kind: string; asks: number })[] = [
+    {
+      what: 'a repository GitHub names internal',
+      files: workflowsOf('public'),
+      fetch: workflowGitHub({ visibility: 'internal' }),
+      kind: 'ask',
+      asks: 1,
+    },
+    {
+      what: 'a repository GitHub names no visibility for',
+      files: workflowsOf('public'),
+      fetch: workflowGitHub({}),
+      kind: 'ask',
+      asks: 1,
+    },
+    {
+      what: 'a runner that names no repository',
+      files: workflowsOf('public'),
+      repository: null,
+      kind: 'fix',
+      asks: 0,
+    },
+    ...['oriko', 'honeyglass/..', 'honeyglass/oriko/pulls', 'honeyglass/oriko?x=1'].map(name => ({
+      what: `a runner that names the repository ${JSON.stringify(name)}`,
+      files: workflowsOf('public'),
+      repository: name,
+      kind: 'fix',
+      asks: 0,
+    })),
+    ...[
+      ['a folder', { name: 'old', type: 'dir' }],
+      ['a symlink', { name: 'dependabot-rerun.yml', type: 'symlink' }],
+      ['a name in upper case', { name: 'Dependabot-Rerun.yml', type: 'file' }],
+      ['a name that climbs', { name: '../ci.yml', type: 'file' }],
+      ['a .yaml name', { name: 'dependabot-rerun.yaml', type: 'file' }],
+    ].map(([entry, listed]) => ({
+      what: `a workflow template folder that lists ${String(entry)}`,
+      files: workflowsOf('public'),
+      fetch: workflowGitHub(undefined, [
+        { name: 'dependabot-auto-merge.yml', type: 'file' },
+        listed,
+      ]),
+      kind: 'ask',
+      asks: 3,
+    })),
+    {
+      what: 'a workflow template folder that GitHub answers as one file',
+      files: workflowsOf('public'),
+      fetch: workflowGitHub(undefined, { name: 'public', type: 'file' }),
+      kind: 'ask',
+      asks: 3,
+    },
+  ];
+  for (const { kind, asks, ...row } of refusedAtRead)
+    test(`refuses ${row.what} as ${kind}, after ${asks} reads`, async () => {
+      const { asked, fetch } = recorded(row.fetch ?? workflowGitHub());
+      const answer = await workflowHitsOf({ ...row, fetch });
+      assert.ok(isRefusal(answer), `hits in place of a refusal: ${JSON.stringify(answer)}`);
+      assert.deepEqual([answer.kind, answer.step], [kind, 'supply check']);
+      assert.equal(asked.length, asks);
+    });
+
+  // Each of the four reads, by the URL it asks.
+  const reads: [string, (url: string) => boolean][] = [
+    ["the repository's visibility", url => url === OWN_API],
+    ["the compare of honeyglass/actions' main with the pin", url => COMPARE_URL.test(url)],
+    [
+      'the folder of workflow templates',
+      url => CONTENTS_URL.exec(url)?.[2] === undefined && CONTENTS_URL.test(url),
+    ],
+    ['a workflow template', url => CONTENTS_URL.exec(url)?.[2] !== undefined],
+  ];
+  const failures: [string, Fetch, string, ((ms: number) => Promise<void>)?][] = [
+    ['fails', answering(502, 'Bad Gateway'), 'retry'],
+    [
+      'refuses at its rate limit',
+      answering(403, '{"message":"API rate limit exceeded"}', { 'x-ratelimit-remaining': '0' }),
+      'retry',
+    ],
+    ['refuses the token', answering(403, '{"message":"Resource not accessible"}'), 'ask'],
+    ['does not answer before the deadline', () => new Promise(() => {}), 'retry', instant],
+    ['cannot be reached', unreachable, 'ask'],
+  ];
+  for (const [read, isRead] of reads)
+    for (const [failure, failing, kind, sleep] of failures)
+      test(`refuses as ${kind}, naming the CI job, when GitHub ${failure} at ${read}`, async () => {
+        const healthy = workflowGitHub();
+        const fetch: Fetch = (url, init) => (isRead(url) ? failing(url, init) : healthy(url, init));
+        const answer = await workflowHitsOf({ files: workflowsOf('public'), fetch, sleep });
+        assert.ok(isRefusal(answer), `hits in place of a refusal: ${JSON.stringify(answer)}`);
+        assert.deepEqual([answer.kind, answer.step], [kind, 'supply check']);
+        assert.match(answer.next, /the CI job/);
+      });
+
+  test('reads a file as a workflow only directly in .github/workflows/, by a .yml or .yaml name in any case', () => {
+    assert.deepEqual(
+      [
+        '.github/workflows/ci.yml',
+        '.github/workflows/ci.yaml',
+        '.github/workflows/CI.YML',
+        '.github/workflows/old/ci.yml',
+        '.github/ci.yml',
+        'docs/.github/workflows/ci.yml',
+        '.github/workflows/ci.json',
+        '.github/workflows/ci.yml.txt',
+      ].map(isWorkflowFile),
+      [true, true, true, false, false, false, false, false],
+    );
+  });
+});
+
+describe("the supply check's fetch port in CI", () => {
+  // 10 MiB, the most bytes the port reads of one answer.
+  const BOUND = 10 * 1024 * 1024;
+  // A server on this machine that answers `bytes` bytes of the letter a.
+  const server = createServer((request, response) => {
+    const bytes = Number(new URL(request.url ?? '/', 'http://127.0.0.1').searchParams.get('bytes'));
+    response.writeHead(200, { 'content-type': 'text/plain' });
+    response.end(Buffer.alloc(bytes, 'a'));
+  });
+  let url = '';
+  before(async () => {
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  });
+  after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const init = () => ({ headers: {}, signal: AbortSignal.timeout(30_000) });
+
+  test('reads an answer of 10 MiB whole', async () => {
+    const answer = z
+      .object({ status: z.number(), text: z.string() })
+      .parse(await nodeFetch(`${url}?bytes=${BOUND}`, init()));
+    assert.deepEqual([answer.status, answer.text.length], [200, BOUND]);
+  });
+
+  test('throws for an answer one byte larger, and reads no more of it', async () => {
+    await assert.rejects(nodeFetch(`${url}?bytes=${BOUND + 1}`, init()), RangeError);
+  });
+});
+
+describe("the supply check's program on the workflow files", () => {
+  const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+  const { bin } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as {
+    bin: Record<string, string>;
+  };
+  const program = join(ROOT, bin['supply-check'] ?? '');
+  const scratch = mkdtempSync(join(tmpdir(), 'supplycheck-workflows.'));
+  after(() => rmSync(scratch, { recursive: true, force: true }));
+
+  // A git repository in a temp folder whose index holds each file beside a manifest and a
+  // pnpm-workspace.yaml that pass, so no hit but the workflows' stands and nothing pins a commit.
+  const repositoryWith = (files: Record<string, string>) => {
+    const dir = mkdtempSync(join(scratch, 'repo.'));
+    const all = {
+      'package.json': '{ "private": true }\n',
+      'pnpm-workspace.yaml': SETTINGS,
+      ...files,
+    };
+    for (const [path, text] of Object.entries(all)) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    }
+    execFileSync('git', ['-C', dir, 'init', '-q'], { stdio: 'pipe' });
+    execFileSync('git', ['-C', dir, 'add', '-A'], { stdio: 'pipe' });
+    return dir;
+  };
+  // A port on this machine that nothing listens on: the proxy of every request of the program, so
+  // a request to GitHub fails before it leaves this machine.
+  let closedUrl = '';
+  before(async () => {
+    const closed = createServer();
+    await new Promise<void>(resolve => closed.listen(0, '127.0.0.1', resolve));
+    closedUrl = `http://127.0.0.1:${(closed.address() as AddressInfo).port}`;
+    await new Promise(resolve => closed.close(resolve));
+  });
+  // The program's check for `repository` in `dir`, with no token and the environment `env`.
+  const checked = (dir: string, env: Record<string, string> = {}, repository = OWN_REPOSITORY) =>
+    spawnSync('node', [program, 'check', repository], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: {
+        PATH: process.env['PATH'] ?? '',
+        ...env,
+        NODE_USE_ENV_PROXY: '1',
+        HTTP_PROXY: closedUrl,
+        HTTPS_PROXY: closedUrl,
+      },
+    });
+
+  test('asks GitHub about the repository GITHUB_REPOSITORY names, not the one its argument names', () => {
+    const dir = repositoryWith(workflowsOf('public'));
+    const env = { GITHUB_REPOSITORY: OWN_REPOSITORY };
+    const { status, stdout, stderr } = checked(dir, env, 'honeyglass/blog');
+    assert.deepEqual([status, stdout], [1, '']);
+    const found = readRefusal(stderr.split('\n').slice(1, -2).join('\n'));
+    assert.deepEqual([found?.kind, found?.step], ['ask', 'supply check']);
+    assert.match(
+      found?.reason ?? '',
+      /^GitHub's API at https:\/\/api\.github\.com\/repos\/honeyglass\/oriko could not be reached/,
+    );
+  });
+
+  test('prints the hit of a workflow file it cannot read as YAML', () => {
+    const dir = repositoryWith({ '.github/workflows/ci.yml': `${CI_WORKFLOW}x: &a 1\n` });
+    const { status, stdout } = checked(dir, { GITHUB_REPOSITORY: OWN_REPOSITORY });
+    assert.equal(status, 1);
+    assert.equal(stdout, `.github/workflows/ci.yml (${UNREADABLE_WORKFLOW})\n`);
+  });
+
+  test('reads no file in a folder below .github/workflows/', () => {
+    const dir = repositoryWith({ '.github/workflows/old/ci.yml': `${CI_WORKFLOW}x: &a 1\n` });
+    const { status, stdout, stderr } = checked(dir, { GITHUB_REPOSITORY: OWN_REPOSITORY });
+    assert.deepEqual([status, stdout], [0, ''], stderr);
+  });
+
+  // GITHUB_REPOSITORY decides, never the argument, which names a repository of the right form.
+  for (const env of [{}, { GITHUB_REPOSITORY: 'oriko' }] as Record<string, string>[])
+    test(`refuses Dependabot workflows as fix, asking GitHub nothing, for GITHUB_REPOSITORY ${JSON.stringify(env)}`, () => {
+      const dir = repositoryWith(workflowsOf('public'));
+      const { status, stdout, stderr } = checked(dir, env);
+      assert.deepEqual([status, stdout], [1, '']);
+      const found = readRefusal(stderr.split('\n').slice(1, -2).join('\n'));
+      assert.deepEqual([found?.kind, found?.step], ['fix', 'supply check']);
+    });
+});

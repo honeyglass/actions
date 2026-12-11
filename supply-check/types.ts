@@ -25,7 +25,8 @@ export type SupplyHit = { file: string; field: string; value: string; reason: st
  * A GET through the caller's fetch port.
  *
  * It answers status, headers by lower-case name, and text; the check reads the answer as unknown
- * input. The signal aborts a request past FETCH_MS where the caller's fetch honors it.
+ * input. The signal aborts a request past FETCH_MS where the caller's fetch honors it. A port
+ * that bounds the body throws past its bound, which refuses the check as an unreached API does.
  */
 export type Fetch = (
   url: string,
@@ -55,7 +56,8 @@ export type FormOnly = { formOnly: true; fetch?: never; sleep?: never; token?: n
 
 /** GitHub's API as CI lends it: its fetch, the clock of the deadline, and the job's token. */
 export type GitHub = {
-  // asks GitHub's API whether a pinned commit lies on the main branch of its repository
+  // asks GitHub's API whether a pinned commit lies on the main branch of its repository, and, for
+  // the Dependabot workflows, the repository's visibility and honeyglass/actions' workflow templates
   fetch: Fetch;
   // waits the given milliseconds, the clock of the deadline on GitHub's answer
   sleep: (ms: number) => Promise<void>;
