@@ -8,6 +8,8 @@
  * firstPassOf: the same before the registry is read, each new name under an accepted consumer let
  * through, with the package keys whose registry facts decide them.
  * documentsOf: the documents of a lockfile text, each checked by the supply check's schema.
+ * Read: a package name and version, as the registry is read by.
+ * own: the value of a record's own key, never one of Object's prototype.
  *
  * Each document is judged against the one at its place in the parent's file. A version the
  * commit removes runs no code, so it is not judged; one that stays must keep its resolution. Each
@@ -24,9 +26,10 @@
  * - held-version: a dependency the package did not use, at a version the parent holds;
  * - held-name: the same at a version the commit adds of a package the parent holds, which moves
  *   a minor or patch;
- * - same-maintainers: the same at a package new to the lockfile, under an accepted consumer, whose
- *   maintainers all maintain the consumer and whose provenance, when it has one, names the
- *   consumer's source repository;
+ * - same-maintainers: the same at a package new to the lockfile, under an accepted consumer, still
+ *   served with the lockfile's integrity, whose maintainers all maintain the consumer and whose
+ *   provenance, when it has one, names the source repository of the consumer's version, which is
+ *   served with the lockfile's integrity too;
  * - alias: the same as an alias of a version the parent holds;
  * - consumer-move: a dependency that moves outside `^from`, or a new one to a version the commit
  *   adds that does, under an accepted consumer, when no snapshot it pairs with refuses its move;
@@ -302,8 +305,10 @@ const admissionsOf = (held, added, edges, judge) => {
         const entry = added.get(edge.target);
         if (edge.isAlias || entry === undefined)
             return undefined;
-        if (entry.move === undefined)
-            return isAccepted(edge.consumer) ? judge(entry, edge.consumer) : undefined;
+        if (entry.move === undefined) {
+            const consumerIntegrity = added.get(edge.consumer)?.integrity;
+            return isAccepted(edge.consumer) ? judge(entry, edge.consumer, consumerIntegrity) : undefined;
+        }
         if (isMinorOrPatch(entry.move))
             return { allowedBy: 'held-name' };
         return isMajor(entry.move) && isAccepted(edge.consumer)
@@ -458,8 +463,8 @@ const bestOf = (moves) => {
 // Steps 3 and 6 by the registry's facts at the moment `now`: a new name passes with the
 // maintainers and source of its consumer, else once its version, still served with the lockfile's
 // integrity, has been public for 14 days by a clock and a publish time that are both numbers.
-const registryJudge = (registry, now) => (added, consumer) => {
-    const same = sameSourceOf(registry, added, consumer);
+const registryJudge = (registry, now) => (added, consumer, consumerIntegrity) => {
+    const same = sameSourceOf(registry, added, consumer, consumerIntegrity);
     if (typeof same === 'object')
         return same;
     const facts = own(registry, added.name);
@@ -481,10 +486,12 @@ const registryJudge = (registry, now) => (added, consumer) => {
     const days = Math.floor(age / DAY_MS);
     return `${same}, public for ${days} days; it merges from 14 days on, with a later pull request`;
 };
-// Step 3: the registry lists a maintainer of the new name, each also one of the consumer's name,
-// and when the new version has provenance, the consumer's version has provenance of the same
-// source repository, owner/name as the facts write it; else what the facts show instead.
-const sameSourceOf = (registry, added, consumer) => {
+// Step 3: the registry serves the new version with the lockfile's integrity and lists a
+// maintainer of the new name, each also one of the consumer's name; and when the new version has
+// provenance, the registry serves the consumer's version with the lockfile's integrity for the
+// consumer, and with provenance of the same source repository, owner/name as the facts write it;
+// else what the facts show instead.
+const sameSourceOf = (registry, added, consumer, consumerIntegrity) => {
     const split = splitOf(consumer);
     const ours = own(registry, added.name);
     const theirs = split === undefined ? undefined : own(registry, split.name);
@@ -493,6 +500,8 @@ const sameSourceOf = (registry, added, consumer) => {
         return `a new name whose consumer ${quoted(consumer)} the check holds no registry facts of`;
     if (version === undefined)
         return 'a new name whose version the registry does not serve';
+    if (isLocked(version.integrity, added.integrity) === false)
+        return "a new name the registry serves with another integrity than the lockfile's";
     const maintainers = ours?.maintainers ?? [];
     const isInside = maintainers.length > 0 && maintainers.every(name => theirs.maintainers.includes(name));
     if (isInside === false)
@@ -502,12 +511,17 @@ const sameSourceOf = (registry, added, consumer) => {
     const consumerVersion = own(theirs.versions, split.version.text);
     if (consumerVersion === undefined)
         return `a new name with provenance whose consumer's version the check holds no registry facts of`;
+    if (isLocked(consumerVersion.integrity, consumerIntegrity) === false)
+        return "a new name with provenance whose consumer's version the registry serves with another integrity than the lockfile's";
     if (consumerVersion.repository === null)
         return "a new name with provenance where its consumer's version has none";
     if (consumerVersion.repository !== version.repository)
         return `a new name of its consumer's maintainers from another source repository, ${version.repository}`;
     return { allowedBy: 'same-maintainers', repository: version.repository };
 };
+// Whether the registry serves a version with the integrity the lockfile records: two equal
+// strings, so a missing integrity on either side does not pass.
+const isLocked = (served, locked) => typeof served === 'string' && served === locked;
 // How one dependency moves from its version at the parent, its peer suffix left out: undefined
 // when it stays, an update when both are registry versions and it moves up, else why not.
 const edgeMove = (name, was, now) => {
@@ -545,8 +559,14 @@ const targetOf = (name, value) => {
 };
 // A resolved version without its peer suffix, as in '8.71.0(eslint@10.12.0)'.
 const headOf = (version) => version.split('(', 1)[0] ?? version;
-// The value of an own key, so no key reads a value of Object's prototype.
-const own = (record, key) => record !== undefined && Object.hasOwn(record, key) ? record[key] : undefined;
+/**
+ * The value of an own key, so no key reads a value of Object's prototype.
+ *
+ * @param record - the record, or undefined
+ * @param key - the key
+ * @returns the value, or undefined when the record has no own key of that name
+ */
+export const own = (record, key) => record !== undefined && Object.hasOwn(record, key) ? record[key] : undefined;
 // The update a package key the parent lacks makes, or why it makes none the rule names.
 const moveOf = (key, versions) => {
     const split = splitOf(key);

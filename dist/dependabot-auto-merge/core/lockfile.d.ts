@@ -2,7 +2,8 @@ import type { z } from 'zod';
 import { LockfileSchema } from '../../supply-check/core/supply.schema.ts';
 import type { ChangedFileContent, RegistryFacts, Update } from '../types.ts';
 type Lockfile = z.output<typeof LockfileSchema>;
-type Read = {
+/** A package name and version, as the registry is read by. */
+export type Read = {
     name: string;
     version: string;
 };
@@ -37,4 +38,12 @@ export declare const firstPassOf: (changes: ChangedFileContent[]) => Promise<str
  * @returns the documents, or the reason
  */
 export declare const documentsOf: (text: string) => Promise<Lockfile[] | string>;
+/**
+ * The value of an own key, so no key reads a value of Object's prototype.
+ *
+ * @param record - the record, or undefined
+ * @param key - the key
+ * @returns the value, or undefined when the record has no own key of that name
+ */
+export declare const own: <T>(record: Record<string, T> | undefined, key: string) => T | undefined;
 export {};

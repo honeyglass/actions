@@ -3,24 +3,29 @@
  *
  * checked: the verdict on the pull request the event names, or a refusal.
  *
- * @example const verdict = await checked(api, 'honeyglass/oriko', event)
+ * @example const verdict = await checked(api, process.env['npm_config_registry'], 'honeyglass/oriko', event)
  */
 import { isRefusal } from '@honeyglass/utils/ts';
 import { landing } from "../../supply-check/core/paths.js";
-import { pullRequestFault, verdictOf } from "../core/verdict.js";
-import { requested, requestedText } from "./github.js";
+import { pullRequestFault, registryReadsOf, verdictOf } from "../core/verdict.js";
+import { FETCH_MS, requested, requestedText } from "./github.js";
 import { CommitsSchema, FilesSchema } from "./github.schema.js";
+import { registryFactsOf } from "./registry.js";
 import { requiredChecksOf } from "./rules.js";
+// Ten minutes for all registry reads of one pull request, as a packument may be tens of megabytes.
+const READS_MS = 600_000;
 /**
- * The verdict on the event's pull request, checked against its commits and the text of its
- * changed manifests and lockfiles; a merge only once the default branch is known to require a check.
+ * The verdict on the event's pull request, checked against its commits, the text of its changed
+ * manifests and lockfiles, and what the npm registry serves of the names its lockfiles add; a
+ * merge only once the default branch is known to require a check.
  *
  * @param api - the base URL and the job's token
+ * @param registry - the value of npm_config_registry, undefined when it is unset
  * @param repository - the repository as owner/name
  * @param event - the pull request event
  * @returns the verdict, or the refusal
  */
-export const checked = async (api, repository, event) => {
+export const checked = async (api, registry, repository, event) => {
     const { pull_request: pr, repository: repo, sender } = event;
     const commits = await commitsOf(api, repository, pr.number);
     if (isRefusal(commits))
@@ -40,8 +45,14 @@ export const checked = async (api, repository, event) => {
     const changes = isRead ? await changesOf(api, repository, commits, files) : [];
     if (isRefusal(changes))
         return changes;
-    // No registry facts are read, so a name new to a lockfile is left to the person.
-    const verdict = await verdictOf(pullRequest, commits, files, changes, {}, Date.now());
+    // The registry is read only for the new names a first pass lets through. The reader gets the
+    // registry's value alone, not `api`, which holds the token, and builds its headers from a constant.
+    const reads = await registryReadsOf(pullRequest, commits, files, changes);
+    const timeoutMs = { request: FETCH_MS, reads: READS_MS };
+    const facts = await registryFactsOf(registry, reads, timeoutMs);
+    if (isRefusal(facts))
+        return facts;
+    const verdict = await verdictOf(pullRequest, commits, files, changes, facts, Date.now());
     if (verdict.merge === false)
         return verdict;
     const required = await requiredChecksOf(api, repository, pullRequest.base);

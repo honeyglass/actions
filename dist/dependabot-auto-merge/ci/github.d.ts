@@ -3,6 +3,11 @@ import type { z } from 'zod';
 export declare const STEP = "dependabot auto-merge";
 /** Thirty seconds, so an API that hangs fails the job instead of holding it. */
 export declare const FETCH_MS = 30000;
+/**
+ * A server on this machine, as a test runs one: the one place besides GitHub's API that the token
+ * goes to, and besides the npm registry that the registry's reads go to.
+ */
+export declare const LOOPBACK: RegExp;
 /** Where the API answers, the token that authorizes the requests, and the step a refusal names. */
 export type Api = {
     url: string;
@@ -42,3 +47,11 @@ export declare const requested: <Value>(api: Api, method: string, path: string, 
  * @returns the text, or the refusal
  */
 export declare const requestedText: (api: Api, path: string) => Promise<string | Refusal>;
+/**
+ * The body's bytes, or undefined once they pass `limit`, as the rest is then not read.
+ *
+ * @param response - the answer whose body is read
+ * @param limit - the most bytes the body may hold
+ * @returns the bytes, or undefined for a larger body
+ */
+export declare const bytesOf: (response: Response, limit: number) => Promise<Buffer<ArrayBuffer> | undefined>;

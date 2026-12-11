@@ -4,7 +4,9 @@
  *
  * Two commands run in a pull request's check job, one step each, and read the event file
  * GITHUB_EVENT_PATH names; the job's read-only GITHUB_TOKEN authorizes their requests. `check`
- * prints the verdict and appends `merge=true` or `merge=false` to the file GITHUB_OUTPUT names.
+ * prints the verdict and appends `merge=true` or `merge=false` to the file GITHUB_OUTPUT names; it
+ * also reads registry.npmjs.org, with no token, for the package names new to a lockfile, or the
+ * server on this machine npm_config_registry names, as a test runs one.
  * `wait [--interval-ms <ms>] [--timeout-ms <ms>]` waits for the required checks of the head commit
  * and appends `passed=true` or `passed=false`. The merge is not this program's: merge/merge.sh
  * runs it in a job of its own, where no npm code runs beside the merge app's key.
@@ -16,8 +18,11 @@
  * writes the ruleset 'main: required checks', one line. The organization's rulesets come from the
  * program organization.
  *
- * Any other argument list, a repository that is no owner/name and an API URL that is neither GitHub's nor this machine's are refused. A refusal exits 2 and goes to
- * stderr, fenced off from GitHub's workflow commands; every other answer exits 0.
+ * Any other argument list, a repository that is no owner/name and an API URL that is neither
+ * GitHub's nor this machine's are refused. A registry that is neither registry.npmjs.org nor this
+ * machine's is refused when `check` reads the registry, which it does only for a pull request
+ * that adds a new name. A refusal exits 2 and goes to stderr, fenced off from GitHub's workflow
+ * commands; every other answer exits 0.
  *
  * @example GITHUB_TOKEN=$(gh auth token) dependabot-auto-merge setup honeyglass/oriko -- 'checks (ubuntu-latest)'
  */
@@ -87,7 +92,10 @@ const checkLines = async (api, env) => {
     const job = await jobOf(env);
     if (isRefusal(job))
         return job;
-    const verdict = await checked(api, job.repository, job.event);
+    // The registry's reads get the one value they use, so no environment, and with it no token,
+    // reaches them.
+    const registry = env['npm_config_registry'];
+    const verdict = await checked(api, registry, job.repository, job.event);
     if (isRefusal(verdict))
         return verdict;
     const written = await output(job.outputPath, `merge=${verdict.merge}`);

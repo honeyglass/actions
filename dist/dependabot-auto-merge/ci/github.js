@@ -2,10 +2,12 @@
  * One request to GitHub's REST API, its answer checked by a schema, or a refusal that says why not.
  *
  * STEP: the step every refusal of the program dependabot-auto-merge names.
- * FETCH_MS: how long a request may wait for GitHub's answer.
+ * FETCH_MS: how long a request may wait for GitHub's answer, or the npm registry's.
+ * LOOPBACK: a server on this machine, which a test runs in place of GitHub or the registry.
  * apiOf: the API's base URL and the token from the environment, or a refusal.
  * requested: the answer of one request, or the refusal.
  * requestedText: a file's text as GitHub's raw media type serves it, or the refusal.
+ * bytesOf: an answer's body up to a number of bytes, which the npm registry's reads share.
  *
  * The API's base URL comes from GITHUB_API_URL, which GitHub's runner sets, so a test can point
  * the program at a server of its own. The program organization makes its requests through it too,
@@ -18,8 +20,11 @@ export const STEP = 'dependabot auto-merge';
 /** Thirty seconds, so an API that hangs fails the job instead of holding it. */
 export const FETCH_MS = 30_000;
 const GITHUB_API = 'https://api.github.com';
-// The token goes to GitHub, or to a server on this machine, as a test runs one.
-const LOOPBACK = /^http:\/\/127\.0\.0\.1:\d{1,5}$/;
+/**
+ * A server on this machine, as a test runs one: the one place besides GitHub's API that the token
+ * goes to, and besides the npm registry that the registry's reads go to.
+ */
+export const LOOPBACK = /^http:\/\/127\.0\.0\.1:\d{1,5}$/;
 const JSON_MEDIA = 'application/vnd.github+json';
 const RAW_MEDIA = 'application/vnd.github.raw+json';
 // 100 MiB, the largest file GitHub's contents API serves, with the raw media type alone
@@ -100,7 +105,7 @@ const answerOf = async (api, method, url, accept, body) => {
     const sent = body === undefined ? init : { ...init, body: JSON.stringify(body) };
     const { data, error } = await $try(async () => {
         const response = await fetch(url, sent);
-        return { status: response.status, bytes: await bytesOf(response) };
+        return { status: response.status, bytes: await bytesOf(response, ANSWER_BYTES) };
     });
     if (error !== null)
         return unreached(api.step, method, url, error);
@@ -111,13 +116,19 @@ const answerOf = async (api, method, url, accept, body) => {
     }
     return { status, bytes };
 };
-// The body's bytes, or undefined once they pass ANSWER_BYTES, as the rest is then not read.
-const bytesOf = async (response) => {
+/**
+ * The body's bytes, or undefined once they pass `limit`, as the rest is then not read.
+ *
+ * @param response - the answer whose body is read
+ * @param limit - the most bytes the body may hold
+ * @returns the bytes, or undefined for a larger body
+ */
+export const bytesOf = async (response, limit) => {
     const chunks = [];
     let size = 0;
     for await (const chunk of response.body ?? []) {
         size += chunk.byteLength;
-        if (size > ANSWER_BYTES)
+        if (size > limit)
             return undefined;
         chunks.push(chunk);
     }

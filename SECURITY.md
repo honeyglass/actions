@@ -60,8 +60,15 @@ and its README lists them with the steps only the person does in the browser.
   its own that changes only `package.json` and `pnpm-lock.yaml`, when every version it moves is a
   minor or patch or one a step of the lockfile rule lets through, a direct dependency moves only
   between two releases, and the required checks passed. The app bypasses `main: only the person`,
-  so this check is all that stands between a package of the registry and the default branch. The
-  steps and what waits stand in [dependabot-auto-merge/README.md](dependabot-auto-merge/README.md).
+  so this check is all that stands between a package of the registry and the default branch. For
+  the packages new to a pull request's lockfile the check reads registry.npmjs.org, as only the
+  registry tells whether a new package has the maintainers and source of the package that depends
+  on it or has been public for 14 days. Those reads go to registry.npmjs.org alone, as GET requests
+  without a token that follow no redirect, at most 50 versions, 100 MiB an answer and 10 minutes
+  in all: the job holds a token that reads the repository, which must reach no other server, and
+  an answer of the registry decides a merge, so no other server may give it and none may stall the
+  job. The steps and what waits stand in
+  [dependabot-auto-merge/README.md](dependabot-auto-merge/README.md).
 - **Dependabot moves the pins forward weekly, within their major version.** A pin nobody
   updates rots, and a rotten pin is an action that no longer gets its fixes. `ignore` in
   `.github/dependabot.yml` keeps the version updates of actions and packages from proposing a

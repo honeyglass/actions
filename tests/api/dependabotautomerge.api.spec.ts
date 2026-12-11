@@ -20,9 +20,12 @@ import { after, before, beforeEach, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { registryReadsOf, verdictOf } from '@honeyglass/actions/dependabot-auto-merge';
 import type { RegistryFacts } from '@honeyglass/actions/dependabot-auto-merge';
-import { readRefusal } from '@honeyglass/utils/ts';
+import { isRefusal, readRefusal } from '@honeyglass/utils/ts';
 import { stringify } from 'yaml';
 import { z } from 'zod';
+// The reader's time bounds are an argument, so a test sets them short; the bin passes 30 s and 10
+// minutes, which no test waits for.
+import { registryFactsOf } from '../../dist/dependabot-auto-merge/ci/registry.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const MANIFEST = z
@@ -46,47 +49,78 @@ const RAW = 'application/vnd.github.raw+json';
 const contents = (path: string, sha: string) =>
   `GET /repos/${REPOSITORY}/contents/${path}?ref=${sha}`;
 
-// What the fake answers a request, by method and path, and every request it got. A list answers
+// What a fake answers a request, by method and path, and every request it got. A list answers
 // one entry per request, its last entry from then on, as a check run that finishes. An answer with
-// raw is a file's text as the raw media type serves it.
-type Answer = { status: number; body?: unknown; raw?: string | Buffer };
+// raw is a file's text as the raw media type serves it; one with location is a redirect; one that
+// hangs never answers.
+type Answer = { status: number; body?: unknown; raw?: string | Buffer; location?: string };
 type Request = {
   key: string;
   authorization: string | undefined;
+  cookie: string | undefined;
   accept: string | undefined;
   body: unknown;
 };
+const HANGS = { status: 0 };
 const answers = new Map<string, Answer | Answer[]>();
 const requests: Request[] = [];
+// The fake npm registry, a server of its own, so a request sent to GitHub's URL never reaches it.
+const registryAnswers = new Map<string, Answer | Answer[]>();
+const registryRequests: Request[] = [];
 
-const server = createServer((request, response) => {
-  let text = '';
-  request.on('data', (chunk: Buffer) => (text += chunk.toString()));
-  request.on('end', () => {
-    const key = `${request.method} ${request.url}`;
-    const { authorization, accept } = request.headers;
-    requests.push({ key, authorization, accept, body: text === '' ? undefined : JSON.parse(text) });
-    const listed = answers.get(key) ?? { status: 404, body: { message: 'Not Found' } };
-    const answer = Array.isArray(listed)
-      ? listed.length > 1
-        ? listed.shift()
-        : listed[0]
-      : listed;
-    if (answer?.raw !== undefined) {
-      response.writeHead(answer.status, { 'content-type': 'text/plain' });
-      response.end(answer.raw);
-      return;
-    }
-    response.writeHead(answer?.status ?? 500, { 'content-type': 'application/json' });
-    response.end(JSON.stringify(answer?.body));
+const fakeOf = (served: Map<string, Answer | Answer[]>, got: Request[]) =>
+  createServer((request, response) => {
+    let text = '';
+    request.on('data', (chunk: Buffer) => (text += chunk.toString()));
+    request.on('end', () => {
+      const key = `${request.method} ${request.url}`;
+      const { authorization, cookie, accept } = request.headers;
+      const body = text === '' ? undefined : JSON.parse(text);
+      got.push({ key, authorization, cookie, accept, body });
+      const listed = served.get(key) ?? { status: 404, body: { message: 'Not Found' } };
+      const answer = Array.isArray(listed)
+        ? listed.length > 1
+          ? listed.shift()
+          : listed[0]
+        : listed;
+      if (answer === HANGS) return;
+      if (answer?.raw !== undefined) {
+        response.writeHead(answer.status, { 'content-type': 'text/plain' });
+        response.end(answer.raw);
+        return;
+      }
+      const location = answer?.location === undefined ? {} : { location: answer.location };
+      response.writeHead(answer?.status ?? 500, {
+        'content-type': 'application/json',
+        ...location,
+      });
+      response.end(JSON.stringify(answer?.body));
+    });
   });
-});
+const server = fakeOf(answers, requests);
+const registry = fakeOf(registryAnswers, registryRequests);
 let apiUrl = '';
+let registryUrl = '';
+// A port on this machine that nothing listens on: a registry that cannot be reached, and the
+// proxy that keeps each run of the bin off every other host.
+let closedUrl = '';
+const urlOf = (fake: typeof server) => `http://127.0.0.1:${(fake.address() as AddressInfo).port}`;
 before(async () => {
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  apiUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  for (const fake of [server, registry])
+    await new Promise<void>(resolve => fake.listen(0, '127.0.0.1', resolve));
+  apiUrl = urlOf(server);
+  registryUrl = urlOf(registry);
+  const closed = createServer();
+  await new Promise<void>(resolve => closed.listen(0, '127.0.0.1', resolve));
+  closedUrl = urlOf(closed);
+  await new Promise(resolve => closed.close(resolve));
 });
-after(() => server.close());
+after(() => {
+  for (const fake of [server, registry]) {
+    fake.closeAllConnections();
+    fake.close();
+  }
+});
 
 // A dependency as an importer records it, and an importer's dependencies by kind.
 const locked = (specifier: string, version: string) => ({ specifier, version });
@@ -185,6 +219,8 @@ const lockOnly = (parent: string, head: string) => serve({ 'pnpm-lock.yaml': [pa
 beforeEach(() => {
   answers.clear();
   requests.length = 0;
+  registryAnswers.clear();
+  registryRequests.length = 0;
   serve(WEEKLY);
 });
 
@@ -227,8 +263,11 @@ const eventFile = (pr: { author?: string; sender?: string; base?: string } = {})
 
 type Run = { status: number | null; stdout: string; stderr: string; output: string };
 
-// The bin with an environment of its own, so a CI runner's GITHUB_* reach no case.
-const run = async (args: string[], env: Record<string, string> = {}): Promise<Run> => {
+// The bin with an environment of its own, so a CI runner's GITHUB_* reach no case. Its registry is
+// the fake one unless a case names another, and every request to a host other than 127.0.0.1
+// goes to a proxy on a closed port and fails, so no run can reach registry.npmjs.org, whatever a
+// case names or a change of the check sends.
+const run = async (args: string[], env: Record<string, string | undefined> = {}): Promise<Run> => {
   const outputPath = join(mkdtempSync(join(scratch, 'output.')), 'output');
   writeFileSync(outputPath, '');
   const child = spawn(process.execPath, [BIN, ...args], {
@@ -238,7 +277,12 @@ const run = async (args: string[], env: Record<string, string> = {}): Promise<Ru
       GITHUB_TOKEN: 'test-token',
       GITHUB_REPOSITORY: REPOSITORY,
       GITHUB_OUTPUT: outputPath,
+      npm_config_registry: registryUrl,
       ...env,
+      NODE_USE_ENV_PROXY: '1',
+      HTTP_PROXY: closedUrl,
+      HTTPS_PROXY: closedUrl,
+      NO_PROXY: '127.0.0.1',
     },
   });
   let stdout = '';
@@ -879,19 +923,6 @@ describe('check, the dependencies a snapshot moves', () => {
     );
   });
 
-  test('leaves a package new to the lockfile to the person, as the check reads no registry', async () => {
-    lockOnly(
-      snapped(['astro@7.3.8'], { 'astro@7.3.8': {} }),
-      snapped(['astro@7.4.5', 'tinyps@0.5.1'], {
-        'astro@7.4.5': { tinyps: '0.5.1' },
-        'tinyps@0.5.1': {},
-      }),
-    );
-    await assertLeft(
-      /"astro@7.4.5" starts to depend on "tinyps" 0.5.1 in "pnpm-lock.yaml", a new name the check holds no registry facts of/,
-    );
-  });
-
   const waits: [string, string, string, RegExp][] = [
     [
       'a package that stays and moves its dependency to a major the lockfile holds',
@@ -932,6 +963,648 @@ describe('check, the dependencies a snapshot moves', () => {
     test(`leaves ${name} to the person`, async () => {
       lockOnly(parent, head);
       await assertLeft(reason);
+    });
+  }
+});
+
+// What the fake registry serves, in the registry's shape: a name's packument and the attestations
+// of a version with provenance. Each integrity is the one the lockfile fixtures record for the key.
+const DAY_MS = 86_400_000;
+const SLSA = 'https://slsa.dev/provenance/v1';
+const PUBLISH = 'https://github.com/npm/attestation/tree/main/specs/publish/v0.1';
+
+// The packument of a name: its maintainers, and each version published the given days before now,
+// whose entry marks attestations when it has a source repository.
+const packumentOf = (
+  name: string,
+  maintainers: string[],
+  versions: Record<string, [days: number, repository: string | null]>,
+) => {
+  const listed = Object.entries(versions);
+  const time: Record<string, string> = {
+    created: '2020-01-01T00:00:00.000Z',
+    ...Object.fromEntries(
+      listed.map(([version, [days]]) => [
+        version,
+        new Date(Date.now() - days * DAY_MS).toISOString(),
+      ]),
+    ),
+  };
+  return {
+    _id: name,
+    name,
+    maintainers: maintainers.map(account => ({ name: account, email: `${account}@example.com` })),
+    time,
+    versions: Object.fromEntries(
+      listed.map(([version, [, repository]]) => [
+        version,
+        {
+          name,
+          version,
+          dist: {
+            integrity: packageOf(`${name}@${version}`).resolution.integrity,
+            ...(repository === null
+              ? {}
+              : {
+                  attestations: { url: 'https://example.com', provenance: { predicateType: SLSA } },
+                }),
+          },
+        },
+      ]),
+    ),
+  };
+};
+
+// The SLSA provenance statement of a version: its subject, the version with the sha512 of its
+// lockfile integrity in hex, and the repository its workflow ran in.
+const statementOf = (
+  name: string,
+  version: string,
+  repository: string,
+  subject = `pkg:npm/${name}@${version}`,
+) => ({
+  _type: 'https://in-toto.io/Statement/v1',
+  subject: [
+    {
+      name: subject,
+      digest: { sha512: createHash('sha512').update(`${name}@${version}`).digest('hex') },
+    },
+  ],
+  predicateType: SLSA,
+  predicate: {
+    buildDefinition: {
+      buildType: 'https://slsa-framework.github.io/github-actions-buildtypes/workflow/v1',
+      externalParameters: {
+        workflow: { ref: 'refs/heads/main', repository, path: '.github/workflows/release.yml' },
+      },
+    },
+  },
+});
+
+// A statement in its DSSE envelope, as the registry lists each attestation.
+const envelopeOf = (
+  predicateType: string,
+  statement: unknown,
+  payloadType = 'application/vnd.in-toto+json',
+) => ({
+  predicateType,
+  bundle: {
+    mediaType: 'application/vnd.dev.sigstore.bundle.v0.3+json',
+    dsseEnvelope: {
+      payload: Buffer.from(JSON.stringify(statement)).toString('base64'),
+      payloadType,
+      signatures: [{ sig: 'c2lnbmF0dXJl', keyid: '' }],
+    },
+  },
+});
+
+// The attestations of a version: npm's publish attestation, then each statement given.
+const attestationsOf = (...statements: unknown[]) => ({
+  attestations: [
+    envelopeOf(PUBLISH, { _type: 'https://in-toto.io/Statement/v0.1', predicateType: PUBLISH }),
+    ...statements.map(statement => envelopeOf(SLSA, statement)),
+  ],
+});
+
+// The fake registry serves the name's packument and, for each version with a source repository,
+// its attestations, whose subject is `subject` when given.
+const publish = (
+  name: string,
+  maintainers: string[],
+  versions: Record<string, [days: number, repository: string | null]>,
+  subject?: string,
+) => {
+  const path = name.replace('/', '%2f');
+  registryAnswers.set(`GET /${path}`, {
+    status: 200,
+    body: packumentOf(name, maintainers, versions),
+  });
+  for (const [version, [, repository]] of Object.entries(versions))
+    if (repository !== null)
+      registryAnswers.set(`GET /-/npm/v1/attestations/${path}@${version}`, {
+        status: 200,
+        body: attestationsOf(statementOf(name, version, repository, subject)),
+      });
+};
+
+describe('check, the npm registry', () => {
+  // astro moves a minor and starts to depend on tinyps, a name new to the lockfile.
+  const ASTRO_BEFORE = snapped(['astro@7.3.8'], { 'astro@7.3.8': {} });
+  const ASTRO_AFTER = snapped(['astro@7.4.5', 'tinyps@0.5.1'], {
+    'astro@7.4.5': { tinyps: '0.5.1' },
+    'tinyps@0.5.1': {},
+  });
+  const ASTRO = 'https://github.com/withastro/astro';
+  const TINYPS = 'https://github.com/tinylibs/tinyps';
+  const TINYPS_LINE =
+    'each update is a minor or patch version, or a step named beside it lets it through: "astro" 7.3.8 → 7.4.5 (minor), "tinyps" 0.5.1 (release-age, 18 days public, under "astro" 7.3.8 → 7.4.5 (minor))';
+  const TINYPS_PACKUMENT = 'GET /tinyps';
+  const TINYPS_ATTESTATIONS = 'GET /-/npm/v1/attestations/tinyps@0.5.1';
+  // tinyps 18.1 days public, of maintainers astro does not list, and astro, both with provenance.
+  const publishAstro = (tinyps: string | null = TINYPS) => {
+    lockOnly(ASTRO_BEFORE, ASTRO_AFTER);
+    publish('tinyps', ['tinylibs-a'], { '0.5.1': [18.1, tinyps] });
+    publish('astro', ['astro-a', 'astro-b'], { '7.4.5': [1, ASTRO] });
+  };
+  const keys = () => registryRequests.map(({ key }) => key);
+
+  test('merges a new name 14 days public, each packument and attestation read in order without a token', async () => {
+    publishAstro();
+    await assertMergesLine(TINYPS_LINE);
+    assert.deepEqual(
+      registryRequests.map(({ key, authorization, cookie, accept }) => [
+        key,
+        authorization,
+        cookie,
+        accept,
+      ]),
+      [
+        [TINYPS_PACKUMENT, undefined, undefined, 'application/json'],
+        [TINYPS_ATTESTATIONS, undefined, undefined, 'application/json'],
+        ['GET /astro', undefined, undefined, 'application/json'],
+        ['GET /-/npm/v1/attestations/astro@7.4.5', undefined, undefined, 'application/json'],
+      ],
+    );
+    assert.ok(requests.every(({ authorization }) => authorization === 'Bearer test-token'));
+  });
+
+  test("merges a new name of its consumer's maintainers and source, its repository as owner/name in lower case", async () => {
+    const BINDING = '@rolldown/binding-wasm32-wasi';
+    lockOnly(
+      snapped(['rolldown@1.2.15'], { 'rolldown@1.2.15': {} }),
+      snapped(['rolldown@1.3.1', `${BINDING}@1.3.1`], {
+        'rolldown@1.3.1': { [BINDING]: '1.3.1' },
+        [`${BINDING}@1.3.1`]: {},
+      }),
+    );
+    publish('rolldown', ['rolldown-a', 'rolldown-b', 'rolldown-c'], {
+      '1.3.1': [3, 'https://github.com/rolldown/rolldown'],
+    });
+    publish(
+      BINDING,
+      ['rolldown-a', 'rolldown-b'],
+      { '1.3.1': [3, 'https://github.com/Rolldown/Rolldown.git'] },
+      'pkg:npm/%40rolldown/binding-wasm32-wasi@1.3.1',
+    );
+    await assertMergesLine(
+      'each update is a minor or patch version, or a step named beside it lets it through: "rolldown" 1.2.15 → 1.3.1 (minor), "@rolldown/binding-wasm32-wasi" 1.3.1 (same-maintainers, rolldown/rolldown, under "rolldown" 1.2.15 → 1.3.1 (minor))',
+    );
+    assert.deepEqual(keys(), [
+      'GET /@rolldown%2fbinding-wasm32-wasi',
+      'GET /-/npm/v1/attestations/@rolldown%2fbinding-wasm32-wasi@1.3.1',
+      'GET /rolldown',
+      'GET /-/npm/v1/attestations/rolldown@1.3.1',
+    ]);
+  });
+
+  // The registry knows neither name, or only the consumer: the name is left out, and the pull
+  // request waits with no refusal.
+  const unknown: [string, () => void, string[]][] = [
+    ['neither name', () => {}, [TINYPS_PACKUMENT, 'GET /astro']],
+    [
+      'the new name',
+      () => publish('astro', ['astro-a'], { '7.4.5': [1, ASTRO] }),
+      [TINYPS_PACKUMENT, 'GET /astro', 'GET /-/npm/v1/attestations/astro@7.4.5'],
+    ],
+  ];
+  for (const [name, arrange, read] of unknown) {
+    test(`leaves a new name to the person when the registry does not know ${name}`, async () => {
+      lockOnly(ASTRO_BEFORE, ASTRO_AFTER);
+      arrange();
+      await assertLeft(
+        /^no merge, left to the person: "astro@7.4.5" starts to depend on "tinyps" 0.5.1 in "pnpm-lock.yaml", a new name the check holds no registry facts of\n$/,
+      );
+      assert.deepEqual(keys(), read);
+    });
+  }
+
+  test('leaves a new name whose version its packument lacks to the person', async () => {
+    publishAstro();
+    publish('tinyps', ['tinylibs-a'], { '0.5.0': [30, null] });
+    await assertLeft(
+      /"tinyps" 0.5.1 in "pnpm-lock.yaml", a new name whose version the registry does not serve\n$/,
+    );
+  });
+
+  test('leaves a new name the registry serves with another integrity to the person', async () => {
+    publishAstro(null);
+    const packument = packumentOf('tinyps', ['tinylibs-a'], { '0.5.1': [18.1, null] });
+    const entry = packument.versions['0.5.1'];
+    assert.ok(entry);
+    entry.dist.integrity = packageOf('tinyps@0.5.1', 'republished').resolution.integrity;
+    registryAnswers.set(TINYPS_PACKUMENT, { status: 200, body: packument });
+    await assertLeft(
+      /a new name the registry serves with another integrity than the lockfile's\n$/,
+    );
+  });
+
+  test('reads nothing from the registry for a pull request the first pass leaves to the person', async () => {
+    const lock = (
+      three: string,
+      packages: string[],
+      snapshots: Record<string, Record<string, string>>,
+    ) =>
+      snapped([`three@${three}`, ...packages], snapshots, {
+        '.': { dependencies: { three: locked(three, three) } },
+      });
+    publishAstro();
+    lockOnly(
+      lock('0.128.0', ['astro@7.3.8'], { 'astro@7.3.8': {} }),
+      lock('0.187.0', ['astro@7.4.5', 'tinyps@0.5.1'], {
+        'astro@7.4.5': { tinyps: '0.5.1' },
+        'tinyps@0.5.1': {},
+      }),
+    );
+    await assertLeft(/"three" 0.128.0 → 0.187.0 is "version-update:semver-major"/);
+    assert.deepEqual(registryRequests, []);
+  });
+
+  test('reads nothing from the registry, whatever npm_config_registry names, for a pull request without a new name', async () => {
+    answers.set(COMMITS, { status: 200, body: [commit()] });
+    answers.set(RULES, { status: 200, body: REQUIRED_CHECKS });
+    const result = await run(['check'], {
+      GITHUB_EVENT_PATH: eventFile(),
+      npm_config_registry: 'https://example.com',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.output, 'merge=true\n');
+    assert.deepEqual(registryRequests, []);
+  });
+
+  // The check on the pull request, asserted to refuse with the kind, writing no merge line.
+  const assertRefused = async (
+    kind: string,
+    reason: RegExp,
+    env: Record<string, string | undefined> = {},
+  ) => {
+    answers.set(COMMITS, { status: 200, body: [commit()] });
+    const result = await run(['check'], { GITHUB_EVENT_PATH: eventFile(), ...env });
+    assert.equal(result.status, 2, result.stdout);
+    assert.equal(result.output, '');
+    assert.deepEqual(refusalOf(result.stderr), { kind, step: STEP });
+    assert.match(result.stderr, reason);
+    return result.stderr;
+  };
+
+  // npm's registry as npm writes it and without the slash, and unset: each passes the check of
+  // the registry, so the bound on the reads, which comes after it, refuses 51 before a request. A
+  // change that sent one would reach the closed proxy of `run`, never registry.npmjs.org.
+  for (const value of ['https://registry.npmjs.org', 'https://registry.npmjs.org/', undefined]) {
+    test(`takes npm_config_registry ${value ?? 'unset'} as registry.npmjs.org`, async () => {
+      hub(50);
+      await assertRefused('ask', /the pull request adds more new names than the check reads/, {
+        npm_config_registry: value,
+      });
+      assert.deepEqual(registryRequests, []);
+    });
+  }
+
+  test('reads a registry on this machine named with a trailing slash at the same paths', async () => {
+    publishAstro();
+    answers.set(COMMITS, { status: 200, body: [commit()] });
+    answers.set(RULES, { status: 200, body: REQUIRED_CHECKS });
+    const result = await run(['check'], {
+      GITHUB_EVENT_PATH: eventFile(),
+      npm_config_registry: `${registryUrl}/`,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, `merge once the required checks pass: ${TINYPS_LINE}\n`);
+    assert.deepEqual(keys(), [
+      TINYPS_PACKUMENT,
+      TINYPS_ATTESTATIONS,
+      'GET /astro',
+      'GET /-/npm/v1/attestations/astro@7.4.5',
+    ]);
+  });
+
+  const elsewhere: [string, () => string][] = [
+    ['a mirror', () => 'https://registry.npmmirror.com'],
+    ['npm over http', () => 'http://registry.npmjs.org'],
+    ["a host below npm's name", () => 'https://registry.npmjs.org.example.com'],
+    ['a user part before another host', () => 'https://registry.npmjs.org@127.0.0.1:1'],
+    ['two trailing slashes', () => 'https://registry.npmjs.org//'],
+    ['this machine by another name', () => registryUrl.replace('127.0.0.1', 'localhost')],
+  ];
+  for (const [name, url] of elsewhere) {
+    test(`refuses ${name} as the registry, before any request`, async () => {
+      publishAstro();
+      await assertRefused('ask', /npm_config_registry is "/, { npm_config_registry: url() });
+      assert.deepEqual(registryRequests, []);
+    });
+  }
+
+  test('asks for a re-run when the registry cannot be reached', async () => {
+    publishAstro();
+    await assertRefused('retry', /did not reach the registry or got no answer within 30 s/, {
+      npm_config_registry: closedUrl,
+    });
+  });
+
+  // A redirect within the registry, and one to a server of another origin that would serve the
+  // packument: neither is followed.
+  for (const other of [false, true]) {
+    test(`refuses a redirect ${other ? 'to another origin' : 'within the registry'}, and follows it nowhere`, async t => {
+      const elsewhereRequests: Request[] = [];
+      const elsewhere = fakeOf(
+        new Map([
+          [
+            'GET /tinyps',
+            { status: 200, body: packumentOf('tinyps', ['tinylibs-a'], { '0.5.1': [18.1, null] }) },
+          ],
+        ]),
+        elsewhereRequests,
+      );
+      await new Promise<void>(resolve => elsewhere.listen(0, '127.0.0.1', resolve));
+      // Closed also when an assertion fails, so no open server holds the test run.
+      t.after(() => {
+        elsewhere.closeAllConnections();
+        elsewhere.close();
+      });
+      publishAstro();
+      const location = other ? `${urlOf(elsewhere)}/tinyps` : `${registryUrl}/elsewhere`;
+      registryAnswers.set(TINYPS_PACKUMENT, { status: 302, location });
+      await assertRefused(
+        'ask',
+        /the registry answered 302 to GET http:\/\/127\.0\.0\.1:\d+\/tinyps/,
+      );
+      assert.deepEqual(keys(), [TINYPS_PACKUMENT]);
+      assert.deepEqual(elsewhereRequests, []);
+    });
+  }
+
+  // The tinyps packument with one change, served in place of the one publishAstro serves.
+  const servedPackument = (change: (served: ReturnType<typeof packumentOf>) => void) => () => {
+    const served = packumentOf('tinyps', ['tinylibs-a'], { '0.5.1': [18.1, TINYPS] });
+    change(served);
+    registryAnswers.set(TINYPS_PACKUMENT, { status: 200, body: served });
+  };
+  // The tinyps attestations, served in place of the ones publishAstro serves.
+  const servedAttestations = (body: unknown) => () =>
+    registryAnswers.set(TINYPS_ATTESTATIONS, { status: 200, body });
+  const statement = statementOf('tinyps', '0.5.1', TINYPS);
+  const failed: [string, () => void, string, RegExp][] = [
+    [
+      'a 5xx',
+      () => registryAnswers.set(TINYPS_PACKUMENT, { status: 502, raw: 'Bad Gateway' }),
+      'retry',
+      /the registry answered 502 to GET /,
+    ],
+    [
+      'a 429',
+      () => registryAnswers.set(TINYPS_PACKUMENT, { status: 429, raw: 'Too Many Requests' }),
+      'retry',
+      /the registry answered 429 to GET /,
+    ],
+    [
+      'another status',
+      () => registryAnswers.set(TINYPS_PACKUMENT, { status: 403, raw: 'Forbidden' }),
+      'ask',
+      /the registry answered 403 to GET /,
+    ],
+    [
+      'a 404 for the attestations its packument marks',
+      () => registryAnswers.delete(TINYPS_ATTESTATIONS),
+      'ask',
+      /the registry answered 404 to GET http:\/\/127\.0\.0\.1:\d+\/-\/npm\/v1\/attestations\/tinyps@0\.5\.1, whose packument marks attestations/,
+    ],
+    [
+      'an answer that is no UTF-8',
+      () => registryAnswers.set(TINYPS_PACKUMENT, { status: 200, raw: Buffer.from([0x7b, 0xff]) }),
+      'ask',
+      /the answer to GET http:\/\/127\.0\.0\.1:\d+\/tinyps is no UTF-8 text/,
+    ],
+    [
+      'an answer that is no JSON',
+      () => registryAnswers.set(TINYPS_PACKUMENT, { status: 200, raw: 'not json' }),
+      'ask',
+      /the text is no JSON/,
+    ],
+    [
+      'an answer over 100 MiB',
+      () =>
+        registryAnswers.set(TINYPS_PACKUMENT, {
+          status: 200,
+          raw: Buffer.alloc(100 * 1024 * 1024 + 1, 0x20),
+        }),
+      'ask',
+      /answered more than 104857600 bytes/,
+    ],
+    [
+      'a maintainer with an empty name',
+      servedPackument(served => (served.maintainers = [{ name: '', email: 'a@example.com' }])),
+      'ask',
+      /does not match its schema at maintainers\.0\.name/,
+    ],
+    [
+      'a maintainer name of 215 characters',
+      servedPackument(
+        served => (served.maintainers = [{ name: 'a'.repeat(215), email: 'a@example.com' }]),
+      ),
+      'ask',
+      /does not match its schema at maintainers\.0\.name/,
+    ],
+    [
+      'more than 1000 maintainers',
+      servedPackument(
+        served =>
+          (served.maintainers = Array.from({ length: 1001 }, (_, at) => ({
+            name: `owner-${at}`,
+            email: 'a@example.com',
+          }))),
+      ),
+      'ask',
+      /does not match its schema at maintainers/,
+    ],
+    [
+      'the packument of another name',
+      servedPackument(served => (served.name = 'tinyps-fork')),
+      'ask',
+      /answered the packument of "tinyps-fork"/,
+    ],
+    [
+      'a publish time that is no ISO time',
+      servedPackument(served => (served.time['0.5.1'] = 'Tue, 24 Nov 2026 12:00:00 GMT')),
+      'ask',
+      /the version does not match its schema at "0\.5\.1\.time"/,
+    ],
+    [
+      'a version without its publish time',
+      servedPackument(served => delete served.time['0.5.1']),
+      'ask',
+      /the version does not match its schema at "0\.5\.1\.time"/,
+    ],
+    [
+      'an integrity that is no sha512',
+      servedPackument(served => {
+        const entry = served.versions['0.5.1'];
+        if (entry !== undefined)
+          entry.dist.integrity = 'sha1-3e4119d023ff62f8ec30e39f76cfdad5dc3a5d0c';
+      }),
+      'ask',
+      /the version does not match its schema at "0\.5\.1\.entry\.dist\.integrity"/,
+    ],
+    [
+      'a statement of another version',
+      servedAttestations(
+        attestationsOf(statementOf('tinyps', '0.5.1', TINYPS, 'pkg:npm/tinyps@0.5.0')),
+      ),
+      'ask',
+      /answered a statement whose subject is not pkg:npm\/tinyps@0\.5\.1/,
+    ],
+    [
+      'a statement of another integrity',
+      servedAttestations(
+        attestationsOf({
+          ...statement,
+          subject: [{ name: 'pkg:npm/tinyps@0.5.1', digest: { sha512: 'a'.repeat(128) } }],
+        }),
+      ),
+      'ask',
+      /answered a statement whose subject is not pkg:npm\/tinyps@0\.5\.1/,
+    ],
+    [
+      'no provenance statement',
+      servedAttestations(attestationsOf()),
+      'ask',
+      /answered 0 SLSA provenance statements/,
+    ],
+    [
+      'two provenance statements',
+      servedAttestations(attestationsOf(statement, statement)),
+      'ask',
+      /answered 2 SLSA provenance statements/,
+    ],
+    [
+      'a source repository outside GitHub',
+      servedAttestations(
+        attestationsOf(statementOf('tinyps', '0.5.1', 'https://gitlab.com/tinylibs/tinyps')),
+      ),
+      'ask',
+      /does not match its schema at predicate\.buildDefinition\.externalParameters\.workflow\.repository/,
+    ],
+    [
+      'a source repository URL below the repository',
+      servedAttestations(attestationsOf(statementOf('tinyps', '0.5.1', `${TINYPS}/tree/main`))),
+      'ask',
+      /does not match its schema at predicate\.buildDefinition\.externalParameters\.workflow\.repository/,
+    ],
+    [
+      'an envelope of another payload type',
+      servedAttestations({ attestations: [envelopeOf(SLSA, statement, 'application/json')] }),
+      'ask',
+      /does not match its schema at attestations\.0\.bundle\.dsseEnvelope\.payloadType/,
+    ],
+    [
+      'a provenance attestation whose statement names another predicate type',
+      servedAttestations(attestationsOf({ ...statement, predicateType: PUBLISH })),
+      'ask',
+      /does not match its schema at predicateType/,
+    ],
+  ];
+  for (const [name, arrange, kind, reason] of failed) {
+    test(`refuses ${name} from the registry, kind ${kind}`, async () => {
+      publishAstro();
+      arrange();
+      await assertRefused(kind, reason);
+    });
+  }
+
+  test('keeps the first 1000 characters of a failed answer as the cause', async () => {
+    publishAstro();
+    registryAnswers.set(TINYPS_PACKUMENT, { status: 502, raw: 'x'.repeat(5000) });
+    const stderr = await assertRefused('retry', /the registry answered 502 to GET /);
+    assert.ok(stderr.includes('x'.repeat(1000)));
+    assert.equal(stderr.includes('x'.repeat(1001)), false);
+  });
+
+  // A provenance statement that cannot be read, inside an answer that is UTF-8 JSON itself: the
+  // reason names the statement, each end of it as the refusal reads.
+  const unreadable: [string, Buffer, string][] = [
+    ['no UTF-8', Buffer.from([0x7b, 0xff]), ' is no UTF-8 text'],
+    ['no JSON', Buffer.from('not json'), ': the text is no JSON'],
+    [
+      'a JSON its schema refuses, of two subjects',
+      Buffer.from(
+        JSON.stringify({ ...statement, subject: [...statement.subject, ...statement.subject] }),
+      ),
+      ': the JSON does not match its schema at subject',
+    ],
+  ];
+  for (const [name, payload, end] of unreadable) {
+    test(`refuses a provenance statement that is ${name}, and names the statement`, async () => {
+      publishAstro();
+      const dsseEnvelope = {
+        payloadType: 'application/vnd.in-toto+json',
+        payload: payload.toString('base64'),
+      };
+      registryAnswers.set(TINYPS_ATTESTATIONS, {
+        status: 200,
+        body: { attestations: [{ predicateType: SLSA, bundle: { dsseEnvelope } }] },
+      });
+      const stderr = await assertRefused('ask', /provenance statement/);
+      const found = readRefusal(stderr.split('\n').slice(1, -2).join('\n'));
+      assert.equal(
+        found?.reason,
+        `the provenance statement in the answer to GET ${registryUrl}/-/npm/v1/attestations/tinyps@0.5.1${end}`,
+      );
+    });
+  }
+
+  test('reads a packument of exactly 100 MiB', async () => {
+    publishAstro(null);
+    const padded = Buffer.alloc(100 * 1024 * 1024, 0x20);
+    padded.write(JSON.stringify(packumentOf('tinyps', ['tinylibs-a'], { '0.5.1': [18.1, null] })));
+    registryAnswers.set(TINYPS_PACKUMENT, { status: 200, raw: padded });
+    await assertMergesLine(TINYPS_LINE);
+  });
+
+  // hub 1.0.0 → 1.0.1 starts to depend on `count` names new to the lockfile, each of hub's
+  // maintainer and source, so the check reads `count` + 1 versions, each with provenance.
+  const hub = (count: number) => {
+    const names = Array.from({ length: count }, (_, at) => `dep-${at}`);
+    lockOnly(
+      snapped(['hub@1.0.0'], { 'hub@1.0.0': {} }),
+      snapped(['hub@1.0.1', ...names.map(name => `${name}@1.0.0`)], {
+        'hub@1.0.1': Object.fromEntries(names.map(name => [name, '1.0.0'])),
+        ...Object.fromEntries(names.map(name => [`${name}@1.0.0`, {}])),
+      }),
+    );
+    const HUB = 'https://github.com/hub-owner/hub';
+    publish('hub', ['hub-owner'], { '1.0.1': [3, HUB] });
+    for (const name of names) publish(name, ['hub-owner'], { '1.0.0': [3, HUB] });
+  };
+
+  test('reads 50 versions, 50 packuments and 50 attestations', async () => {
+    hub(49);
+    answers.set(COMMITS, { status: 200, body: [commit()] });
+    answers.set(RULES, { status: 200, body: REQUIRED_CHECKS });
+    const result = await check();
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.output, 'merge=true\n');
+    assert.equal(registryRequests.length, 100);
+  });
+
+  test('refuses 51 versions to read before the first request', async () => {
+    hub(50);
+    await assertRefused('ask', /the pull request adds more new names than the check reads/);
+    assert.deepEqual(registryRequests, []);
+  });
+});
+
+describe('registryFactsOf, the time bounds', () => {
+  const READ = [{ name: 'tinyps', version: '0.5.1' }];
+
+  const bounds: [string, { request: number; reads: number }, RegExp][] = [
+    ['one request takes', { request: 50, reads: 600_000 }, /got no answer within 0\.05 s/],
+    ['all reads together take', { request: 30_000, reads: 50 }, /took more than 0\.05 s/],
+  ];
+  for (const [name, timeoutMs, reason] of bounds) {
+    test(`asks for a re-run when ${name} longer than the bound`, async () => {
+      registryAnswers.set('GET /tinyps', HANGS);
+      const facts = await registryFactsOf(registryUrl, READ, timeoutMs);
+      assert.ok(isRefusal(facts));
+      assert.equal(facts.kind, 'retry');
+      assert.match(facts.reason, reason);
     });
   }
 });
@@ -996,6 +1669,14 @@ describe('verdictOf, the steps that let a dependency through', () => {
       ),
     },
   });
+  // The facts with one version served with another integrity than the lockfile records.
+  const republished = (facts: RegistryFacts, name: string, version: string) => {
+    const copy = structuredClone(facts);
+    const entry = copy[name]?.versions[version];
+    assert.ok(entry);
+    entry.integrity = packageOf(`${name}@${version}`, 'republished').resolution.integrity;
+    return copy;
+  };
 
   describe('held-version: a dependency at a version the parent holds', () => {
     test('lets a package that moves a patch start to depend on a held version', async () => {
@@ -1079,6 +1760,17 @@ describe('verdictOf, the steps that let a dependency through', () => {
       ]);
     });
 
+    test("leaves a new name of its consumer's maintainers to the person when the registry serves it with another integrity", async () => {
+      assert.equal(
+        await reasonOn(
+          HUMANFS_BEFORE,
+          HUMANFS_AFTER,
+          republished(HUMANFS, '@humanfs/types', '0.15.0'),
+        ),
+        `"@humanfs/core@0.19.2" starts to depend on "@humanfs/types" 0.15.0 in "pnpm-lock.yaml", a new name the registry serves with another integrity than the lockfile's`,
+      );
+    });
+
     // rolldown 1.2.15 → 1.3.1 starts to depend on its new binding, three days public.
     const ROLLDOWN = 'rolldown/rolldown';
     const BINDING = '@rolldown/binding-wasm32-wasi';
@@ -1143,6 +1835,11 @@ describe('verdictOf, the steps that let a dependency through', () => {
           rolldown: { maintainers: consumerFacts?.maintainers ?? [], versions: {} },
         },
         "a new name with provenance whose consumer's version the check holds no registry facts of",
+      ],
+      [
+        "the consumer's version served with another integrity than the lockfile's",
+        republished(ROLLDOWN_FACTS, 'rolldown', '1.3.1'),
+        "a new name with provenance whose consumer's version the registry serves with another integrity than the lockfile's",
       ],
       [
         "the consumer's name missing from the facts",

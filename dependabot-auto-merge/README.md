@@ -4,10 +4,11 @@ Two actions, one per job, merge a pull request Dependabot opened and pushed, whe
 `package.json` and `pnpm-lock.yaml` and every version its lockfiles add moves a minor or patch
 version or a step of the lockfile rule lets it through, once the checks the default branch requires
 pass, the supply check among them. Everything else waits for the person: a direct dependency's
-major version or a move from or to a prerelease, a package new to the lockfile, a version that
-moves down, a `package.json` change beyond its dependency values, an update of a GitHub Action, a
-push by someone else, a second commit, a commit GitHub did not verify, another target branch, a
-required check that failed, after at most one re-run by the [rerun workflow](#the-rerun-workflow).
+major version or a move from or to a prerelease, a package new to the lockfile that no step lets
+through, a version that moves down, a `package.json` change beyond its dependency values, an
+update of a GitHub Action, a push by someone else, a second commit, a commit GitHub did not
+verify, another target branch, a required check that failed, after at most one re-run by the
+[rerun workflow](#the-rerun-workflow).
 
 The check reads each changed `pnpm-lock.yaml` and `package.json` at the commit's parent and at the
 commit, so a security update, whose commit names no update type, is judged as a weekly one is.
@@ -22,15 +23,36 @@ The steps of the lockfile rule let a package's own dependencies through, never a
 package that starts to depend on a version the lockfile holds, on an alias of one, or on a minor or
 patch of a package it holds; and, under a package whose own version moves a minor or patch, or
 moves a major the steps let through in turn, a dependency that moves to a major version, a 0.x
-minor, a 0.0.x version or a prerelease. The merge line names each such update with its step and
-the package it moves under.
+minor, a 0.0.x version or a prerelease, and a package new to the lockfile that the registry still
+serves with the lockfile's integrity, whose maintainers all maintain the package that depends on it
+and whose provenance, when it has one, names the same source repository, or else whose version
+has been public for 14 days. The merge line names each such update with its step and the package
+it moves under.
+
+For a package new to the lockfile, the check reads the npm registry, registry.npmjs.org: the
+packument, npm's word for what the registry serves of a package, of each new package and of the
+package that depends on it, and the attestations of each of their versions whose entry marks them.
+It reads only when nothing else makes the pull request wait, sends no token, no cookie and no
+authorization header, and follows no redirect. A provenance statement counts as the registry
+serves it, bound to its version by its subject and sha512; its signature is not verified.
+`npm_config_registry` may name registry.npmjs.org, with or without the trailing slash npm writes,
+or a server on 127.0.0.1, as the tests run one; any other value fails the check when it reads the
+registry. A registry that answers nothing in time or fails, and any answer the check cannot read,
+fail the check too. The rerun workflow never re-runs a failed auto-merge run, so the person
+re-runs it, or Dependabot's next pull request on the same line is judged anew.
 
 > [!WARNING]
 > Every version a lockfile adds counts, a sub-dependency's too. A weekly update or a security fix
-> that brings in a package new to the lockfile, a version below every one the lockfile holds, or a
-> direct dependency's major, 0.x minor or 0.0.x version waits for the person, and so does a
-> sub-dependency's major under a package whose own version stays. A direct dependency merges only
-> between two releases: a move from or to a prerelease waits, also `1.2.3-rc.1` to `1.2.3-rc.2`.
+> waits for the person when it brings in a version below every one the lockfile holds, a direct
+> dependency's major, 0.x minor or 0.0.x version, or a sub-dependency's major or a new package
+> under a package whose own version stays. A package new to the lockfile waits at any age when the
+> registry does not know it, does not serve its version, or serves it with another integrity than
+> the lockfile's, and while it is younger than 14 days when the registry does not show the
+> maintainers and source of the package that depends on it. A direct dependency merges only between
+> two releases: a move from or to a prerelease waits, also `1.2.3-rc.1` to `1.2.3-rc.2`. Nothing
+> re-runs the check when the new package turns 14 days old: only a re-run of the auto-merge run by
+> the rerun workflow, or Dependabot's next pull request on the same line, judges it again, so a
+> security update with such a package waits for the person.
 
 ## Why a GitHub App merges
 
@@ -42,11 +64,12 @@ writes that ruleset. The repository's ruleset `main: required checks` requires t
 names no app as a bypass, so the merge app waits for them like everyone else.
 
 [`check`](check/action.yml) runs the check's npm code with the job's read-only token and no
-secret, and waits for the required checks. [`merge`](merge/action.yml) runs in a job of its own, on
-a machine where no npm code ran: it makes a token of the merge app, limited to the repository's
-contents and pull requests, merges through the API the head commit the check judged, so a commit
-pushed since does not merge, and deletes the pull request's branch under `dependabot/`, as
-Dependabot leaves some behind. [`merge.sh`](merge/merge.sh) does both requests with `gh` alone.
+secret, reads the npm registry with no token at all, and waits for the required checks.
+[`merge`](merge/action.yml) runs in a job of its own, on a machine where no npm code ran: it
+makes a token of the merge app, limited to the repository's contents and pull requests, merges
+through the API the head commit the check judged, so a commit pushed since does not merge, and
+deletes the pull request's branch under `dependabot/`, as Dependabot leaves some behind.
+[`merge.sh`](merge/merge.sh) does both requests with `gh` alone.
 
 > [!WARNING]
 > GitHub's auto-merge never uses the merge app's bypass, so it would wait for ever. The check job
