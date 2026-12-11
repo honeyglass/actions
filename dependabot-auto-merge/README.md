@@ -3,13 +3,15 @@
 Two actions, one per job, merge a pull request Dependabot opened and pushed from a branch under
 `dependabot/` of the repository itself, when it changes only `package.json` and `pnpm-lock.yaml`
 and every version its lockfiles add moves a minor or patch version or a step of the lockfile rule
-lets it through, once the checks the default branch requires pass, the supply check among them.
-Everything else waits for the person: a direct dependency's major version or a move from or to a
-prerelease, a package new to the lockfile that no step lets through, a version that moves down, a
-`package.json` change beyond its dependency values, an update of a GitHub Action, a push by
-someone else, a second commit, a commit GitHub did not verify, another target branch, a head
-branch outside `dependabot/` or in another repository, a required check that failed, after at
-most one re-run by the [rerun workflow](#the-rerun-workflow).
+lets it through, or only `action.yml` files whose pins move by the
+[Actions rule](#the-actions-rule), once the checks the default branch requires pass, the supply
+check among them. Everything else waits for the person: a direct dependency's major version or a
+move from or to a prerelease, a package new to the lockfile that no step lets through, a version
+that moves down, a `package.json` change beyond its dependency values, an update of a GitHub Action
+in a workflow file or one the Actions rule does not let through, a push by someone else, a second
+commit, a commit GitHub did not verify, another target branch, a head branch outside `dependabot/`
+or in another repository, a required check that failed, after at most one re-run by the
+[rerun workflow](#the-rerun-workflow).
 
 The check reads each changed `pnpm-lock.yaml` and `package.json` at the commit's parent and at the
 commit, so a security update, whose commit names no update type, is judged as a weekly one is.
@@ -81,6 +83,46 @@ re-runs it, or Dependabot's next pull request on the same line is judged anew.
 > Dependabot's next pull request on the same line, judges it again, so a security update with such
 > a version waits for the person.
 
+## The Actions rule
+
+A pull request whose every changed file is a modified `action.yml` or `action.yaml` outside
+`.github/workflows/`, where GitHub keeps workflows, is judged by the Actions rule. Both texts of
+each file may differ only in lines of the form `uses: <owner>/<name>@<commit> # v<x>.<y>.<z>`, as
+Dependabot pins a step, each the `uses` of a step at `runs.steps`, naming the same action before
+and after; the rule stands in [`core/pin.ts`](core/pin.ts). The action's repository must stand on
+`ALLOWED_ACTIONS` in [`core/verdict.ts`](core/verdict.ts) with GitHub's repository id, as a name
+alone does not say whose repository it is: `actions/checkout` (197814629), `actions/setup-node`
+(189476904), `actions/upload-artifact` (192625955), `actions/download-artifact` (192626254) and
+`actions/github-script` (205262760). Only the person adds to it. `actions/create-github-app-token`
+is not on it, as it receives the merge app's key. The move must be a minor or patch by npm's caret
+range, as a direct dependency's, and each version of a repository must stand at one commit in all
+the pull request's pins, as its tag names one.
+
+For each move the check then reads GitHub with the job's token, GET requests to api.github.com
+alone: the repository's id and name must be the list's; the tag `v<version>` of the old and of the
+new version must each name the pinned commit, an annotated tag resolved once; GitHub's compare of
+the repository's default branch with the new commit must answer `identical` or `behind`, and a
+commit GitHub does not know lies on no default branch; the `action.yml` at the new commit must
+name `runs.using` `node20` or `node24`, a JavaScript action, which runs only files of its own
+commit, where a composite or Docker action can load code its commit id does not fix; and the
+release of the new tag must name that tag, be no draft and no prerelease, be held immutable by
+GitHub, and have been published 14 days ago, as only an immutable release's tag cannot move, so
+only its publish time dates the commit. A 404 for a tag, a compare, the `action.yml` or a release
+is such a fact, and the pull request waits; any other answer the check cannot read fails it. It
+reads at most 10 pairs of an action and a version per pull request, refused before the first
+request, and as each version stands at one commit, those pairs bound the reads to 48 requests:
+one for the repository, two for each version's tag, and a compare, an `action.yml` and a release
+for each new version. Each request has 30 s, and no request starts after 10 minutes. The merge
+line names each move with its commit and its release's age, such as
+`"actions/setup-node" 7.0.0 → 7.2.0 (minor, 8fccf15, immutable release, 15 days public)`.
+
+> [!WARNING]
+> An action on the list whose releases GitHub does not hold immutable, as its maintainers choose,
+> waits for the person at every update. A release younger than 14 days waits too, and nothing
+> re-runs the check when it turns 14 days old; Dependabot's cooldown of 14 days for actions in
+> `.github/dependabot.yml`, which a test holds equal to the rule's age, opens the pull request when
+> it can merge.
+
 ## Why a GitHub App merges
 
 The organization's ruleset `main: only the person` lets only an organization admin change the
@@ -107,8 +149,11 @@ answers, fail the job for the person instead of being followed with the token.
 > waits for the checks itself instead, up to 30 minutes, and runs as long as the CI it waits for.
 
 > [!WARNING]
-> An update of a GitHub Action changes a workflow, which then runs in the very CI that gates it, so
-> it never merges without the person.
+> An update of a GitHub Action in a workflow file never merges without the person: the merge app
+> holds no Workflows permission, and a workflow sets the triggers, rights and secrets of its jobs.
+> An update of an `action.yml` merges by the Actions rule alone. Both run in the CI that gates the
+> pull request, an `action.yml` whenever a workflow of the repository uses it by a local path, so
+> the rule takes no trust in the new commit from that CI's result.
 
 ## As an action
 

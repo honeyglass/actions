@@ -7,17 +7,20 @@
  */
 import { isRefusal } from '@honeyglass/utils/ts';
 import { landing } from "../../supply-check/core/paths.js";
-import { FILES_PAGE, publisherReadsOf, pullRequestFault, registryReadsOf, verdictOf, } from "../core/verdict.js";
+import { actionReadsOf, FILES_PAGE, publisherReadsOf, pullRequestFault, registryReadsOf, verdictOf, } from "../core/verdict.js";
+import { actionFactsOf } from "./action.js";
 import { FETCH_MS, requested, requestedText } from "./github.js";
 import { CommitsSchema, FilesSchema } from "./github.schema.js";
 import { registryFactsOf } from "./registry.js";
 import { requiredChecksOf } from "./rules.js";
-// Ten minutes for all registry reads of one pull request, as a packument may be tens of megabytes.
+// Ten minutes for all registry reads of one pull request, as a packument may be tens of megabytes;
+// the same ten minutes before the last request of GitHub's facts of the actions starts.
 const READS_MS = 600_000;
 /**
  * The verdict on the event's pull request, checked against its commits, the text of its changed
- * manifests and lockfiles, and what the npm registry serves of the names its lockfiles add; a
- * merge only once the default branch is known to require a check.
+ * manifests and lockfiles or action files, what the npm registry serves of the names its lockfiles
+ * add, and what GitHub holds of the actions its pins move; a merge only once the default branch is
+ * known to require a check.
  *
  * @param api - the base URL and the job's token
  * @param registry - the value of npm_config_registry, undefined when it is unset
@@ -57,7 +60,12 @@ export const checked = async (api, registry, repository, event) => {
     const facts = await registryFactsOf(registry, reads, publisherReads, timeoutMs);
     if (isRefusal(facts))
         return facts;
-    const verdict = await verdictOf(pullRequest, commits, files, changes, facts, Date.now());
+    // GitHub is asked about an action's repository only for the pins a first pass lets through.
+    const actionReads = await actionReadsOf(pullRequest, commits, files, changes);
+    const actions = await actionFactsOf(api, actionReads, READS_MS);
+    if (isRefusal(actions))
+        return actions;
+    const verdict = await verdictOf(pullRequest, commits, files, changes, facts, actions, Date.now());
     if (verdict.merge === false)
         return verdict;
     const required = await requiredChecksOf(api, repository, pullRequest.base);

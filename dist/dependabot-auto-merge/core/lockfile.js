@@ -12,6 +12,8 @@
  * PublisherRead: a held name's added version, with the held versions whose publishers it is
  * compared with, nearest first.
  * own: the value of a record's own key, never one of Object's prototype.
+ * versionMove, releaseAgeOf: how a name moves between two versions, and whether a version has been
+ * public long enough, which the Actions rule shares.
  *
  * Each document is judged against the one at its place in the parent's file. A version the
  * commit removes runs no code, so it is not judged; one that stays must keep its resolution. Each
@@ -572,9 +574,18 @@ const sourceStartOf = (ours, theirs, version) => {
 // it. Step 3 compares a new name with its consumer's version so, the publisher rule a held name's
 // version with the nearest held version with provenance.
 const isSameSource = (ours, theirs) => ours === theirs;
-// The minutes a version has been public once they reach `minimumReleaseAge` minutes, by a clock
-// and a publish time that are both numbers; else why not, after `start`.
-const releaseAgeOf = (publishedAt, now, start, minimumReleaseAge) => {
+/**
+ * The minutes a version has been public once they reach `minimumReleaseAge`, by a clock and a
+ * publish time that are both numbers; else why not, after `start`. The Actions rule judges a
+ * release's age by it too.
+ *
+ * @param publishedAt - when the version was published, in milliseconds since the epoch
+ * @param now - the check's clock, in milliseconds since the epoch
+ * @param start - the start of the reason, which names the version
+ * @param minimumReleaseAge - the minutes it must have been public, in whole days
+ * @returns the minutes, or the reason
+ */
+export const releaseAgeOf = (publishedAt, now, start, minimumReleaseAge) => {
     const age = now - publishedAt;
     const isTimed = Number.isFinite(now) && Number.isFinite(publishedAt);
     if (isTimed && age >= minimumReleaseAge * MINUTE_MS)
@@ -627,9 +638,17 @@ const sameSourceOf = (registry, added, consumer, consumerIntegrity) => {
 // Whether the registry serves a version with the integrity the lockfile records: two equal
 // strings, so a missing integrity on either side does not pass.
 const isLocked = (served, locked) => typeof served === 'string' && served === locked;
-// How one dependency moves from its version at the parent, its peer suffix left out: undefined
-// when it stays, an update when both are registry versions and it moves up, else why not.
-const versionMove = (name, was, now) => {
+/**
+ * How a name moves from one version to another, a peer suffix left out: undefined when it stays,
+ * an update with its type by npm's caret range when both are registry versions and it moves up,
+ * else why not. The Actions rule judges a pin's two versions by it too.
+ *
+ * @param name - the name that moves
+ * @param was - the version it moves from
+ * @param now - the version it moves to
+ * @returns the update, undefined, or the reason
+ */
+export const versionMove = (name, was, now) => {
     const [from, to] = [headOf(was), headOf(now)];
     if (from === to)
         return undefined;

@@ -10,7 +10,9 @@
 # registry.npmjs.org, with GET requests that carry no token. npm_config_registry may name it, also
 # as npm writes it with a trailing slash, or a server on the runner itself, as the tests do; any
 # other value fails the check when it reads the registry, which it does only for a pull request
-# that nothing else leaves to the person.
+# that nothing else leaves to the person. For the actions whose pins a pull request's action.yml
+# files move it reads their repositories' tags, compare, action.yml and release from
+# api.github.com, with GET requests and the job's token, the same only for such a pull request.
 name: dependabot-auto-merge-check
 description: Decides whether a Dependabot pull request may merge without the person, and waits for its required checks.
 

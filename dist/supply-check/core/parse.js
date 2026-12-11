@@ -1,13 +1,15 @@
 /**
  * The documents of a YAML text as plain values, or why the check cannot read them.
  *
- * yamlOf, workflowYamlOf: the one place the supply check reads YAML through the yaml package, for
- * a file pnpm reads and for a workflow file.
+ * yamlOf, workflowYamlOf, actionYamlOf: the one place the supply check and dependabot-auto-merge
+ * read YAML through the yaml package, for a file pnpm reads, a workflow file and an action's
+ * metadata file.
  *
  * pnpm writes no anchor, alias or merge key, and a merge key can hold a resolution beside the one
- * the check reads, so each refuses the file before a value is read. A workflow file is refused for
- * the same, and for an explicit tag, by which GitHub may read a value otherwise than the yaml
- * package. A reason names yaml's code and position alone, never its message, as CI prints it.
+ * the check reads, so each refuses the file before a value is read. A workflow file and an action
+ * file are refused for the same, and for an explicit tag, by which GitHub's runner may read a value
+ * otherwise than the yaml package. A reason names yaml's code and position alone, never its
+ * message, as CI prints it.
  *
  * @example const documents = await yamlOf(text);
  */
@@ -21,7 +23,21 @@ export const yamlOf = (text) => $try(() => valuesOf(text, shortcutsIn, 'which pn
 });
 // The documents of a workflow file as plain values, or why the check cannot read them: yamlOf's
 // refusals, and an explicit tag such as !!binary or !x.
-export const workflowYamlOf = (text) => $try(() => valuesOf(text, document => [...shortcutsIn(document), ...tagsIn(document)], 'which the check does not read in a workflow'), { or: 'YAML the check could not read whole', expected: anyError });
+export const workflowYamlOf = (text) => $try(() => valuesOf(text, runnerRefusalsIn, 'which the check does not read in a workflow'), {
+    or: 'YAML the check could not read whole',
+    expected: anyError,
+});
+// The documents of an action's metadata file as plain values, or why the check cannot read them:
+// a workflow's refusals, as GitHub's runner reads both.
+export const actionYamlOf = (text) => $try(() => valuesOf(text, runnerRefusalsIn, 'which the check does not read in an action file'), {
+    or: 'YAML the check could not read whole',
+    expected: anyError,
+});
+// What a file GitHub's runner reads may not hold: yamlOf's shortcuts, and explicit tags.
+const runnerRefusalsIn = (document) => [
+    ...shortcutsIn(document),
+    ...tagsIn(document),
+];
 const valuesOf = (text, refusedIn, why) => {
     const documents = parseAllDocuments(text, { merge: false });
     const [error] = documents.flatMap(document => document.errors);

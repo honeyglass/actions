@@ -6,8 +6,10 @@
  * Commit, ChangedFile: one commit and one changed file of the pull request, as GitHub's API lists them.
  * ChangedFileContent: one changed file with its text at the commit's parent and at the commit.
  * Update: one version a lockfile adds, the version below it it moves from, and the update type;
- * or one a step of the lockfile rule let through.
+ * or one a step of the lockfile rule let through; or a pin of a GitHub Action the Actions rule let
+ * through.
  * RegistryFacts: what the npm registry serves of the package names a pull request adds.
+ * ActionFacts: what GitHub holds of the actions whose pins a pull request moves.
  * Verdict: merge once the required checks pass, or leave the pull request to the person, and why.
  * CheckRun, ChecksState: one check run of a commit, and where the required checks stand.
  * WorkflowRun, Reruns: one workflow run of a commit, and the runs the rerun workflow re-runs.
@@ -50,9 +52,14 @@ export type ChangedFileContent = { path: string; before: string; after: string }
  * key it names. `release-age` also holds the minutes since the registry published the version,
  * and `same-maintainers` the source repository its provenance names, as owner/name, when it has
  * one.
+ *
+ * Or a pin of a GitHub Action the Actions rule let through: the action as its step names it, the
+ * versions and type of the move, the commit it moves to, and the minutes since GitHub published
+ * that version's release.
  */
 export type Update =
   | { name: string; from: string; to: string; updateType: string }
+  | { name: string; from: string; to: string; updateType: string; sha: string; releaseAge: number }
   | {
       name: string;
       from?: string;
@@ -101,6 +108,36 @@ export type RegistryFacts = Record<
         repository?: string | null;
       }
     >;
+  }
+>;
+
+/**
+ * What GitHub holds of each action whose pins a pull request moves, by its repository as
+ * owner/name: the repository's id and name as GitHub answers them; by version, the object its tag
+ * `v<version>` names once one annotated tag is resolved, as git's type and id, null when GitHub
+ * holds no such tag; by version, its release, its publish time in milliseconds since the epoch,
+ * null when GitHub holds no such release; by commit, the status of GitHub's compare of the
+ * repository's default branch with it, null when GitHub knows no such commit, and by the path
+ * below the repository, '' for its root, the `runs.using` of the action.yml at that commit, null
+ * when there is none. A repository, version, commit or path the record lacks was not read.
+ */
+export type ActionFacts = Record<
+  string,
+  {
+    id: number;
+    name: string;
+    tags: Record<string, { type: string; sha: string } | null>;
+    releases: Record<
+      string,
+      {
+        tagName: string;
+        draft: boolean;
+        prerelease: boolean;
+        immutable: boolean;
+        publishedAt: number | null;
+      } | null
+    >;
+    commits: Record<string, { status: string | null; using: Record<string, string | null> }>;
   }
 >;
 

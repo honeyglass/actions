@@ -2,7 +2,7 @@
 # Dependabot replaces the id and the version comment together, so a pull request shows
 # which release the new id belongs to.
 #
-# A release has to be three days old before Dependabot proposes it in a version update,
+# An npm version has to be three days old before Dependabot proposes it in a version update,
 # the same three days that minimumReleaseAge in pnpm-workspace.yaml gives pnpm. Most
 # compromised releases are found and pulled within hours; the three days are the margin
 # around that. The npm entry also covers pnpm-lock.yaml.
@@ -24,8 +24,10 @@ updates:
       day: sunday
       time: '11:00'
       timezone: Europe/Berlin
+    # An action's release waits 14 days, the age the check of dependabot-auto-merge requires
+    # before the merge app merges an update of an action.yml.
     cooldown:
-      default-days: 3
+      default-days: 14
     # Version updates propose no major version: the person merges only minor and patch
     # versions, and raises a major version by hand when it is needed.
     # Dependabot alerts and security updates, two settings the person turns on for each

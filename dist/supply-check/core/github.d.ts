@@ -4,6 +4,12 @@ import type { Found } from './types.ts';
 /** Thirty seconds for GitHub's answer, so an API that hangs refuses the check instead of holding it. */
 export declare const FETCH_MS = 30000;
 /**
+ * The statuses of GitHub's compare of a branch with a commit by which the branch holds the commit:
+ * "identical" for its head, "behind" for a commit below it. A commit GitHub does not know, which
+ * the compare answers 404, the branch does not hold.
+ */
+export declare const ON_MAIN: readonly string[];
+/**
  * The hits once GitHub placed each pinned commit on main or not: a field drops when main holds
  * every commit it names.
  *

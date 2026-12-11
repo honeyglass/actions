@@ -5,6 +5,7 @@
  * WORKFLOWS: the file names of the workflow templates of each visibility.
  * ACTION_WORKFLOWS: the workflow template that alone may run each action of dependabot-auto-merge.
  * isWorkflowFile: whether GitHub runs a path as a workflow, as far as the check reads it.
+ * WORKFLOW_FOLDER: the folder GitHub runs workflows from, which dependabot-auto-merge shares.
  * workflowHits: the hits of the workflow files, or why GitHub left them unchecked.
  *
  * A Dependabot workflow is a workflow file under the name of a workflow template, in any letter
@@ -53,8 +54,13 @@ export const ACTION_WORKFLOWS = {
 } as const;
 
 const STEP = 'supply check';
-// The folder GitHub runs workflows from; a file in a folder below it is never run.
-const WORKFLOW_FOLDER = '.github/workflows/';
+
+/**
+ * The folder GitHub runs workflows from: "You must store workflow files in the `.github/workflows`
+ * directory of your repository." (GitHub's workflow syntax page); a file in a folder below it is
+ * never run.
+ */
+export const WORKFLOW_FOLDER = '.github/workflows/';
 // The repository that holds the actions and the workflow templates, and the folder of each
 // visibility's workflow templates in it.
 const ACTIONS = 'honeyglass/actions';

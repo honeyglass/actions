@@ -60,6 +60,15 @@ export declare const requestedOrMissing: <Value>(api: Api, path: string, schema:
  */
 export declare const requestedText: (api: Api, path: string) => Promise<string | Refusal>;
 /**
+ * The text of the file GitHub serves on `path` with the raw media type, undefined when GitHub
+ * answers 404, or a refusal for every other answer, as `requestedText` refuses it.
+ *
+ * @param api - the base URL and the token
+ * @param path - the path below the base URL, its values encoded by the caller
+ * @returns the text, undefined for a 404, or the refusal
+ */
+export declare const requestedTextOrMissing: (api: Api, path: string) => Promise<string | undefined | Refusal>;
+/**
  * The body's bytes, or undefined once they pass `limit`, as the rest is then not read.
  *
  * @param response - the answer whose body is read

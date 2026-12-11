@@ -23,6 +23,12 @@ export declare const ACTION_WORKFLOWS: {
     readonly 'rerun-active': "dependabot-rerun-active.yml";
 };
 /**
+ * The folder GitHub runs workflows from: "You must store workflow files in the `.github/workflows`
+ * directory of your repository." (GitHub's workflow syntax page); a file in a folder below it is
+ * never run.
+ */
+export declare const WORKFLOW_FOLDER = ".github/workflows/";
+/**
  * Whether GitHub runs the path as a workflow, as far as the check reads it: a file directly in
  * .github/workflows/ whose name, lower-cased, ends in .yml or .yaml, as GitHub runs both.
  *

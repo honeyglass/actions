@@ -10,6 +10,8 @@
  * text at a commit, or why GitHub did not answer them.
  * isLimited, resetOf: whether GitHub refused a request by its rate limit, and when it lets the next
  * one through, which dependabot-auto-merge's requests share.
+ * ON_MAIN: the statuses of a compare by which a branch holds a commit, which the Actions rule of
+ * dependabot-auto-merge shares.
  *
  * GitHub serves a fork's commit under the URL of the repository too, so only main's history
  * proves a pin. Every answer but "on main" or "unknown commit" refuses, so none passes unasked.
@@ -22,6 +24,12 @@ import { OWNER_NAME, sourcesOf } from "./grammar.js";
 import { offMain, unboundSource } from "./reasons.js";
 /** Thirty seconds for GitHub's answer, so an API that hangs refuses the check instead of holding it. */
 export const FETCH_MS = 30_000;
+/**
+ * The statuses of GitHub's compare of a branch with a commit by which the branch holds the commit:
+ * "identical" for its head, "behind" for a commit below it. A commit GitHub does not know, which
+ * the compare answers 404, the branch does not hold.
+ */
+export const ON_MAIN = ['identical', 'behind'];
 const STEP = 'supply check';
 /**
  * The hits once GitHub placed each pinned commit on main or not: a field drops when main holds
@@ -306,10 +314,9 @@ export const resetOf = (headers) => {
 };
 // What lateAfter answers once the deadline passed, which no fetch answers.
 const LATE = Symbol('late');
-// GitHub's API of a repository, and the statuses of a compare by which main holds a commit. Each
-// value a URL holds comes from a grammar's allow-list or a constant alone.
+// GitHub's API of a repository. Each value a URL holds comes from a grammar's allow-list or a
+// constant alone.
 const API = 'https://api.github.com/repos/';
-const ON_MAIN = ['identical', 'behind'];
 // GitHub's JSON, and a file's own bytes as the contents API serves them in its raw media type.
 const JSON_MEDIA = 'application/vnd.github+json';
 const RAW_MEDIA = 'application/vnd.github.raw+json';

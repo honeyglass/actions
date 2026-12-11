@@ -7,7 +7,8 @@
  * prints the verdict and appends `merge=true` or `merge=false` to the file GITHUB_OUTPUT names; it
  * also reads registry.npmjs.org, with no token, for the package names new to a lockfile and the
  * publishers of the versions it adds, or the server on this machine npm_config_registry names, as
- * a test runs one.
+ * a test runs one; and, with the job's token, GitHub's facts of the actions whose pins an action
+ * file moves.
  * `wait [--interval-ms <ms>] [--timeout-ms <ms>]` waits for the required checks of the head commit
  * and appends `passed=true` or `passed=false`. The merge is not this program's: merge/merge.sh
  * runs it in a job of its own, where no npm code runs beside the merge app's key.
@@ -177,6 +178,11 @@ const verdictLine = (verdict) => {
         return `no merge, left to the person: ${verdict.reason}`;
     const { updates } = verdict;
     const moves = updates.map(update => {
+        if ('sha' in update) {
+            const days = Math.floor(update.releaseAge / DAY_MINUTES);
+            const facts = `${update.sha.slice(0, 7)}, immutable release, ${days} days public`;
+            return `${versionsText(update)} (${typeText(update)}, ${facts})`;
+        }
         if ('allowedBy' in update === false)
             return `${versionsText(update)} (${typeText(update)})`;
         const { updateType, allowedBy, consumer, releaseAge, repository } = update;

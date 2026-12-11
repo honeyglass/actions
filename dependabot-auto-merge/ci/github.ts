@@ -8,6 +8,7 @@
  * requested: the answer of one request, or the refusal.
  * requestedOrMissing: the answer of one GET, undefined for a 404, or the refusal.
  * requestedText: a file's text as GitHub's raw media type serves it, or the refusal.
+ * requestedTextOrMissing: the same, undefined for a 404.
  * bytesOf: an answer's body up to a number of bytes, which the npm registry's reads share.
  *
  * The API's base URL comes from GITHUB_API_URL, which GitHub's runner sets, so a test can point
@@ -145,11 +146,34 @@ export const requestedText = async (api: Api, path: string): Promise<string | Re
   const answered = await answerOf(api, 'GET', url, RAW_MEDIA);
   if (isRefusal(answered)) return answered;
   if (answered.status >= 300) return statusRefusal(api.step, 'GET', url, answered);
+  return textAnswer(api.step, url, answered);
+};
+
+/**
+ * The text of the file GitHub serves on `path` with the raw media type, undefined when GitHub
+ * answers 404, or a refusal for every other answer, as `requestedText` refuses it.
+ *
+ * @param api - the base URL and the token
+ * @param path - the path below the base URL, its values encoded by the caller
+ * @returns the text, undefined for a 404, or the refusal
+ */
+export const requestedTextOrMissing = async (
+  api: Api,
+  path: string,
+): Promise<string | undefined | Refusal> => {
+  const url = `${api.url}${path}`;
+  const answered = await answerOf(api, 'GET', url, RAW_MEDIA);
+  if (isRefusal(answered)) return answered;
+  if (answered.status === 404) return undefined;
+  if (answered.status >= 300) return statusRefusal(api.step, 'GET', url, answered);
+  return textAnswer(api.step, url, answered);
+};
+
+// A 2xx answer's body as UTF-8 text, or the refusal for one that is none.
+const textAnswer = (step: string, url: string, { bytes }: { bytes: Uint8Array }) => {
   const utf8 = new TextDecoder('utf-8', { fatal: true });
-  const { data: text, error } = trySync$(() => utf8.decode(answered.bytes));
-  return error === null
-    ? text
-    : answerRefusal(api.step, `GET ${url} answered no UTF-8 text`, error);
+  const { data: text, error } = trySync$(() => utf8.decode(bytes));
+  return error === null ? text : answerRefusal(step, `GET ${url} answered no UTF-8 text`, error);
 };
 
 // GitHub's status, headers and body for one request, or the refusal when no answer came or a

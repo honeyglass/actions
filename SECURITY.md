@@ -89,9 +89,10 @@ and its README lists them with the steps only the person does in the browser.
   passes a pull request Dependabot opened against the default branch from a branch under
   `dependabot/` of the same repository, with one verified commit of its own that changes only
   `package.json` and `pnpm-lock.yaml`, when every version it moves is a minor or patch or one a
-  step of the lockfile rule lets through, a direct dependency moves only between two releases, and
-  the required checks passed. The app bypasses `main: only the person`,
-  so this check is all that stands between a package of the registry and the default branch. For
+  step of the lockfile rule lets through and a direct dependency moves only between two releases,
+  or only `action.yml` files by the Actions rule below, and the required checks passed. The app
+  bypasses `main: only the person`, so this check is all that stands between a package of the
+  registry or an action and the default branch. For
   the packages new to a pull request's lockfile the check reads registry.npmjs.org, as only the
   registry tells whether a new package has the maintainers and source of the package that depends
   on it or has been public for 14 days. A new package without provenance under a version with
@@ -110,7 +111,28 @@ and its README lists them with the steps only the person does in the browser.
   attestations and 600 version manifests, 100 MiB a packument, 1 MiB an attestations answer or a
   version manifest and 10 minutes in all: the job holds a token that reads the repository, which
   must reach no other server, and an answer of the registry decides a merge, so no other server
-  may give it and none may stall the job. The steps and what waits stand in
+  may give it and none may stall the job.
+  The check also passes an update of a GitHub Action when the pull request changes only
+  `action.yml` files outside `.github/workflows/`, each only in lines that pin a step's action to a
+  commit id with its version. The action's repository must stand on the check's list with GitHub's
+  numeric id, as a name alone does not say whose repository it is, and only the person adds to
+  that list. The move must be a minor or patch, and each version of a repository must stand at one
+  commit in all the pull request's pins, as its tag names one. For both versions the check reads
+  GitHub: the tag of each version must name its commit, the new commit must lie on the
+  repository's default branch, the action must be a JavaScript action at that commit, as a
+  composite or Docker action can load code its commit id does not fix, and GitHub must hold the
+  release immutable and have published it at least 14 days ago, as only an immutable release's tag
+  cannot move, so only its publish time dates the commit. The 14 days give a bad release time to be
+  found, as an action bundles its packages where the lockfile rule does not see them. Those reads
+  are GET requests with the job's token to api.github.com alone: at most 10 pairs of an action and
+  a version, refused before the first request, which with one commit for each version bound them
+  to 48 requests, 30 s a request, and no request starts after 10 minutes.
+  `actions/create-github-app-token` is not on the list: it receives the merge app's key, so its
+  update waits for the person. An update in a workflow file always waits for the person: the merge
+  app holds no Workflows permission, and a workflow sets the triggers, rights and secrets of its
+  jobs. An `action.yml` runs in the CI that gates the pull request too when a workflow of the same
+  repository uses it by a local path, so the check takes no trust in the new commit from that CI.
+  The steps, the rule and what waits stand in
   [dependabot-auto-merge/README.md](dependabot-auto-merge/README.md).
 - **A repository's Dependabot workflows are honeyglass/actions' workflow templates.** The supply
   check finds every workflow file in `.github/workflows/` under the name of a workflow template,
@@ -146,7 +168,9 @@ and its README lists them with the steps only the person does in the browser.
   `.github/dependabot.yml` keeps the version updates of actions and packages from proposing a
   major version, because the person merges only minor and patch versions and raises a major
   version by hand when it is needed. A security update comes only for an npm package and is
-  not held to this: GitHub raises no alert for an action pinned by commit id.
+  not held to this: GitHub raises no alert for an action pinned by commit id. Dependabot
+  proposes an action's release once it is 14 days old (`cooldown.default-days: 14`), the age the
+  check requires before the merge app merges one; an npm version keeps three days.
 - **Dependabot answers an alert with a pull request at once.** With Dependabot alerts and
   security updates, two settings of each repository on GitHub, Dependabot
   opens a pull request as soon as GitHub reports a known vulnerability in an npm package of
@@ -209,13 +233,14 @@ and its README lists them with the steps only the person does in the browser.
   refuses when the lockfile and `package.json` disagree, and every package in the
   lockfile carries its integrity hash. `minimumReleaseAge` in `pnpm-workspace.yaml`
   keeps pnpm from resolving a version younger than three days, and Dependabot waits the
-  same three days before it opens a pull request for a version update, because a
+  same three days before it opens a pull request for an npm version update, because a
   compromised release is usually found and pulled within hours. `blockExoticSubdeps` lets
   only a dependency named in `package.json` come from a git repository or a tarball URL,
   and `trustPolicy: no-downgrade` fails the install when a version carries weaker proof of
   its origin than the versions before it, which is what a stolen npm token looks like.
   The three days hold only for versions from the npm registry: a `github:` dependency
-  and an action are held by their commit id alone.
+  and an action are held by their commit id, and an action the merge app merges also by its
+  immutable release's 14 days.
 - **No dependency runs an install script, and no pnpmfile loads.** pnpm blocks the
   lifecycle scripts of dependencies, the allow list `allowBuilds` in
   `pnpm-workspace.yaml` stays empty, and `strictDepBuilds` turns a script that would
