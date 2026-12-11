@@ -69,10 +69,10 @@ type VersionManifest = RegistryFacts[string]['versionManifests'][string];
  *
  * Requests go one at a time. First each name of the reads: its packument once, in the order of
  * the reads, which also answers the publishers its publisher reads ask for, then the attestations
- * of each version read whose entry marks them. Then each other name of the publisher reads: the
- * version manifest of each version, then those of its held versions, nearest first, until one has
- * the same publisher, each version with the integrity its lockfile records; the packument only
- * when none has, for the version's publish time and integrity.
+ * of each version read, whether its entry marks them or not. Then each other name of the publisher
+ * reads: the version manifest of each version, then those of its held versions, nearest first,
+ * until one has the same publisher, each version with the integrity its lockfile records; the
+ * packument only when none has, for the version's publish time and integrity.
  * Nothing is read for no reads, and the registry's value is checked only then, where it is used.
  *
  * @param registry - the value of npm_config_registry, undefined when it is unset
@@ -131,12 +131,14 @@ export const registryFactsOf = async (
     if (packument === undefined) continue;
     const served: [string, RegistryFacts[string]['versions'][string]][] = [];
     for (const { version, publishedAt, integrity, isAttested } of packument.served) {
-      // Only a version a read names is read for its provenance; one only a publisher read names
-      // is read for its release age alone.
-      const repository =
-        isAttested && read.includes(version)
-          ? await provenanceOf(base, name, version, integrity, signals)
-          : null;
+      // Only a version a read names is read for its provenance, whether its entry marks
+      // attestations or not; one only a publisher read names is read for its release age alone,
+      // and its facts hold no repository.
+      if (read.includes(version) === false) {
+        served.push([version, { publishedAt, integrity }]);
+        continue;
+      }
+      const repository = await provenanceOf(base, name, version, integrity, isAttested, signals);
       if (isRefusal(repository)) return repository;
       served.push([version, { publishedAt, integrity, repository }]);
     }
@@ -159,7 +161,7 @@ export const registryFactsOf = async (
     if (isRefusal(packument)) return packument;
     const served = (packument?.served ?? []).map(({ version, publishedAt, integrity }) => [
       version,
-      { publishedAt, integrity, repository: null },
+      { publishedAt, integrity },
     ]);
     const maintainers = packument?.maintainers ?? [];
     facts.push([name, { maintainers, versions: Object.fromEntries(served), versionManifests }]);
@@ -287,16 +289,21 @@ const packumentOf = async (
 
 // The source repository the version's one SLSA provenance statement names, as owner/name in lower
 // case, once the statement's subject is that version with the integrity its packument serves.
+// A version whose entry marks no attestations, `isAttested` false, has none when the registry
+// answers 404 or no SLSA provenance statement; every other answer is judged as for a marked one,
+// so a 5xx or a timeout never reads as no provenance.
 const provenanceOf = async (
   base: string,
   name: string,
   version: string,
   integrity: string,
+  isAttested: boolean,
   signals: Signals,
-): Promise<string | Refusal> => {
+): Promise<string | null | Refusal> => {
   const url = `${base}/-/npm/v1/attestations/${pathOf(name)}@${version}`;
   const answered = await answerOf(url, signals, ANSWER_BYTES);
   if (isRefusal(answered)) return answered;
+  if (answered.status === 404 && isAttested === false) return null;
   if (answered.status === 404)
     return askRefusal(
       `the registry answered 404 to GET ${url}, whose packument marks attestations`,
@@ -307,6 +314,7 @@ const provenanceOf = async (
     ({ predicateType }) => predicateType === SLSA_PROVENANCE,
   );
   const [statement] = statements;
+  if (statement === undefined && isAttested === false) return null;
   if (statement === undefined || statements.length > 1)
     return askRefusal(`GET ${url} answered ${statements.length} SLSA provenance statements`);
   const payload = Buffer.from(statement.bundle.dsseEnvelope.payload, 'base64');

@@ -10,10 +10,10 @@ import type { RegistryFacts } from '../types.ts';
  *
  * Requests go one at a time. First each name of the reads: its packument once, in the order of
  * the reads, which also answers the publishers its publisher reads ask for, then the attestations
- * of each version read whose entry marks them. Then each other name of the publisher reads: the
- * version manifest of each version, then those of its held versions, nearest first, until one has
- * the same publisher, each version with the integrity its lockfile records; the packument only
- * when none has, for the version's publish time and integrity.
+ * of each version read, whether its entry marks them or not. Then each other name of the publisher
+ * reads: the version manifest of each version, then those of its held versions, nearest first,
+ * until one has the same publisher, each version with the integrity its lockfile records; the
+ * packument only when none has, for the version's publish time and integrity.
  * Nothing is read for no reads, and the registry's value is checked only then, where it is used.
  *
  * @param registry - the value of npm_config_registry, undefined when it is unset

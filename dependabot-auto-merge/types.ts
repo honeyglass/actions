@@ -70,7 +70,8 @@ export type Update =
  * What the npm registry serves of each package name the check read, by name: the account names
  * of its maintainers, and of each version read when the registry published it, in milliseconds
  * since the epoch, its integrity, and the source repository its provenance names as owner/name in
- * lower case, null without provenance or when only its release age was read. `versionManifests`
+ * lower case, null without provenance, left out when its provenance was not read, as for a version
+ * read for its release age alone. `versionManifests`
  * holds, of each version whose version manifest was read, its publisher, `trusted:<id>:<uuid>`
  * for trusted publishing, else `account:<name>`, and its integrity, each null when the registry
  * names none the check reads. Maintainers and versions are empty for a name whose version
@@ -81,7 +82,10 @@ export type RegistryFacts = Record<
   string,
   {
     maintainers: string[];
-    versions: Record<string, { publishedAt: number; integrity: string; repository: string | null }>;
+    versions: Record<
+      string,
+      { publishedAt: number; integrity: string; repository?: string | null }
+    >;
     versionManifests: Record<string, { publisher: string | null; integrity: string | null }>;
   }
 >;

@@ -29,9 +29,9 @@
  * - held-name: the same at a version the commit adds of a package the parent holds, which moves
  *   a minor or patch;
  * - same-maintainers: the same at a package new to the lockfile, under an accepted consumer, still
- *   served with the lockfile's integrity, whose maintainers all maintain the consumer and whose
- *   provenance, when it has one, names the source repository of the consumer's version, which is
- *   served with the lockfile's integrity too;
+ *   served with the lockfile's integrity, whose maintainers all maintain the consumer, and whose
+ *   provenance names the source repository of the consumer's version, or which both have none; the
+ *   consumer's version is served with the lockfile's integrity too;
  * - alias: the same as an alias of a version the parent holds;
  * - consumer-move: a dependency that moves outside `^from`, or a new one to a version the commit
  *   adds that does, under an accepted consumer, when no snapshot it pairs with refuses its move;
@@ -557,10 +557,10 @@ const releaseAgeOf = (publishedAt, now, start) => {
     return `${start}, public for ${days} days; it merges from 14 days on, with a later pull request`;
 };
 // Step 3: the registry serves the new version with the lockfile's integrity and lists a
-// maintainer of the new name, each also one of the consumer's name; and when the new version has
-// provenance, the registry serves the consumer's version with the lockfile's integrity for the
-// consumer, and with provenance of the same source repository, owner/name as the facts write it;
-// else what the facts show instead.
+// maintainer of the new name, each also one of the consumer's name; it serves the consumer's
+// version with the lockfile's integrity for the consumer; the provenance of both versions was
+// read; and both have none, or both have provenance of the same source repository, owner/name as
+// the facts write it; else what the facts show instead.
 const sameSourceOf = (registry, added, consumer, consumerIntegrity) => {
     const split = splitOf(consumer);
     const ours = own(registry, added.name);
@@ -576,13 +576,17 @@ const sameSourceOf = (registry, added, consumer, consumerIntegrity) => {
     const isInside = maintainers.length > 0 && maintainers.every(name => theirs.maintainers.includes(name));
     if (isInside === false)
         return 'a new name of other maintainers';
-    if (version.repository === null)
-        return { allowedBy: 'same-maintainers' };
+    if (version.repository === undefined)
+        return 'a new name whose provenance the check holds no registry facts of';
     const consumerVersion = own(theirs.versions, split.version.text);
-    if (consumerVersion === undefined)
-        return `a new name with provenance whose consumer's version the check holds no registry facts of`;
+    if (consumerVersion?.repository === undefined)
+        return "a new name whose consumer's version the check holds no registry facts of";
     if (isLocked(consumerVersion.integrity, consumerIntegrity) === false)
-        return "a new name with provenance whose consumer's version the registry serves with another integrity than the lockfile's";
+        return "a new name whose consumer's version the registry serves with another integrity than the lockfile's";
+    if (version.repository === null && consumerVersion.repository === null)
+        return { allowedBy: 'same-maintainers' };
+    if (version.repository === null)
+        return "a new name without provenance where its consumer's version has it";
     if (consumerVersion.repository === null)
         return "a new name with provenance where its consumer's version has none";
     if (consumerVersion.repository !== version.repository)

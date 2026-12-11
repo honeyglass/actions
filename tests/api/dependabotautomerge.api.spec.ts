@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import {
   publisherReadsOf,
   registryReadsOf,
+  updatesOf,
   verdictOf,
 } from '@honeyglass/actions/dependabot-auto-merge';
 import type { RegistryFacts } from '@honeyglass/actions/dependabot-auto-merge';
@@ -1182,6 +1183,115 @@ describe('check, the npm registry', () => {
     ]);
   });
 
+  describe('a new name whose entry marks no attestations', () => {
+    // rolldown 1.2.15 → 1.3.1, with provenance, starts to depend on its new binding, whose entry
+    // marks no attestations, three days public; the registry answers `attestations` for the
+    // binding's, else 404.
+    const BINDING = '@rolldown/binding-wasm32-wasi';
+    const BINDING_ATTESTATIONS = 'GET /-/npm/v1/attestations/@rolldown%2fbinding-wasm32-wasi@1.3.1';
+    const SUBJECT = 'pkg:npm/%40rolldown/binding-wasm32-wasi@1.3.1';
+    const unmarked = (attestations?: Answer) => {
+      lockOnly(
+        snapped(['rolldown@1.2.15'], { 'rolldown@1.2.15': {} }),
+        snapped(['rolldown@1.3.1', `${BINDING}@1.3.1`], {
+          'rolldown@1.3.1': { [BINDING]: '1.3.1' },
+          [`${BINDING}@1.3.1`]: {},
+        }),
+      );
+      publish('rolldown', ['rolldown-a', 'rolldown-b'], {
+        '1.2.15': [20, null],
+        '1.3.1': [3, 'https://github.com/rolldown/rolldown'],
+      });
+      publish(BINDING, ['rolldown-a'], { '1.3.1': [3, null] });
+      if (attestations !== undefined) registryAnswers.set(BINDING_ATTESTATIONS, attestations);
+    };
+    const statementFrom = (repository: string) =>
+      attestationsOf(statementOf(BINDING, '1.3.1', repository, SUBJECT));
+
+    test("leaves it to the release age without provenance where its consumer's version has it", async () => {
+      unmarked();
+      await assertLeft(
+        /^no merge, left to the person: "rolldown@1\.3\.1" starts to depend on "@rolldown\/binding-wasm32-wasi" 1\.3\.1 in "pnpm-lock\.yaml", a new name without provenance where its consumer's version has it, public for 3 days; it merges from 14 days on, with a later pull request\n$/,
+      );
+      assert.deepEqual(keys(), [
+        'GET /@rolldown%2fbinding-wasm32-wasi',
+        BINDING_ATTESTATIONS,
+        'GET /rolldown',
+        'GET /-/npm/v1/attestations/rolldown@1.3.1',
+      ]);
+    });
+
+    test('reads attestations without a provenance statement as no provenance', async () => {
+      unmarked({ status: 200, body: attestationsOf() });
+      await assertLeft(/a new name without provenance where its consumer's version has it/);
+    });
+
+    test("merges it when its attestations name its consumer's source repository", async () => {
+      unmarked({ status: 200, body: statementFrom('https://github.com/rolldown/rolldown') });
+      await assertMergesLine(
+        'each update is a minor or patch version, or a step named beside it lets it through: "rolldown" 1.2.15 → 1.3.1 (minor), "@rolldown/binding-wasm32-wasi" 1.3.1 (same-maintainers, rolldown/rolldown, under "rolldown" 1.2.15 → 1.3.1 (minor))',
+      );
+    });
+
+    test('leaves it to the release age when its attestations name another source repository', async () => {
+      unmarked({ status: 200, body: statementFrom('https://github.com/rolldown/other') });
+      await assertLeft(
+        /a new name of its consumer's maintainers from another source repository, rolldown\/other, public for 3 days/,
+      );
+    });
+
+    const refused: [string, Answer, string, RegExp][] = [
+      [
+        'a 5xx',
+        { status: 502, raw: 'Bad Gateway' },
+        'retry',
+        /the registry answered 502 to GET http:\/\/127\.0\.0\.1:\d+\/-\/npm\/v1\/attestations\/@rolldown%2fbinding-wasm32-wasi@1\.3\.1/,
+      ],
+      ['another status', { status: 403, raw: 'Forbidden' }, 'ask', /the registry answered 403/],
+      [
+        'a redirect',
+        { status: 302, location: 'https://example.com/attestations', raw: '' },
+        'ask',
+        /the registry answered 302/,
+      ],
+      [
+        'a statement of another version',
+        {
+          status: 200,
+          body: attestationsOf(
+            statementOf(
+              BINDING,
+              '1.3.1',
+              'https://github.com/rolldown/rolldown',
+              'pkg:npm/%40rolldown/binding-wasm32-wasi@1.3.0',
+            ),
+          ),
+        },
+        'ask',
+        /answered a statement whose subject is not pkg:npm\/%40rolldown\/binding-wasm32-wasi@1\.3\.1/,
+      ],
+      [
+        'two provenance statements',
+        {
+          status: 200,
+          body: attestationsOf(
+            ...[1, 2].map(() =>
+              statementOf(BINDING, '1.3.1', 'https://github.com/rolldown/rolldown', SUBJECT),
+            ),
+          ),
+        },
+        'ask',
+        /answered 2 SLSA provenance statements/,
+      ],
+    ];
+    for (const [name, answer, kind, reason] of refused) {
+      test(`refuses ${name} for its attestations, kind ${kind}`, async () => {
+        unmarked(answer);
+        await assertRefused(kind, reason);
+      });
+    }
+  });
+
   // The registry knows neither name, or only the consumer: the name is left out, and the pull
   // request waits with no refusal.
   const unknown: [string, () => void, string[]][] = [
@@ -2080,6 +2190,55 @@ describe('registryFactsOf, the time bounds', () => {
       assert.match(facts.reason, reason);
     });
   }
+
+  test('asks for a re-run when the attestations of a version its packument does not mark take longer than the bound', async () => {
+    publish('tinyps', ['tinylibs-a'], { '0.5.1': [3, null] });
+    registryAnswers.set('GET /-/npm/v1/attestations/tinyps@0.5.1', HANGS);
+    const facts = await registryFactsOf(registryUrl, READ, [], { request: 50, reads: 600_000 });
+    assert.ok(isRefusal(facts));
+    assert.equal(facts.kind, 'retry');
+    assert.match(
+      facts.reason,
+      /attestations\/tinyps@0\.5\.1 did not reach the registry or got no answer within 0\.05 s/,
+    );
+  });
+});
+
+describe('registryFactsOf, the provenance its facts hold', () => {
+  const TIMEOUT_MS = { request: 30_000, reads: 600_000 };
+  const integrityOf = (key: string) => packageOf(key).resolution.integrity;
+  // A publisher read of tinyps 0.5.2 beside its held 0.5.1.
+  const PUBLISHER_READ = {
+    name: 'tinyps',
+    version: '0.5.2',
+    integrity: integrityOf('tinyps@0.5.2'),
+    held: [{ version: '0.5.1', integrity: integrityOf('tinyps@0.5.1') }],
+  };
+  // The fields the facts hold of one version.
+  const fieldsOf = (facts: Awaited<ReturnType<typeof registryFactsOf>>, version: string) => {
+    assert.ok(isRefusal(facts) === false);
+    return Object.keys(facts['tinyps']?.versions[version] ?? {}).sort();
+  };
+
+  test('holds a repository, null for none, only for a version a read names', async () => {
+    publish('tinyps', ['tinylibs-a'], { '0.5.1': [3, null], '0.5.2': [3, null] });
+    const facts = await registryFactsOf(
+      registryUrl,
+      [{ name: 'tinyps', version: '0.5.1' }],
+      [PUBLISHER_READ],
+      TIMEOUT_MS,
+    );
+    assert.ok(isRefusal(facts) === false);
+    assert.equal(facts['tinyps']?.versions['0.5.1']?.repository, null);
+    assert.deepEqual(fieldsOf(facts, '0.5.2'), ['integrity', 'publishedAt']);
+  });
+
+  test('holds no repository for a version read for its release age alone', async () => {
+    publish('tinyps', ['tinylibs-a'], { '0.5.2': [3, null] });
+    registryAnswers.set('GET /tinyps/0.5.1', { status: 404, body: { error: 'Not found' } });
+    const facts = await registryFactsOf(registryUrl, [], [PUBLISHER_READ], TIMEOUT_MS);
+    assert.deepEqual(fieldsOf(facts, '0.5.2'), ['integrity', 'publishedAt']);
+  });
 });
 
 describe('verdictOf, the steps that let a dependency through', () => {
@@ -2182,6 +2341,14 @@ describe('verdictOf, the steps that let a dependency through', () => {
     entry.integrity = packageOf(`${name}@${version}`, 'republished').resolution.integrity;
     return copy;
   };
+  // The facts with one version whose provenance was not read.
+  const unread = (facts: RegistryFacts, name: string, version: string) => {
+    const copy = structuredClone(facts);
+    const entry = copy[name]?.versions[version];
+    assert.ok(entry);
+    delete entry.repository;
+    return copy;
+  };
 
   describe('held-version: a dependency at a version the parent holds', () => {
     test('lets a package that moves a patch start to depend on a held version', async () => {
@@ -2276,12 +2443,14 @@ describe('verdictOf, the steps that let a dependency through', () => {
       );
     });
 
-    // rolldown 1.2.15 → 1.3.1 starts to depend on its new binding, three days public.
+    // rolldown 1.2.15 → 1.3.1 starts to depend on its new binding, three days public; each
+    // version's provenance names `repository` and `binding`, none for null.
     const ROLLDOWN = 'rolldown/rolldown';
     const BINDING = '@rolldown/binding-wasm32-wasi';
     const rolldown = (
       repository: string | null,
       owners = ['rolldown-a', 'rolldown-b'],
+      binding: string | null = ROLLDOWN,
     ): [string, string, RegistryFacts] => [
       snapped(['rolldown@1.2.15'], { 'rolldown@1.2.15': {} }),
       snapped(['rolldown@1.3.1', `${BINDING}@1.3.1`], {
@@ -2292,9 +2461,20 @@ describe('verdictOf, the steps that let a dependency through', () => {
         ...served('rolldown', ['rolldown-a', 'rolldown-b', 'rolldown-c'], {
           '1.3.1': [3, repository],
         }),
-        ...served(BINDING, owners, { '1.3.1': [3, ROLLDOWN] }),
+        ...served(BINDING, owners, { '1.3.1': [3, binding] }),
       },
     ];
+
+    test("lets a new name without provenance through under a consumer's version without it", async () => {
+      const verdict = await verdictOn(...rolldown(null, undefined, null));
+      assert.equal(verdict.merge, true);
+      assert.deepEqual(verdict.merge && verdict.updates.at(-1), {
+        name: BINDING,
+        to: '1.3.1',
+        allowedBy: 'same-maintainers',
+        consumer: 'rolldown@1.3.1',
+      });
+    });
 
     test("lets a new name through whose provenance names its consumer's repository", async () => {
       const verdict = await verdictOn(...rolldown(ROLLDOWN));
@@ -2323,6 +2503,11 @@ describe('verdictOf, the steps that let a dependency through', () => {
         "a new name with provenance where its consumer's version has none",
       ],
       [
+        'no provenance where the consumer has it',
+        rolldown(ROLLDOWN, undefined, null)[2],
+        "a new name without provenance where its consumer's version has it",
+      ],
+      [
         "a maintainer outside the consumer's",
         rolldown(ROLLDOWN, ['rolldown-a', 'someone-else'])[2],
         'a new name of other maintainers',
@@ -2343,12 +2528,39 @@ describe('verdictOf, the steps that let a dependency through', () => {
             versionManifests: {},
           },
         },
-        "a new name with provenance whose consumer's version the check holds no registry facts of",
+        "a new name whose consumer's version the check holds no registry facts of",
+      ],
+      [
+        "no provenance, and the consumer's version missing from the facts",
+        {
+          ...rolldown(null, undefined, null)[2],
+          rolldown: {
+            maintainers: consumerFacts?.maintainers ?? [],
+            versions: {},
+            versionManifests: {},
+          },
+        },
+        "a new name whose consumer's version the check holds no registry facts of",
       ],
       [
         "the consumer's version served with another integrity than the lockfile's",
         republished(ROLLDOWN_FACTS, 'rolldown', '1.3.1'),
-        "a new name with provenance whose consumer's version the registry serves with another integrity than the lockfile's",
+        "a new name whose consumer's version the registry serves with another integrity than the lockfile's",
+      ],
+      [
+        "no provenance, and the consumer's version served with another integrity",
+        republished(rolldown(null, undefined, null)[2], 'rolldown', '1.3.1'),
+        "a new name whose consumer's version the registry serves with another integrity than the lockfile's",
+      ],
+      [
+        "no provenance, and the consumer's version whose provenance was not read",
+        unread(rolldown(null, undefined, null)[2], 'rolldown', '1.3.1'),
+        "a new name whose consumer's version the check holds no registry facts of",
+      ],
+      [
+        'its own provenance not read',
+        unread(rolldown(null, undefined, null)[2], BINDING, '1.3.1'),
+        'a new name whose provenance the check holds no registry facts of',
       ],
     ];
     for (const [name, registry, cause] of refused) {
@@ -2359,6 +2571,19 @@ describe('verdictOf, the steps that let a dependency through', () => {
         );
       });
     }
+
+    test("leaves a new name under a consumer's version whose provenance was not read to the release age, through updatesOf", async () => {
+      const facts = withVersionManifests(
+        ROLLDOWN_BEFORE,
+        ROLLDOWN_AFTER,
+        unread(rolldown(null, undefined, null)[2], 'rolldown', '1.3.1'),
+      );
+      const changes = [{ path: 'pnpm-lock.yaml', before: ROLLDOWN_BEFORE, after: ROLLDOWN_AFTER }];
+      assert.equal(
+        await updatesOf(changes, facts, NOW),
+        `"rolldown@1.3.1" starts to depend on "@rolldown/binding-wasm32-wasi" 1.3.1 in "pnpm-lock.yaml", a new name whose consumer's version the check holds no registry facts of, public for 3 days; it merges from 14 days on, with a later pull request`,
+      );
+    });
 
     // The facts as the reader leaves them when the registry does not know the consumer: no entry
     // of its name, its version manifests included, so verdictOf is asked without the version
@@ -2668,10 +2893,11 @@ describe('verdictOf, the steps that let a dependency through', () => {
   });
 
   describe('the versions the steps let through decide what reaches them', () => {
-    test('lets a major through that each package reaching it carries, and a new name under it', async () => {
-      // eslint and two packages beside it move minimatch 10.2.6 → 11.0.9, which starts to depend
-      // on a new name.
-      const GLOB = '@isaacs/nonrecursive-glob-match';
+    // eslint and two packages beside it move minimatch 10.2.6 → 11.0.9, with provenance, which
+    // starts to depend on a new name without provenance, as the registry serves both, `days`
+    // public.
+    const GLOB = '@isaacs/nonrecursive-glob-match';
+    const globChain = (days: number): [string, string, RegistryFacts] => {
       const before = snapped(
         [
           'eslint@10.14.0',
@@ -2702,18 +2928,30 @@ describe('verdictOf, the steps that let a dependency through', () => {
           [`${GLOB}@1.1.0`]: {},
         },
       );
-      const allowed = await allowedOn(before, after, {
-        ...served('minimatch', ['glob-owner'], {
-          '11.0.9': [20, 'isaacs/minimatch'],
-        }),
-        ...served(GLOB, ['glob-owner'], { '1.1.0': [5, null] }),
-      });
-      assert.deepEqual(allowed, [
+      return [
+        before,
+        after,
+        {
+          ...served('minimatch', ['glob-owner'], { '11.0.9': [20, 'isaacs/minimatch'] }),
+          ...served(GLOB, ['glob-owner'], { '1.1.0': [days, null] }),
+        },
+      ];
+    };
+
+    test('lets a major through that each package reaching it carries, and a new name under it', async () => {
+      assert.deepEqual(await allowedOn(...globChain(20)), [
         ['minimatch', 'consumer-move', 'eslint@10.15.0'],
-        [GLOB, 'same-maintainers', 'minimatch@11.0.9'],
+        [GLOB, 'release-age', 'minimatch@11.0.9'],
         ['minimatch', 'consumer-move', '@eslint/config-array@0.23.6'],
         ['minimatch', 'consumer-move', '@typescript-eslint/typescript-estree@8.74.0'],
       ]);
+    });
+
+    test('leaves a new name without provenance under a major with provenance to its release age', async () => {
+      assert.equal(
+        await reasonOn(...globChain(5)),
+        '"minimatch@11.0.9" starts to depend on "@isaacs/nonrecursive-glob-match" 1.1.0 in "pnpm-lock.yaml", a new name without provenance where its consumer\'s version has it, public for 5 days; it merges from 14 days on, with a later pull request',
+      );
     });
 
     test('lets new names through under a major a package carries', async () => {
