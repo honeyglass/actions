@@ -559,6 +559,24 @@ describe('setup', () => {
     });
   }
 
+  test('asks for a later run when GitHub answers 409 to the update of the configuration', async () => {
+    answerEarlier();
+    answerConfiguration([RECOMMENDED, listed(CREATED)]);
+    answers.set(`PATCH ${CONFIGURATIONS}/${CREATED}`, {
+      status: 409,
+      body: { message: 'Conflict' },
+    });
+    const result = await setup();
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout, '');
+    assert.deepEqual(refusalOf(result.stderr), { kind: 'retry', step: STEP });
+    assert.equal(requests.at(-1)?.key, `PATCH ${CONFIGURATIONS}/${CREATED}`);
+    assert.equal(
+      stateOf(result.stderr),
+      `Written before the failure: ${EARLIER}. A re-run of setup writes them all again.`,
+    );
+  });
+
   // Answers of GitHub that do not fit the schema of their request.
   const unfit: [string, string, Answer][] = [
     [

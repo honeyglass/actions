@@ -46,9 +46,9 @@ export const apiOf = (env, step) => {
 /**
  * The answer GitHub gives to `method` on `path`, checked by `schema`, or a refusal.
  *
- * A 5xx answer and a request that does not reach GitHub are the agent's to retry; any other answer
- * outside 2xx says the token or the settings of the repository or organization are wrong, which
- * the person decides.
+ * A 5xx answer, a 409 and a request that does not reach GitHub are the agent's to retry; any other
+ * answer outside 2xx says the token or the settings of the repository or organization are wrong,
+ * which the person decides.
  * A 204 answer has no body, which the schema reads as null.
  *
  * @param api - the base URL and the token
@@ -150,7 +150,9 @@ const answerRefusal = (step, reason, cause) => ({
 const statusRefusal = (step, method, url, { status, bytes }) => {
     const text = new TextDecoder().decode(bytes);
     const reason = `GitHub answered ${status} to ${method} ${url}`;
-    if (status >= 500)
+    // GitHub answers 409 while other work on the resource is in progress, as its docs say for a code
+    // security configuration, so a later run may pass.
+    if (status >= 500 || status === 409)
         return {
             kind: 'retry',
             step,

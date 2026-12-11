@@ -20,9 +20,9 @@ export declare const apiOf: (env: NodeJS.ProcessEnv, step: string) => Api | Refu
 /**
  * The answer GitHub gives to `method` on `path`, checked by `schema`, or a refusal.
  *
- * A 5xx answer and a request that does not reach GitHub are the agent's to retry; any other answer
- * outside 2xx says the token or the settings of the repository or organization are wrong, which
- * the person decides.
+ * A 5xx answer, a 409 and a request that does not reach GitHub are the agent's to retry; any other
+ * answer outside 2xx says the token or the settings of the repository or organization are wrong,
+ * which the person decides.
  * A 204 answer has no body, which the schema reads as null.
  *
  * @param api - the base URL and the token

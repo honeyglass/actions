@@ -457,6 +457,12 @@ describe('check', () => {
       /GitHub answered 502 to GET /,
     ],
     [
+      'asks for a re-run when the contents API answers a conflict',
+      () => ({ status: 409, raw: 'Conflict' }),
+      'retry',
+      /GitHub answered 409 to GET /,
+    ],
+    [
       'refuses a text that is no UTF-8',
       () => ({ status: 200, raw: Buffer.from([0x6c, 0xff, 0xfe]) }),
       'ask',
@@ -1272,6 +1278,15 @@ describe('setup', () => {
       requests.map(({ key }) => key),
       [`GET ${RULESETS}?includes_parents=false&per_page=100`, `PUT ${RULESETS}/26521479`],
     );
+  });
+
+  test('asks for a later run when GitHub answers a conflict to the ruleset', async () => {
+    answers.set(`GET ${RULESETS}?includes_parents=false&per_page=100`, { status: 200, body: [] });
+    answers.set(`POST ${RULESETS}`, { status: 409, body: { message: 'Conflict' } });
+    const result = await setup('checks (ubuntu-latest)');
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout, '');
+    assert.deepEqual(refusalOf(result.stderr), { kind: 'retry', step: STEP });
   });
 
   const refused: [string, string[]][] = [
