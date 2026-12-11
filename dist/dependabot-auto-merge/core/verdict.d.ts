@@ -13,6 +13,11 @@ export declare const ALLOWED_UPDATES: readonly string[];
  */
 export declare const ALLOWED_FILES: readonly string[];
 /**
+ * How many changed files the check asks GitHub for on one page, and the bound the verdict holds
+ * them to: a pull request with as many may hold more.
+ */
+export declare const FILES_PAGE = 100;
+/**
  * Merge when Dependabot opened the pull request against the default branch and pushed its head,
  * with one commit of its own that GitHub verified, that changes only manifests and lockfiles,
  * every version its lockfiles add moves a minor or patch version or a step of the rule in

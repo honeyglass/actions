@@ -2709,6 +2709,12 @@ const checkRun = (id: number, name: string, conclusion: string | null, app = ACT
   app: { id: app },
 });
 
+// GitHub's answer with the runs it lists and the number it counts, every run listed by default.
+const checkRuns = (runs: unknown[], total = runs.length) => ({
+  total_count: total,
+  check_runs: runs,
+});
+
 const TWO_REQUIRED = [
   {
     type: 'required_status_checks',
@@ -2725,16 +2731,14 @@ describe('wait', () => {
   test('passes once every required check finished with a passing conclusion', async () => {
     answers.set(RULES, { status: 200, body: TWO_REQUIRED });
     answers.set(CHECK_RUNS, [
-      { status: 200, body: { check_runs: [checkRun(1, 'checks (ubuntu-latest)', null)] } },
+      { status: 200, body: checkRuns([checkRun(1, 'checks (ubuntu-latest)', null)]) },
       {
         status: 200,
-        body: {
-          check_runs: [
-            checkRun(2, 'checks (ubuntu-latest)', 'success'),
-            checkRun(3, 'skill', 'skipped'),
-            checkRun(4, 'merge', null),
-          ],
-        },
+        body: checkRuns([
+          checkRun(2, 'checks (ubuntu-latest)', 'success'),
+          checkRun(3, 'skill', 'skipped'),
+          checkRun(4, 'merge', null),
+        ]),
       },
     ]);
     const result = await wait();
@@ -2747,9 +2751,10 @@ describe('wait', () => {
     answers.set(RULES, { status: 200, body: TWO_REQUIRED });
     answers.set(CHECK_RUNS, {
       status: 200,
-      body: {
-        check_runs: [checkRun(2, 'checks (ubuntu-latest)', 'failure'), checkRun(3, 'skill', null)],
-      },
+      body: checkRuns([
+        checkRun(2, 'checks (ubuntu-latest)', 'failure'),
+        checkRun(3, 'skill', null),
+      ]),
     });
     const result = await wait();
     assert.equal(result.status, 0, result.stderr);
@@ -2764,22 +2769,53 @@ describe('wait', () => {
     answers.set(RULES, { status: 200, body: REQUIRED_CHECKS });
     answers.set(CHECK_RUNS, {
       status: 200,
-      body: {
-        check_runs: [
-          checkRun(9, 'checks (ubuntu-latest)', 'success'),
-          checkRun(5, 'checks (ubuntu-latest)', 'failure'),
-        ],
-      },
+      body: checkRuns([
+        checkRun(9, 'checks (ubuntu-latest)', 'success'),
+        checkRun(5, 'checks (ubuntu-latest)', 'failure'),
+      ]),
     });
     const result = await wait();
     assert.equal(result.output, 'passed=true\n');
   });
 
+  // A page that does not hold every run GitHub counts: the required check's older success on it,
+  // its newer failure behind it.
+  const cut: [string, unknown[], number][] = [
+    [
+      'a full page of 100 of 101 runs',
+      [
+        checkRun(2, 'checks (ubuntu-latest)', 'success'),
+        ...Array.from({ length: 99 }, (_, index) =>
+          checkRun(100 + index, `lint ${index}`, 'success'),
+        ),
+      ],
+      101,
+    ],
+    ['a page of 1 of 2 runs', [checkRun(2, 'checks (ubuntu-latest)', 'success')], 2],
+  ];
+  for (const [name, runs, total] of cut) {
+    test(`refuses ${name} before it judges the checks, and writes no merge`, async () => {
+      answers.set(RULES, { status: 200, body: REQUIRED_CHECKS });
+      answers.set(CHECK_RUNS, { status: 200, body: checkRuns(runs, total) });
+      const result = await wait();
+      assert.equal(result.status, 2);
+      assert.equal(result.output, '');
+      assert.equal(result.stdout, '');
+      assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+      const found = readRefusal(result.stderr.split('\n').slice(1, -2).join('\n'));
+      assert.equal(
+        found?.reason,
+        `GitHub counts ${total} check runs of the commit ${HEAD} but listed ${runs.length}, so a newer run of a required check may stand on a later page`,
+      );
+      assert.equal(found?.state, 'Nothing was merged.');
+    });
+  }
+
   test('refuses once the time runs out, as a check of another app does not count', async () => {
     answers.set(RULES, { status: 200, body: REQUIRED_CHECKS });
     answers.set(CHECK_RUNS, {
       status: 200,
-      body: { check_runs: [checkRun(2, 'checks (ubuntu-latest)', 'success', 99)] },
+      body: checkRuns([checkRun(2, 'checks (ubuntu-latest)', 'success', 99)]),
     });
     const result = await wait('--timeout-ms', '50');
     assert.equal(result.status, 2);

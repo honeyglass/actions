@@ -7,7 +7,7 @@
  */
 import { isRefusal } from '@honeyglass/utils/ts';
 import { landing } from "../../supply-check/core/paths.js";
-import { pullRequestFault, registryReadsOf, verdictOf } from "../core/verdict.js";
+import { FILES_PAGE, pullRequestFault, registryReadsOf, verdictOf } from "../core/verdict.js";
 import { FETCH_MS, requested, requestedText } from "./github.js";
 import { CommitsSchema, FilesSchema } from "./github.schema.js";
 import { registryFactsOf } from "./registry.js";
@@ -103,9 +103,10 @@ const commitsOf = async (api, repository, number) => {
         parents: parents.map(parent => parent.sha),
     }));
 };
-// The pull request's changed files as the verdict reads them, from GitHub's first page.
+// The pull request's changed files as the verdict reads them, from GitHub's first page, whose size
+// the verdict holds them to.
 const filesOf = async (api, repository, number) => {
-    const path = `/repos/${repository}/pulls/${number}/files?per_page=100`;
+    const path = `/repos/${repository}/pulls/${number}/files?per_page=${FILES_PAGE}`;
     const files = await requested(api, 'GET', path, FilesSchema);
     if (isRefusal(files))
         return files;

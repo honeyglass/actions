@@ -8,7 +8,7 @@
 import { isRefusal } from '@honeyglass/utils/ts';
 import type { Refusal } from '@honeyglass/utils/ts';
 import { landing } from '../../supply-check/core/paths.ts';
-import { pullRequestFault, registryReadsOf, verdictOf } from '../core/verdict.ts';
+import { FILES_PAGE, pullRequestFault, registryReadsOf, verdictOf } from '../core/verdict.ts';
 import type { ChangedFile, ChangedFileContent, Commit, Verdict } from '../types.ts';
 import { FETCH_MS, requested, requestedText } from './github.ts';
 import type { Api } from './github.ts';
@@ -120,13 +120,14 @@ const commitsOf = async (
   }));
 };
 
-// The pull request's changed files as the verdict reads them, from GitHub's first page.
+// The pull request's changed files as the verdict reads them, from GitHub's first page, whose size
+// the verdict holds them to.
 const filesOf = async (
   api: Api,
   repository: string,
   number: number,
 ): Promise<ChangedFile[] | Refusal> => {
-  const path = `/repos/${repository}/pulls/${number}/files?per_page=100`;
+  const path = `/repos/${repository}/pulls/${number}/files?per_page=${FILES_PAGE}`;
   const files = await requested(api, 'GET', path, FilesSchema);
   if (isRefusal(files)) return files;
   return files.map(({ filename, status }) => ({ path: filename, status }));

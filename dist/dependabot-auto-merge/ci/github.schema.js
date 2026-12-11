@@ -4,7 +4,8 @@
  * EventSchema: the pull request event, for the fields the verdict decides by.
  * CommitsSchema, FilesSchema: the commits and the changed files of a pull request.
  * BranchRulesSchema: the rules in force on a branch, with the checks a status check rule requires.
- * CheckRunsSchema: the check runs of a commit, each with its app, state and outcome.
+ * CheckRunsSchema: a page of the check runs of a commit, each with its app, state and outcome, and
+ * how many GitHub counts in all.
  * PullRequestsSchema, WorkflowRunsSchema: a page of the open pull requests, and of a commit's
  * workflow runs, for the fields the rerun workflow decides by; titles and texts are dropped.
  * Event: the event as the schema leaves it.
@@ -36,6 +37,7 @@ export const BranchRulesSchema = z.array(z.object({
         .optional(),
 }));
 export const CheckRunsSchema = z.object({
+    total_count: z.number().int(),
     check_runs: z.array(z.object({
         id: z.number().int(),
         name: z.string(),

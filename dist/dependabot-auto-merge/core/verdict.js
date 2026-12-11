@@ -4,6 +4,7 @@
  * DEPENDABOT: the GitHub login of Dependabot.
  * ALLOWED_UPDATES: the update types that merge without the person.
  * ALLOWED_FILES: the file names a pull request may change and still merge without the person.
+ * FILES_PAGE: the page size of the changed files, which a pull request must stay below.
  * verdictOf: merge, or the first reason the pull request is left to the person.
  * registryReadsOf: the package names and versions whose registry facts the verdict judges by.
  * pullRequestFault: the first such reason that the texts of its files take no part in.
@@ -35,8 +36,11 @@ export const ALLOWED_UPDATES = [
  * changes a workflow, which then runs in the very CI that gates it, so it waits for the person.
  */
 export const ALLOWED_FILES = ['package.json', 'pnpm-lock.yaml'];
-// GitHub lists at most this many files on one page; a pull request with as many may hold more.
-const FILES_PAGE = 100;
+/**
+ * How many changed files the check asks GitHub for on one page, and the bound the verdict holds
+ * them to: a pull request with as many may hold more.
+ */
+export const FILES_PAGE = 100;
 /**
  * Merge when Dependabot opened the pull request against the default branch and pushed its head,
  * with one commit of its own that GitHub verified, that changes only manifests and lockfiles,

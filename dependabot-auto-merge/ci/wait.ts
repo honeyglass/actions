@@ -26,7 +26,9 @@ export type Timing = { intervalMs: number; timeoutMs: number };
 /**
  * Asks GitHub for the head commit's check runs until every required check finished or one failed.
  *
- * A wait that runs out of time is a refusal, so the job fails and nothing merges.
+ * A wait that runs out of time is a refusal, so the job fails and nothing merges. So is a page
+ * that does not hold every check run GitHub counts, as the newest run of a required check may
+ * stand on a later page.
  *
  * @param api - the base URL and the job's token
  * @param repository - the repository as owner/name
@@ -62,6 +64,9 @@ const checkRunsOf = async (
   const path = `/repos/${repository}/commits/${sha}/check-runs?filter=latest&per_page=100`;
   const answer = await requested(api, 'GET', path, CheckRunsSchema);
   if (isRefusal(answer)) return answer;
+  // The runs count as whole only when the page holds every run GitHub counts.
+  if (answer.total_count !== answer.check_runs.length)
+    return cutRefusal(sha, answer.total_count, answer.check_runs.length);
   return answer.check_runs.map(({ id, name, status, conclusion, app }) => ({
     id,
     name,
@@ -70,6 +75,16 @@ const checkRunsOf = async (
     appId: app?.id ?? null,
   }));
 };
+
+// The person's to look at: GitHub counts more or fewer check runs than it listed, so the newest run
+// of a required check may stand on a later page, behind an older one that passed.
+const cutRefusal = (sha: string, total: number, listed: number): Refusal => ({
+  kind: 'ask',
+  step: STEP,
+  reason: `GitHub counts ${total} check runs of the commit ${sha} but listed ${listed}, so a newer run of a required check may stand on a later page`,
+  next: `ask the person to look at why the commit has ${total} check runs`,
+  state: 'Nothing was merged.',
+});
 
 const lateRefusal = (waitingFor: string[], { timeoutMs }: Timing): Refusal => ({
   kind: 'retry',

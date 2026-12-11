@@ -10,7 +10,9 @@ export type Timing = {
 /**
  * Asks GitHub for the head commit's check runs until every required check finished or one failed.
  *
- * A wait that runs out of time is a refusal, so the job fails and nothing merges.
+ * A wait that runs out of time is a refusal, so the job fails and nothing merges. So is a page
+ * that does not hold every check run GitHub counts, as the newest run of a required check may
+ * stand on a later page.
  *
  * @param api - the base URL and the job's token
  * @param repository - the repository as owner/name
