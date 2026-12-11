@@ -677,6 +677,36 @@ describe('check', () => {
     });
   }
 
+  // GitHub documents a 302 for a contents read; a 307 is a second redirect of the same cause.
+  for (const status of [302, 307])
+    test(`leaves a contents read answered ${status} to the person, and follows it not`, async () => {
+      const elsewhere = `/repos/${REPOSITORY}/contents/elsewhere`;
+      answers.set(COMMITS, { status: 200, body: [commit()] });
+      answers.set(contents('pnpm-lock.yaml', HEAD), {
+        status,
+        location: elsewhere,
+        body: { message: 'Found' },
+      });
+      answers.set(`GET ${elsewhere}`, { status: 200, raw: ROOT_LOCK_AFTER });
+      const result = await check();
+      assert.equal(result.status, 2);
+      assert.equal(result.output, '');
+      assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+      const found = readRefusal(result.stderr.split('\n').slice(1, -2).join('\n'));
+      assert.equal(
+        found?.reason,
+        `GitHub answered ${status} to GET ${apiUrl}${contents('pnpm-lock.yaml', HEAD).slice(4)}, a redirect to "${elsewhere}" that the program does not follow with the token`,
+      );
+      assert.equal(
+        found?.next,
+        'ask the person to look at the redirect, which the program does not follow with the token',
+      );
+      assert.equal(
+        requests.some(({ key }) => key === `GET ${elsewhere}`),
+        false,
+      );
+    });
+
   test('reads a text of exactly the largest size GitHub serves', async () => {
     const head = Buffer.alloc(100 * 1024 * 1024, 0x20);
     head.write(lockDocument(['foo@1.2.4']));

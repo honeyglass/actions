@@ -98,6 +98,10 @@ through the API the head commit the check judged, so a commit pushed since does 
 deletes the pull request's branch under `dependabot/`, as Dependabot leaves some behind.
 [`merge.sh`](merge/merge.sh) does both requests with `gh` alone.
 
+The program's requests to GitHub's API follow no redirect, as its registry reads do. A contents
+read answered 302, and a repository read answered 301, as a renamed or transferred repository
+answers, fail the job for the person instead of being followed with the token.
+
 > [!WARNING]
 > GitHub's auto-merge never uses the merge app's bypass, so it would wait for ever. The check job
 > waits for the checks itself instead, up to 30 minutes, and runs as long as the CI it waits for.

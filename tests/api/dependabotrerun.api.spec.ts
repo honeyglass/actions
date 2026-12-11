@@ -341,8 +341,9 @@ describe('rerunsOf', () => {
   });
 });
 
-// What the fake answers a request, by method and path, and every request it got.
-type Answer = { status: number; body: unknown };
+// What the fake answers a request, by method and path, and every request it got. An answer with
+// location is a redirect.
+type Answer = { status: number; body: unknown; location?: string };
 type Request = { key: string; authorization: string | undefined };
 const answers = new Map<string, Answer>();
 const requests: Request[] = [];
@@ -353,7 +354,8 @@ const server = createServer((request, response) => {
     const key = `${request.method} ${request.url}`;
     requests.push({ key, authorization: request.headers.authorization });
     const answer = answers.get(key) ?? { status: 404, body: { message: 'Not Found' } };
-    response.writeHead(answer.status, { 'content-type': 'application/json' });
+    const location = answer.location === undefined ? {} : { location: answer.location };
+    response.writeHead(answer.status, { 'content-type': 'application/json', ...location });
     response.end(JSON.stringify(answer.body));
   });
 });
@@ -894,6 +896,53 @@ describe('find-reruns', () => {
           reason,
         );
     });
+
+  // A redirect is the person's and is not followed: the 301 GitHub documents for the repository's
+  // read, as a renamed or transferred repository answers, and a 307 of the list.
+  test('leaves a redirect of the repository to the person, and follows it not', async () => {
+    answers.clear();
+    answers.set(REPOSITORY_KEY, { status: 301, body: {}, location: '/repositories/1' });
+    answers.set('GET /repositories/1', { status: 200, body: { visibility: 'private' } });
+    const result = await findReruns();
+    assert.equal(result.status, 2);
+    assert.equal(result.output, '');
+    assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+    const found = readRefusal(result.stderr.split('\n').slice(1, -2).join('\n'));
+    assert.match(
+      found?.reason ?? '',
+      /^GitHub answered 301 to GET .*, a redirect to "\/repositories\/1" that the program does not follow with the token$/,
+    );
+    assert.equal(
+      found?.next,
+      'ask the person whether the repository was renamed or transferred, and to name it by its current name',
+    );
+    assert.deepEqual(
+      requests.map(({ key }) => key),
+      [REPOSITORY_KEY],
+    );
+  });
+
+  test('leaves a redirect of the list to the person, and follows it not', async () => {
+    answers.clear();
+    fitting('public');
+    const elsewhere = '/repositories/1/pulls?state=open&per_page=100&page=1';
+    answers.set(pullsKey(), { status: 307, body: {}, location: elsewhere });
+    answers.set(`GET ${elsewhere}`, { status: 200, body: [] });
+    const result = await findReruns();
+    assert.equal(result.status, 2);
+    assert.equal(result.output, '');
+    assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+    const found = readRefusal(result.stderr.split('\n').slice(1, -2).join('\n'));
+    assert.match(found?.reason ?? '', /^GitHub answered 307 to GET .*, a redirect to ".*" that/);
+    assert.equal(
+      found?.next,
+      'ask the person to look at the redirect, which the program does not follow with the token',
+    );
+    assert.deepEqual(
+      requests.map(({ key }) => key),
+      [...CHECKED, pullsKey()],
+    );
+  });
 
   const misplaced: [string, Record<string, string>, string[]][] = [
     ['a job without an output file', { GITHUB_OUTPUT: '' }, []],

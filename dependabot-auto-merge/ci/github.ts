@@ -12,7 +12,8 @@
  *
  * The API's base URL comes from GITHUB_API_URL, which GitHub's runner sets, so a test can point
  * the program at a server of its own. The program organization makes its requests through it too,
- * and each refusal names the step of the program that asked.
+ * and each refusal names the step of the program that asked. No request follows a redirect, so the
+ * token goes to the address asked alone, and only its answer counts.
  *
  * @example const commits = await requested(api, 'GET', `/repos/${repository}/pulls/7/commits`, CommitsSchema)
  */
@@ -68,7 +69,8 @@ export const apiOf = (env: NodeJS.ProcessEnv, step: string): Api | Refusal => {
  *
  * A 5xx answer, a 409, an answer of GitHub's rate limit and a request that does not reach GitHub
  * are the agent's to retry; any other answer outside 2xx says the token or the settings of the
- * repository or organization are wrong, which the person decides.
+ * repository or organization are wrong, which the person decides. A redirect is such an answer,
+ * not followed.
  * An answer with no body, a 204 or the 202 GitHub may send to an attach, reads as null, so the
  * schema still decides whether the caller needed one.
  *
@@ -159,9 +161,11 @@ const answerOf = async (
   accept: string,
   body?: unknown,
 ): Promise<Answer | Refusal> => {
+  // A redirect is an answer, never followed: the token goes to the address asked alone.
   const init = {
     method,
     headers: headersOf(api.token, accept),
+    redirect: 'manual' as const,
     signal: AbortSignal.timeout(FETCH_MS),
   };
   const sent = body === undefined ? init : { ...init, body: JSON.stringify(body) };
@@ -240,6 +244,22 @@ const statusRefusal = (
       next: `re-run the job ${resetOf(headers)}`,
       cause: text,
     };
+  // GitHub's description documents a 302 for a contents read and a 301 for a repository read, as a
+  // renamed or transferred repository answers; neither is followed with the token.
+  if (status >= 300 && status < 400) {
+    const location = headers['location'];
+    const to = location === undefined ? '' : ` to ${quoted(location)}`;
+    return {
+      kind: 'ask',
+      step,
+      reason: `${reason}, a redirect${to} that the program does not follow with the token`,
+      next:
+        status === 301
+          ? 'ask the person whether the repository was renamed or transferred, and to name it by its current name'
+          : 'ask the person to look at the redirect, which the program does not follow with the token',
+      cause: text,
+    };
+  }
   // GitHub answers 409 while other work on the resource is in progress, as its docs say for a code
   // security configuration, so a later run may pass.
   if (status >= 500 || status === 409)
