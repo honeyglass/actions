@@ -267,6 +267,83 @@ describe('setup', () => {
     );
   });
 
+  // The organization's rulesets on one page, 'main: only the person' among them: 99 or fewer leave
+  // the list whole, a full page of 100 may hide one of the names on the next page.
+  const rulesetPage = (count: number) => [
+    { id: 7, name: 'main: only the person' },
+    ...Array.from({ length: count - 1 }, (_, index) => ({
+      id: 100 + index,
+      name: `team ${index}`,
+    })),
+  ];
+
+  test('replaces and creates its rulesets beside 98 others', async () => {
+    answers.set(LIST, { status: 200, body: rulesetPage(99) });
+    answers.set(`PUT ${RULESETS}/7`, { status: 200, body: { id: 7, name: 'any' } });
+    answers.set(`POST ${RULESETS}`, { status: 201, body: { id: 9, name: 'any' } });
+    answerActions();
+    answerConfiguration();
+    const result = await setup();
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(result.stdout.trim().split('\n').slice(0, 2), [
+      'honeyglass: ruleset "main: only the person" replaced',
+      'honeyglass: ruleset "tags: only the person" created',
+    ]);
+    assert.deepEqual(requests.map(({ key }) => key).slice(0, 3), [
+      LIST,
+      `PUT ${RULESETS}/7`,
+      `POST ${RULESETS}`,
+    ]);
+  });
+
+  test('refuses a full page of 100 rulesets before it writes anything', async () => {
+    answers.set(LIST, { status: 200, body: rulesetPage(100) });
+    answers.set(`PUT ${RULESETS}/7`, { status: 200, body: { id: 7, name: 'any' } });
+    answers.set(`POST ${RULESETS}`, { status: 201, body: { id: 9, name: 'any' } });
+    answerActions();
+    answerConfiguration();
+    const result = await setup();
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout, '');
+    assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+    assert.equal(
+      reasonOf(result.stderr),
+      'GitHub lists 100 rulesets of honeyglass, a full page of 100, so one named "main: only the person" or "tags: only the person" may stand on a later page',
+    );
+    assert.equal(stateOf(result.stderr), 'Nothing was written.');
+    assert.deepEqual(
+      requests.map(({ key }) => key),
+      [LIST],
+    );
+  });
+
+  test('refuses two rulesets of a name it writes before it writes anything', async () => {
+    answers.set(LIST, {
+      status: 200,
+      body: [
+        { id: 7, name: 'main: only the person' },
+        { id: 8, name: 'tags: only the person' },
+        { id: 9, name: 'tags: only the person' },
+      ],
+    });
+    answers.set(`PUT ${RULESETS}/7`, { status: 200, body: { id: 7, name: 'any' } });
+    answerActions();
+    answerConfiguration();
+    const result = await setup();
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout, '');
+    assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+    assert.equal(
+      reasonOf(result.stderr),
+      'GitHub lists 2 rulesets of honeyglass named "tags: only the person", and setup writes a single one of each name',
+    );
+    assert.equal(stateOf(result.stderr), 'Nothing was written.');
+    assert.deepEqual(
+      requests.map(({ key }) => key),
+      [LIST],
+    );
+  });
+
   test('lets the workflow token only read and GitHub Actions open or approve no pull request', async () => {
     answers.set(LIST, { status: 200, body: [] });
     answers.set(`POST ${RULESETS}`, { status: 201, body: { id: 1, name: 'any' } });

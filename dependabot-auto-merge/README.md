@@ -288,10 +288,12 @@ GITHUB_TOKEN=$(gh auth token) node dist/dependabot-auto-merge/ci/index.js \
   setup honeyglass/oriko -- 'checks (ubuntu-latest)'
 ```
 
-It creates the ruleset `main: required checks`, or replaces the one of that name. Each check is
-named as GitHub names the job, with its matrix values, and binds to the GitHub Actions app, so a
-status another app reports under the same name does not count. The merge app's bypass comes from
-the organization's ruleset, which [`organization`](../organization/README.md) writes once for every
+It creates the ruleset `main: required checks`, or replaces the one of that name, and refuses to
+write it when two rulesets of the repository carry that name, or GitHub lists a full page of 100
+rulesets of the repository, behind which one of that name may stand. Each check is named as GitHub
+names the job, with its matrix values, and binds to the GitHub Actions app, so a status another
+app reports under the same name does not count. The merge app's bypass comes from the
+organization's ruleset, which [`organization`](../organization/README.md) writes once for every
 repository.
 
 > [!WARNING]

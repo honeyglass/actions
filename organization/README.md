@@ -101,12 +101,14 @@ honeyglass: code security configuration "dependabot: alerts and security updates
 honeyglass: code security configuration "dependabot: alerts and security updates" default for new repositories
 ```
 
-It creates a ruleset, or replaces the one of the same name, so each name has one writer. It creates
-the code security configuration, or updates the one of the same name with every field it sends,
-and refuses to write it when two carry the name, the one that does is GitHub's or the enterprise's,
-or GitHub lists a full page of 100 configurations, behind which one of the name may stand. A refusal
-stops at the request GitHub refused and names the settings written before it; the ones after it
-were not written, and a run of `setup` writes them all again.
+It creates a ruleset, or replaces the one of the same name, so each name has one writer, and
+refuses to write any when two rulesets carry a name it writes, or GitHub lists a full page of 100
+rulesets, behind which one of such a name may stand. It creates the code security configuration,
+or updates the one of the same name with every field it sends, and refuses to write it when two
+carry the name, the one that does is GitHub's or the enterprise's, or GitHub lists a full page of
+100 configurations, behind which one of the name may stand. A refusal stops `setup` at the request
+GitHub refused, or at a check of its own before a write, and names the settings written before it;
+the ones after it were not written, and a run of `setup` writes them all again.
 
 > [!WARNING]
 > Two settings break workflows that are not ready for them, so the first run waits until:

@@ -6,6 +6,10 @@ import type { Ruleset } from '../types.ts';
  *
  * The list reads the owner's own rulesets only: a repository's list leaves out its
  * organization's, so a ruleset of the organization is never replaced from a repository.
+ * The list counts as whole only with fewer rulesets than a page holds; a full page is the
+ * person's to clear before anything is written. A name is created when no ruleset carries it and
+ * replaced when exactly one does; two or more are the person's to clear, also before anything is
+ * written.
  * A refusal stops at the step that failed and names, as its state, the rulesets written before.
  *
  * @param api - the base URL and a token of an admin of the owner

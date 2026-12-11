@@ -2945,6 +2945,75 @@ describe('setup', () => {
     );
   });
 
+  // The repository's rulesets on one page, 'main: required checks' among them: 99 or fewer leave
+  // the list whole, a full page of 100 may hide the name on the next page.
+  const rulesetPage = (count: number) => [
+    { id: 26521479, name: 'main: required checks' },
+    ...Array.from({ length: count - 1 }, (_, index) => ({
+      id: 100 + index,
+      name: `team ${index}`,
+    })),
+  ];
+
+  test('replaces its ruleset beside 98 others', async () => {
+    answers.set(`GET ${RULESETS}?includes_parents=false&per_page=100`, {
+      status: 200,
+      body: rulesetPage(99),
+    });
+    answers.set(`PUT ${RULESETS}/26521479`, { status: 200, body: { id: 26521479, name: 'any' } });
+    const result = await setup('checks (ubuntu-latest)');
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, 'honeyglass/oriko: ruleset "main: required checks" replaced\n');
+  });
+
+  test('refuses a full page of 100 rulesets before it writes anything', async () => {
+    answers.set(`GET ${RULESETS}?includes_parents=false&per_page=100`, {
+      status: 200,
+      body: rulesetPage(100),
+    });
+    answers.set(`PUT ${RULESETS}/26521479`, { status: 200, body: { id: 26521479, name: 'any' } });
+    answers.set(`POST ${RULESETS}`, { status: 201, body: { id: 1, name: 'any' } });
+    const result = await setup('checks (ubuntu-latest)');
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout, '');
+    assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+    const found = readRefusal(result.stderr.split('\n').slice(1, -2).join('\n'));
+    assert.equal(
+      found?.reason,
+      'GitHub lists 100 rulesets of honeyglass/oriko, a full page of 100, so one named "main: required checks" may stand on a later page',
+    );
+    assert.equal(found?.state, 'Nothing was written.');
+    assert.deepEqual(
+      requests.map(({ key }) => key),
+      [`GET ${RULESETS}?includes_parents=false&per_page=100`],
+    );
+  });
+
+  test('refuses two rulesets of its name before it writes anything', async () => {
+    answers.set(`GET ${RULESETS}?includes_parents=false&per_page=100`, {
+      status: 200,
+      body: [
+        { id: 26521479, name: 'main: required checks' },
+        { id: 26521480, name: 'main: required checks' },
+      ],
+    });
+    answers.set(`PUT ${RULESETS}/26521479`, { status: 200, body: { id: 26521479, name: 'any' } });
+    const result = await setup('checks (ubuntu-latest)');
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout, '');
+    assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+    const found = readRefusal(result.stderr.split('\n').slice(1, -2).join('\n'));
+    assert.equal(
+      found?.reason,
+      'GitHub lists 2 rulesets of honeyglass/oriko named "main: required checks", and setup writes a single one of each name',
+    );
+    assert.equal(found?.state, 'Nothing was written.');
+    assert.deepEqual(
+      requests.map(({ key }) => key),
+      [`GET ${RULESETS}?includes_parents=false&per_page=100`],
+    );
+  });
+
   test('asks for a later run when GitHub answers a conflict to the ruleset', async () => {
     answers.set(`GET ${RULESETS}?includes_parents=false&per_page=100`, { status: 200, body: [] });
     answers.set(`POST ${RULESETS}`, { status: 409, body: { message: 'Conflict' } });
