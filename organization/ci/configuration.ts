@@ -28,10 +28,8 @@ const NOT_SET = 'not_set';
 
 /**
  * Dependabot alerts and security updates, with the dependency graph they read, enabled and
- * enforced; every other feature not set. A field left out keeps its value on an update, so the
- * body names every feature GitHub takes a not set for. `advanced_security` knows no not set and
- * is left out, so GitHub creates it `disabled` and no run restores it; `code_security` and
- * `secret_protection` stand for it.
+ * enforced; GitHub Advanced Security disabled; every other feature not set. A field left out keeps
+ * its value on an update, so the body names every feature, and a run restores one changed by hand.
  */
 const CONFIGURATION = {
   name: NAME,
@@ -40,6 +38,9 @@ const CONFIGURATION = {
   dependency_graph: 'enabled',
   dependabot_alerts: 'enabled',
   dependabot_security_updates: 'enabled',
+  // It knows no not set; disabled is the value GitHub creates it with. GitHub's docs do not say
+  // how it combines with code_security and secret_protection, sent as not set below.
+  advanced_security: 'disabled',
   dependency_graph_autosubmit_action: NOT_SET,
   dependabot_reachability: NOT_SET,
   dependabot_delegated_alert_dismissal: NOT_SET,
@@ -72,6 +73,7 @@ const REQUIRED: ReadonlySet<string> = new Set<keyof typeof CONFIGURATION>([
   'dependency_graph',
   'dependabot_alerts',
   'dependabot_security_updates',
+  'advanced_security',
   'enforcement',
 ]);
 
