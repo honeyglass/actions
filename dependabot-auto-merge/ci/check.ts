@@ -46,7 +46,8 @@ export const checked = async (
   const isRead = pullRequestFault(pullRequest, commits, files) === undefined;
   const changes = isRead ? await changesOf(api, repository, commits, files) : [];
   if (isRefusal(changes)) return changes;
-  const verdict = await verdictOf(pullRequest, commits, files, changes);
+  // No registry facts are read, so a name new to a lockfile is left to the person.
+  const verdict = await verdictOf(pullRequest, commits, files, changes, {}, Date.now());
   if (verdict.merge === false) return verdict;
   const required = await requiredChecksOf(api, repository, pullRequest.base);
   return isRefusal(required) ? required : verdict;

@@ -5,21 +5,27 @@
  * ALLOWED_UPDATES: the update types that merge without the person.
  * ALLOWED_FILES: the file names a pull request may change and still merge without the person.
  * verdictOf: merge, or the first reason the pull request is left to the person.
+ * registryReadsOf: the package names and versions whose registry facts the verdict judges by.
  * pullRequestFault: the first such reason that the texts of its files take no part in.
  *
  * Everything the lists do not name is left to the person: another author or sender, another target
  * branch, a second commit, a commit GitHub did not verify, a file beside the manifests and the
- * lockfile, a commit with another number of parents than one, a major version, a version or
- * lockfile change the rule of './lockfile.ts' does not name, a package.json change beyond the
- * values its lockfile records.
+ * lockfile, a commit with another number of parents than one, a major version no step of the rule
+ * of './lockfile.ts' lets through, a version or lockfile change that rule does not name, a
+ * package.json change beyond the values its lockfile records.
  *
- * @example const verdict = await verdictOf(pullRequest, commits, files, changes)
+ * @example const verdict = await verdictOf(pullRequest, commits, files, changes, registry, Date.now())
  */
 import { quoted, shown } from '@honeyglass/utils/ts';
-import { updatesOf } from "./lockfile.js";
+import { firstPassOf, updatesOf } from "./lockfile.js";
 import { manifestFault } from "./manifest.js";
 export const DEPENDABOT = 'dependabot[bot]';
-/** Minor and patch versions, as the lockfile shows them; a major one waits for the person. */
+/**
+ * Minor and patch versions, as the lockfile shows them. Any other update waits for the person,
+ * unless a step of './lockfile.ts' let it through: a sub-dependency's move outside `^from`, a 0.x
+ * minor and a 0.0.x move among them, under a package whose own move is a minor or patch or one a
+ * step let through.
+ */
 export const ALLOWED_UPDATES = [
     'version-update:semver-minor',
     'version-update:semver-patch',
@@ -34,43 +40,86 @@ const FILES_PAGE = 100;
 /**
  * Merge when Dependabot opened the pull request against the default branch and pushed its head,
  * with one commit of its own that GitHub verified, that changes only manifests and lockfiles,
- * every version its lockfiles add moves a minor or patch version, and each package.json changes
- * only the values its lockfile records.
+ * every version its lockfiles add moves a minor or patch version or a step of the rule in
+ * './lockfile.ts' lets it through, and each package.json changes only the values its lockfile
+ * records.
  *
  * The author of a commit is the email its writer chose, so the sender of the event, whom GitHub
  * names, decides who pushed. Dependabot writes one commit and replaces it on a rebase, so a
  * second commit is someone else's. The commit must be the head the event names, so the merge
  * merges the commit judged here. Its one parent is the state the texts of `changes` start from.
  *
+ * The verdict comes in two passes. The first lets each new name an accepted consumer starts to
+ * depend on through; when it leaves the pull request to the person, that verdict and its reason
+ * stand. Else the second judges those names by the registry's facts at the moment `now`.
+ *
  * @param pullRequest - the pull request as the event names it
  * @param commits - its commits, as GitHub's API lists them
  * @param files - its changed files, as GitHub's API lists them
  * @param changes - each changed file's text at the commit's parent and at the commit
+ * @param registry - what the npm registry serves of the names registryReadsOf names; a name it
+ *   lacks is left to the person
+ * @param now - the time in milliseconds since the epoch
  * @returns the verdict
  */
-export const verdictOf = async (pullRequest, commits, files, changes) => {
+export const verdictOf = async (pullRequest, commits, files, changes, registry, now) => {
+    const first = await passOf(pullRequest, commits, files, changes, firstPassOf);
+    if (first.verdict.merge === false || first.reads.length === 0)
+        return first.verdict;
+    const judged = async (read) => {
+        const updates = await updatesOf(read, registry, now);
+        return typeof updates === 'string' ? updates : { updates, reads: [] };
+    };
+    const second = await passOf(pullRequest, commits, files, changes, judged);
+    return second.verdict;
+};
+/**
+ * The package names and versions whose registry facts the second pass of verdictOf judges by:
+ * each new name an accepted consumer starts to depend on, and that consumer, in the order of the
+ * lockfiles. None when the first pass leaves the pull request to the person, or lets no new name
+ * through, so the registry is read only for a pull request that would merge.
+ *
+ * @param pullRequest - the pull request as the event names it
+ * @param commits - its commits, as GitHub's API lists them
+ * @param files - its changed files, as GitHub's API lists them
+ * @param changes - each changed file's text at the commit's parent and at the commit
+ * @returns the names and versions to read
+ */
+export const registryReadsOf = async (pullRequest, commits, files, changes) => {
+    const first = await passOf(pullRequest, commits, files, changes, firstPassOf);
+    return first.verdict.merge ? first.reads : [];
+};
+// One pass of the verdict, with the lockfile judgment of that pass: the verdict, and the names
+// and versions its new names need read.
+const passOf = async (pullRequest, commits, files, changes, judged) => {
+    const waits = (reason) => ({ verdict: left(reason), reads: [] });
     const fault = pullRequestFault(pullRequest, commits, files);
     if (fault !== undefined)
-        return left(fault);
+        return waits(fault);
     const unread = files.find(({ path }) => changes.every(change => change.path !== path));
     if (unread !== undefined)
-        return left(`the check holds no text of ${quoted(unread.path)}`);
+        return waits(`the check holds no text of ${quoted(unread.path)}`);
     // Only the texts of the files GitHub listed count, each judged once.
     const read = files.flatMap(({ path }) => changes.find(change => change.path === path) ?? []);
-    const updates = await updatesOf(read);
-    if (typeof updates === 'string')
-        return left(updates);
+    const found = await judged(read);
+    if (typeof found === 'string')
+        return waits(found);
+    const { updates, reads } = found;
     // A merge needs at least one judged update; a pull request without a changed lockfile has none.
-    if (updates.length === 0)
-        return left('it changes no pnpm-lock.yaml, so no update was judged');
-    const outside = updates.find(({ updateType }) => !ALLOWED_UPDATES.includes(updateType));
+    if (updates.length === 0 && reads.length === 0)
+        return waits('it changes no pnpm-lock.yaml, so no update was judged');
+    // An update a step let through is not judged by its type; every other one is.
+    const moves = updates.flatMap(update => ('allowedBy' in update ? [] : [update]));
+    const outside = moves.find(({ updateType }) => !ALLOWED_UPDATES.includes(updateType));
     if (outside !== undefined) {
         const { name, from, to, updateType } = outside;
         const move = `${quoted(name)} ${from} → ${to}`;
-        return left(`${move} is ${quoted(updateType)}, and only minor and patch versions merge`);
+        return waits(`${move} is ${quoted(updateType)}, and only minor and patch versions merge`);
     }
     const manifest = await manifestFault(read);
-    return manifest === undefined ? { merge: true, updates } : left(manifest);
+    if (manifest !== undefined)
+        return waits(manifest);
+    return { verdict: { merge: true, updates }, reads };
 };
 /**
  * Why the pull request is left to the person before the texts of its files count, or undefined

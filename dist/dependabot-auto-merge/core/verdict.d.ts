@@ -1,6 +1,11 @@
-import type { ChangedFile, ChangedFileContent, Commit, PullRequest, Verdict } from '../types.ts';
+import type { ChangedFile, ChangedFileContent, Commit, PullRequest, RegistryFacts, Verdict } from '../types.ts';
 export declare const DEPENDABOT = "dependabot[bot]";
-/** Minor and patch versions, as the lockfile shows them; a major one waits for the person. */
+/**
+ * Minor and patch versions, as the lockfile shows them. Any other update waits for the person,
+ * unless a step of './lockfile.ts' let it through: a sub-dependency's move outside `^from`, a 0.x
+ * minor and a 0.0.x move among them, under a package whose own move is a minor or patch or one a
+ * step let through.
+ */
 export declare const ALLOWED_UPDATES: readonly string[];
 /**
  * The manifests and the lockfile, in any folder of a pnpm workspace. An update of a GitHub Action
@@ -10,21 +15,45 @@ export declare const ALLOWED_FILES: readonly string[];
 /**
  * Merge when Dependabot opened the pull request against the default branch and pushed its head,
  * with one commit of its own that GitHub verified, that changes only manifests and lockfiles,
- * every version its lockfiles add moves a minor or patch version, and each package.json changes
- * only the values its lockfile records.
+ * every version its lockfiles add moves a minor or patch version or a step of the rule in
+ * './lockfile.ts' lets it through, and each package.json changes only the values its lockfile
+ * records.
  *
  * The author of a commit is the email its writer chose, so the sender of the event, whom GitHub
  * names, decides who pushed. Dependabot writes one commit and replaces it on a rebase, so a
  * second commit is someone else's. The commit must be the head the event names, so the merge
  * merges the commit judged here. Its one parent is the state the texts of `changes` start from.
  *
+ * The verdict comes in two passes. The first lets each new name an accepted consumer starts to
+ * depend on through; when it leaves the pull request to the person, that verdict and its reason
+ * stand. Else the second judges those names by the registry's facts at the moment `now`.
+ *
  * @param pullRequest - the pull request as the event names it
  * @param commits - its commits, as GitHub's API lists them
  * @param files - its changed files, as GitHub's API lists them
  * @param changes - each changed file's text at the commit's parent and at the commit
+ * @param registry - what the npm registry serves of the names registryReadsOf names; a name it
+ *   lacks is left to the person
+ * @param now - the time in milliseconds since the epoch
  * @returns the verdict
  */
-export declare const verdictOf: (pullRequest: PullRequest, commits: Commit[], files: ChangedFile[], changes: ChangedFileContent[]) => Promise<Verdict>;
+export declare const verdictOf: (pullRequest: PullRequest, commits: Commit[], files: ChangedFile[], changes: ChangedFileContent[], registry: RegistryFacts, now: number) => Promise<Verdict>;
+/**
+ * The package names and versions whose registry facts the second pass of verdictOf judges by:
+ * each new name an accepted consumer starts to depend on, and that consumer, in the order of the
+ * lockfiles. None when the first pass leaves the pull request to the person, or lets no new name
+ * through, so the registry is read only for a pull request that would merge.
+ *
+ * @param pullRequest - the pull request as the event names it
+ * @param commits - its commits, as GitHub's API lists them
+ * @param files - its changed files, as GitHub's API lists them
+ * @param changes - each changed file's text at the commit's parent and at the commit
+ * @returns the names and versions to read
+ */
+export declare const registryReadsOf: (pullRequest: PullRequest, commits: Commit[], files: ChangedFile[], changes: ChangedFileContent[]) => Promise<{
+    name: string;
+    version: string;
+}[]>;
 /**
  * Why the pull request is left to the person before the texts of its files count, or undefined
  * when its author, sender, branch, commit and changed files are the ones Dependabot writes.

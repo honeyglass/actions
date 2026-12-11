@@ -5,7 +5,9 @@
  * PullRequest: the fields of the pull request event the check decides by.
  * Commit, ChangedFile: one commit and one changed file of the pull request, as GitHub's API lists them.
  * ChangedFileContent: one changed file with its text at the commit's parent and at the commit.
- * Update: one version a lockfile adds, the version below it it moves from, and the update type.
+ * Update: one version a lockfile adds, the version below it it moves from, and the update type;
+ * or one a step of the lockfile rule let through.
+ * RegistryFacts: what the npm registry serves of the package names a pull request adds.
  * Verdict: merge once the required checks pass, or leave the pull request to the person, and why.
  * CheckRun, ChecksState: one check run of a commit, and where the required checks stand.
  * WorkflowRun, Reruns: one workflow run of a commit, and the runs the rerun workflow re-runs.
@@ -37,8 +39,47 @@ export type ChangedFileContent = { path: string; before: string; after: string }
 /**
  * A package of a lockfile, the version it moves from and the one it moves to, and the update type
  * in Dependabot's words, such as 'version-update:semver-patch'.
+ *
+ * Or one a step of the lockfile rule let through, which the update type alone would leave to the
+ * person: the step, and the package key that depends on it; a move outside `^from` with its
+ * versions and type, a new name or a new dependency with the version alone, or for an alias the
+ * key it names. `release-age` also holds the minutes since the registry published the version,
+ * and `same-maintainers` the source repository its provenance names, as owner/name, when it has
+ * one.
  */
-export type Update = { name: string; from: string; to: string; updateType: string };
+export type Update =
+  | { name: string; from: string; to: string; updateType: string }
+  | {
+      name: string;
+      from?: string;
+      to: string;
+      updateType?: string;
+      allowedBy:
+        | 'held-version'
+        | 'held-name'
+        | 'same-maintainers'
+        | 'alias'
+        | 'consumer-move'
+        | 'release-age';
+      consumer: string;
+      releaseAge?: number;
+      repository?: string;
+    };
+
+/**
+ * What the npm registry serves of each package name the check read, by name: the account names
+ * of its maintainers, and of each version read when the registry published it, in milliseconds
+ * since the epoch, its integrity, and the source repository its provenance names as owner/name in
+ * lower case, null without provenance. A name the record lacks is one the registry does not serve,
+ * or one not read.
+ */
+export type RegistryFacts = Record<
+  string,
+  {
+    maintainers: string[];
+    versions: Record<string, { publishedAt: number; integrity: string; repository: string | null }>;
+  }
+>;
 
 /** Merge, with the updates that allow it; or no merge, with the reason the person reads. */
 export type Verdict = { merge: true; updates: Update[] } | { merge: false; reason: string };

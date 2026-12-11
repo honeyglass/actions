@@ -39,6 +39,8 @@ const MS = /^[1-9]\d{0,8}$/;
 // Thirty seconds between two looks, a few requests a minute; thirty minutes in all, longer than
 // the slowest CI of the repositories that run the action.
 const TIMING_OPTIONS = { '--interval-ms': '30000', '--timeout-ms': '1800000' };
+// The minutes of a day, as the merge line names a release age in whole days.
+const DAY_MINUTES = 1440;
 /**
  * Runs the command the arguments name and answers the exit code: 2 for a refusal, else 0.
  *
@@ -172,9 +174,33 @@ const output = async (path, line) => {
 const verdictLine = (verdict) => {
     if (verdict.merge === false)
         return `no merge, left to the person: ${verdict.reason}`;
-    const moves = verdict.updates.map(({ name, from, to, updateType }) => `${quoted(name)} ${from} → ${to} (${updateType.replace('version-update:semver-', '')})`);
-    return `merge once the required checks pass: each update is a minor or patch version: ${moves.join(', ')}`;
+    const { updates } = verdict;
+    const moves = updates.map(update => {
+        if ('allowedBy' in update === false)
+            return `${versionsText(update)} (${typeText(update)})`;
+        const { updateType, allowedBy, consumer, releaseAge, repository } = update;
+        // The consumer's own move is the first update of its key; there is none when it stays.
+        const own = updates.find(({ name, to }) => `${name}@${to}` === consumer);
+        const under = own === undefined ? `${quoted(consumer)}, which stays` : moveText(own);
+        const named = [
+            ...(updateType === undefined ? [] : [typeText(update)]),
+            allowedBy,
+            ...(releaseAge === undefined ? [] : [`${Math.floor(releaseAge / DAY_MINUTES)} days public`]),
+            ...(repository === undefined ? [] : [repository]),
+        ];
+        return `${versionsText(update)} (${named.join(', ')}, under ${under})`;
+    });
+    const allowed = updates.some(update => 'allowedBy' in update)
+        ? 'each update is a minor or patch version, or a step named beside it lets it through'
+        : 'each update is a minor or patch version';
+    return `merge once the required checks pass: ${allowed}: ${moves.join(', ')}`;
 };
+// An update's package and versions, with its type when it has one.
+const moveText = (update) => update.updateType === undefined
+    ? versionsText(update)
+    : `${versionsText(update)} (${typeText(update)})`;
+const versionsText = ({ name, from, to }) => `${quoted(name)} ${from === undefined ? to : `${from} → ${to}`}`;
+const typeText = ({ updateType = '' }) => updateType.replace('version-update:semver-', '');
 const usageRefusal = (args) => ({
     kind: 'fix',
     step: STEP,

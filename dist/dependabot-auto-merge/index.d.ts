@@ -4,7 +4,9 @@
  *
  * verdictOf, DEPENDABOT, ALLOWED_UPDATES, ALLOWED_FILES: whether a pull request merges without
  * the person.
- * updatesOf: the versions a pull request's lockfiles move, each with its update type.
+ * registryReadsOf, RegistryFacts: what the verdict reads of the npm registry, and its answer.
+ * updatesOf: the versions a pull request's lockfiles move, each with its update type or the step
+ * that lets it through.
  * rulesetsOf, ACTIONS_APP_ID: the ruleset a repository needs, as GitHub's API takes it.
  * rerunsOf, WorkflowRun, Reruns: the runs of Dependabot's open pull requests the rerun workflow
  * re-runs.
@@ -14,9 +16,9 @@
  *
  * @example import { rulesetsOf } from '@honeyglass/actions/dependabot-auto-merge'
  */
-export type { ChangedFile, ChangedFileContent, Commit, PullRequest, Reruns, Update, Verdict, WorkflowRun, } from './types.ts';
+export type { ChangedFile, ChangedFileContent, Commit, PullRequest, RegistryFacts, Reruns, Update, Verdict, WorkflowRun, } from './types.ts';
 export type { Ruleset } from '../organization/types.ts';
-export { ALLOWED_FILES, ALLOWED_UPDATES, DEPENDABOT, verdictOf } from './core/verdict.ts';
+export { ALLOWED_FILES, ALLOWED_UPDATES, DEPENDABOT, registryReadsOf, verdictOf, } from './core/verdict.ts';
 export { updatesOf } from './core/lockfile.ts';
 export { ACTIONS_APP_ID, rulesetsOf } from './core/rulesets.ts';
 export { rerunsOf } from './core/reruns.ts';
