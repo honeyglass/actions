@@ -1,4 +1,5 @@
 import type { ChangedFile, ChangedFileContent, Commit, PullRequest, RegistryFacts, Verdict } from '../types.ts';
+import type { PublisherRead } from './lockfile.ts';
 export declare const DEPENDABOT = "dependabot[bot]";
 /**
  * Minor and patch versions, as the lockfile shows them. Any other update waits for the person,
@@ -30,15 +31,16 @@ export declare const FILES_PAGE = 100;
  * merges the commit judged here. Its one parent is the state the texts of `changes` start from.
  *
  * The verdict comes in two passes. The first lets each new name an accepted consumer starts to
- * depend on through; when it leaves the pull request to the person, that verdict and its reason
- * stand. Else the second judges those names by the registry's facts at the moment `now`.
+ * depend on, and each version of a held name, through; when it leaves the pull request to the
+ * person, that verdict and its reason stand. Else the second judges those names by the registry's
+ * facts, and those versions by their publishers, at the moment `now`.
  *
  * @param pullRequest - the pull request as the event names it
  * @param commits - its commits, as GitHub's API lists them
  * @param files - its changed files, as GitHub's API lists them
  * @param changes - each changed file's text at the commit's parent and at the commit
- * @param registry - what the npm registry serves of the names registryReadsOf names; a name it
- *   lacks is left to the person
+ * @param registry - what the npm registry serves of the names registryReadsOf and
+ *   publisherReadsOf name; a name it lacks is left to the person
  * @param now - the time in milliseconds since the epoch
  * @returns the verdict
  */
@@ -59,6 +61,19 @@ export declare const registryReadsOf: (pullRequest: PullRequest, commits: Commit
     name: string;
     version: string;
 }[]>;
+/**
+ * The versions of held names whose publishers the second pass of verdictOf judges by: each version
+ * the lockfiles add of a name the parent holds, direct or not, with the versions the parent holds
+ * of that name, nearest first, each with the integrity its lockfile records, in the key order of
+ * the lockfiles. None when the first pass leaves the pull request to the person.
+ *
+ * @param pullRequest - the pull request as the event names it
+ * @param commits - its commits, as GitHub's API lists them
+ * @param files - its changed files, as GitHub's API lists them
+ * @param changes - each changed file's text at the commit's parent and at the commit
+ * @returns the versions to read, each with its integrity and its held versions
+ */
+export declare const publisherReadsOf: (pullRequest: PullRequest, commits: Commit[], files: ChangedFile[], changes: ChangedFileContent[]) => Promise<PublisherRead[]>;
 /**
  * Why the pull request is left to the person before the texts of its files count, or undefined
  * when its author, sender, branch, commit and changed files are the ones Dependabot writes.

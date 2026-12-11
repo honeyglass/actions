@@ -5,10 +5,12 @@
  * updatesOf: each version a changed lockfile adds, each dependency it moves, and each one a step
  * of the rule lets through, judged with the npm registry's facts at a moment; or the first reason
  * a change is none the rule names.
- * firstPassOf: the same before the registry is read, each new name under an accepted consumer let
- * through, with the package keys whose registry facts decide them.
+ * firstPassOf: the same before the registry is read, each new name under an accepted consumer and
+ * each version of a held name let through, with the package keys whose registry facts decide them.
  * documentsOf: the documents of a lockfile text, each checked by the supply check's schema.
  * Read: a package name and version, as the registry is read by.
+ * PublisherRead: a held name's added version, with the held versions whose publishers it is
+ * compared with, nearest first.
  * own: the value of a record's own key, never one of Object's prototype.
  *
  * Each document is judged against the one at its place in the parent's file. A version the
@@ -35,6 +37,9 @@
  *   adds that does, under an accepted consumer, when no snapshot it pairs with refuses its move;
  * - release-age: a package new to the lockfile, under an accepted consumer, whose version has been
  *   public for 14 days and is still served with the lockfile's integrity.
+ * A version the commit adds of a package the parent holds, direct or not, passes only when its
+ * publisher published one of the versions the parent holds of it, or else once it has been public
+ * for 14 days and is still served with the lockfile's integrity, as a new name's must.
  * A version the commit adds that moves a major or is new passes only when dependencies reach it
  * and a step let each of them through, which never holds for an importer's: a direct major, 0.x
  * minor or 0.0.x move waits, and so does a direct move from or to a prerelease. Every other change
@@ -56,8 +61,9 @@ const MAJOR = 'version-update:semver-major';
 const MINOR = 'version-update:semver-minor';
 const PATCH = 'version-update:semver-patch';
 const NUMERIC = /^\d+$/;
-// How long the version of a new name of other maintainers must have been public: 14 days, in
-// minutes, the unit of pnpm's minimumReleaseAge.
+// How long the version of a new name of other maintainers, or of a held name from a publisher of
+// none of its held versions, must have been public: 14 days, in minutes, the unit of pnpm's
+// minimumReleaseAge.
 const NEW_NAME_RELEASE_AGE = 20_160;
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
@@ -75,17 +81,18 @@ const SNAPSHOT_FIELDS = ['dependencies', 'optionalDependencies'];
  * @returns the updates, at least one per lockfile, or the reason
  */
 export const updatesOf = async (changes, registry, now) => {
-    const judged = await judgedOf(changes, registryJudge(registry, now));
+    const judged = await judgedOf(changes, registryJudge(registry, now), publisherJudge(registry, now));
     return typeof judged === 'string' ? judged : judged.updates;
 };
 /**
  * The same judgment before the registry is read: each new name an accepted consumer starts to
- * depend on passes, is left out of the updates, and is named among the reads with that consumer.
+ * depend on passes, is left out of the updates, and is named among the reads with that consumer;
+ * each version of a held name passes too, and is named among the publisher reads.
  *
  * @param changes - the changed files with their texts; files of another name are not read
  * @returns the updates and the package names and versions to read, or the reason
  */
-export const firstPassOf = (changes) => judgedOf(changes, () => ({ allowedBy: 'first' }));
+export const firstPassOf = (changes) => judgedOf(changes, () => ({ allowedBy: 'first' }), () => undefined);
 /**
  * The documents of a lockfile text, one or two as pnpm writes, each checked by the supply check's
  * schema, or why the text is none.
@@ -108,10 +115,11 @@ export const documentsOf = async (text) => {
     }
     return lockfiles;
 };
-// Every changed lockfile judged with one judge of new names.
-const judgedOf = async (changes, judge) => {
+// Every changed lockfile judged with one judge of new names and one of publishers.
+const judgedOf = async (changes, judge, publisherJudge) => {
     const updates = [];
     const reads = [];
+    const publisherReads = [];
     for (const { path, before, after } of changes) {
         if (path.split('/').at(-1) !== LOCKFILE)
             continue;
@@ -126,7 +134,7 @@ const judgedOf = async (changes, judge) => {
         const moved = [];
         let isMoved = false;
         for (const [at, document] of commit.entries()) {
-            const found = movesOf(path, parent[at], document, judge);
+            const found = movesOf(path, parent[at], document, judge, publisherJudge);
             if (typeof found === 'string')
                 return found;
             isMoved ||= found.isMoved;
@@ -136,16 +144,19 @@ const judgedOf = async (changes, judge) => {
             for (const read of found.reads)
                 if (reads.every(other => !isSame(other, read)))
                     reads.push(read);
+            for (const read of found.publisherReads)
+                if (publisherReads.every(other => !isSame(other, read)))
+                    publisherReads.push(read);
         }
         if (isMoved === false)
             return `${quoted(path)} moves no version`;
         updates.push(...moved);
     }
-    return { updates, reads };
+    return { updates, reads, publisherReads };
 };
 // The versions one document moves from the parent's document at its place, and the dependencies
 // the steps let through; or the first reason a change is none the rule names.
-const movesOf = (path, parent, commit, judge) => {
+const movesOf = (path, parent, commit, judge, publisherJudge) => {
     const isSettled = ['lockfileVersion', 'settings', 'catalogs'].every(field => isSame(parent[field], commit[field]));
     if (isSettled === false)
         return `${quoted(path)} changes its lockfileVersion, settings or catalogs`;
@@ -166,14 +177,17 @@ const movesOf = (path, parent, commit, judge) => {
         }
         const { integrity } = entry.resolution;
         const split = splitOf(key);
-        if (split !== undefined && versions.has(split.name) === false) {
-            added.set(key, { name: split.name, version: split.version.text, move: undefined, integrity });
+        if (split === undefined)
+            return `${quoted(key)} is no registry version in ${quoted(path)}`;
+        const { name, version: parsed } = split;
+        if (versions.has(name) === false) {
+            added.set(key, { name, version: parsed.text, parsed, move: undefined, integrity });
             continue;
         }
         const move = moveOf(key, versions);
         if (typeof move === 'string')
             return `${move} in ${quoted(path)}`;
-        added.set(key, { name: move.name, version: move.to, move, integrity });
+        added.set(key, { name: move.name, version: move.to, parsed, move, integrity });
     }
     const direct = importerMoves(path, parent, commit);
     if (typeof direct === 'string')
@@ -225,6 +239,22 @@ const movesOf = (path, parent, commit, judge) => {
     for (const [key, { name, move }] of added)
         if (move === undefined && admittedKeys.has(key) === false)
             return `${quoted(name)} is new in ${quoted(path)}`;
+    // Each version of a held name is judged by its publisher, against the held versions nearest
+    // first; the first pass lets each through and names it among the publisher reads.
+    const publisherReads = [];
+    for (const [key, entry] of added) {
+        if (entry.move === undefined)
+            continue;
+        const held = nearestOf(entry.parsed, versions.get(entry.name) ?? []).map(version => ({
+            version,
+            integrity: own(parent.packages, `${entry.name}@${version}`)?.resolution.integrity,
+        }));
+        const waiting = publisherJudge(entry, held);
+        if (waiting !== undefined)
+            return `${quoted(key)} in ${quoted(path)} ${waiting}`;
+        const { name, version, integrity } = entry;
+        publisherReads.push({ name, version, integrity, held });
+    }
     const updates = [];
     const reads = [];
     // An update a step let through, with the step and consumer of the dependency that did; a new
@@ -263,8 +293,14 @@ const movesOf = (path, parent, commit, judge) => {
         reads.push({ name: consumer.name, version: consumer.version.text });
     }
     const isMoved = added.size > 0 || direct.length > 0 || edges.some(({ move }) => typeof move === 'object');
-    return { updates, isMoved, reads };
+    return { updates, isMoved, reads, publisherReads };
 };
+// The held versions of a name, nearest to `version` first: below it from the highest down, then
+// above it from the lowest up.
+const nearestOf = (version, held) => [
+    ...held.filter(other => order(other, version) < 0).sort((one, other) => order(other, one)),
+    ...held.filter(other => order(other, version) > 0).sort(order),
+].map(({ text }) => text);
 /**
  * What the steps let through in one document, as the least fixpoint: nothing at first, then each
  * round lets through what the steps allow by what the rounds before let through, until a round
@@ -475,16 +511,50 @@ const registryJudge = (registry, now) => (added, consumer, consumerIntegrity) =>
         return 'a new name whose version the registry does not serve';
     if (version.integrity !== added.integrity)
         return "a new name the registry serves with another integrity than the lockfile's";
-    const age = now - version.publishedAt;
-    const isTimed = Number.isFinite(now) && Number.isFinite(version.publishedAt);
+    const releaseAge = releaseAgeOf(version.publishedAt, now, same);
+    return typeof releaseAge === 'number' ? { allowedBy: 'release-age', releaseAge } : releaseAge;
+};
+// The publisher rule by the registry's facts at the moment `now`: a version of a held name passes
+// when its publisher published one of the held versions, each version as the registry serves it
+// with the integrity its lockfile records; else once it has been public for 14 days and is still
+// served with the lockfile's integrity. A version whose publisher the facts do not name counts as
+// one of a publisher of none of them, and so does a held version whose publisher they do not name.
+const publisherJudge = (registry, now) => (added, held) => {
+    const facts = own(registry, added.name);
+    const versionManifests = facts?.versionManifests;
+    const ours = own(versionManifests, added.version);
+    const publisher = isLocked(ours?.integrity, added.integrity) ? (ours?.publisher ?? null) : null;
+    const isHeld = publisher !== null &&
+        held.some(other => {
+            const theirs = own(versionManifests, other.version);
+            return theirs?.publisher === publisher && isLocked(theirs.integrity, other.integrity);
+        });
+    if (isHeld)
+        return undefined;
+    const start = publisher === null
+        ? 'names no publisher the check can read'
+        : 'is from a publisher of none of the held versions as the lockfile holds them';
+    const version = own(facts?.versions, added.version);
+    if (version === undefined)
+        return `${start}, and the check holds no registry facts of it`;
+    if (isLocked(version.integrity, added.integrity) === false)
+        return `${start}, and the registry serves it with another integrity than the lockfile's`;
+    const releaseAge = releaseAgeOf(version.publishedAt, now, start);
+    return typeof releaseAge === 'number' ? undefined : releaseAge;
+};
+// The minutes a version has been public once they reach 14 days, by a clock and a publish time
+// that are both numbers; else why not, after `start`.
+const releaseAgeOf = (publishedAt, now, start) => {
+    const age = now - publishedAt;
+    const isTimed = Number.isFinite(now) && Number.isFinite(publishedAt);
     if (isTimed && age >= NEW_NAME_RELEASE_AGE * MINUTE_MS)
-        return { allowedBy: 'release-age', releaseAge: Math.floor(age / MINUTE_MS) };
+        return Math.floor(age / MINUTE_MS);
     if (isTimed === false)
-        return `${same}, and its publish time or the check's clock is no number`;
+        return `${start}, and its publish time or the check's clock is no number`;
     if (age < 0)
-        return `${same}, published after the check's clock`;
+        return `${start}, published after the check's clock`;
     const days = Math.floor(age / DAY_MS);
-    return `${same}, public for ${days} days; it merges from 14 days on, with a later pull request`;
+    return `${start}, public for ${days} days; it merges from 14 days on, with a later pull request`;
 };
 // Step 3: the registry serves the new version with the lockfile's integrity and lists a
 // maintainer of the new name, each also one of the consumer's name; and when the new version has

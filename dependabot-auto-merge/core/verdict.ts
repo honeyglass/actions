@@ -7,6 +7,7 @@
  * FILES_PAGE: the page size of the changed files, which a pull request must stay below.
  * verdictOf: merge, or the first reason the pull request is left to the person.
  * registryReadsOf: the package names and versions whose registry facts the verdict judges by.
+ * publisherReadsOf: the versions of held names whose publishers the verdict judges by.
  * pullRequestFault: the first such reason that the texts of its files take no part in.
  *
  * Everything the lists do not name is left to the person: another author or sender, another target
@@ -27,6 +28,7 @@ import type {
   Verdict,
 } from '../types.ts';
 import { firstPassOf, updatesOf } from './lockfile.ts';
+import type { PublisherRead } from './lockfile.ts';
 import { manifestFault } from './manifest.ts';
 
 export const DEPENDABOT = 'dependabot[bot]';
@@ -67,15 +69,16 @@ export const FILES_PAGE = 100;
  * merges the commit judged here. Its one parent is the state the texts of `changes` start from.
  *
  * The verdict comes in two passes. The first lets each new name an accepted consumer starts to
- * depend on through; when it leaves the pull request to the person, that verdict and its reason
- * stand. Else the second judges those names by the registry's facts at the moment `now`.
+ * depend on, and each version of a held name, through; when it leaves the pull request to the
+ * person, that verdict and its reason stand. Else the second judges those names by the registry's
+ * facts, and those versions by their publishers, at the moment `now`.
  *
  * @param pullRequest - the pull request as the event names it
  * @param commits - its commits, as GitHub's API lists them
  * @param files - its changed files, as GitHub's API lists them
  * @param changes - each changed file's text at the commit's parent and at the commit
- * @param registry - what the npm registry serves of the names registryReadsOf names; a name it
- *   lacks is left to the person
+ * @param registry - what the npm registry serves of the names registryReadsOf and
+ *   publisherReadsOf name; a name it lacks is left to the person
  * @param now - the time in milliseconds since the epoch
  * @returns the verdict
  */
@@ -88,10 +91,11 @@ export const verdictOf = async (
   now: number,
 ): Promise<Verdict> => {
   const first = await passOf(pullRequest, commits, files, changes, firstPassOf);
-  if (first.verdict.merge === false || first.reads.length === 0) return first.verdict;
+  const isFinal = first.reads.length === 0 && first.publisherReads.length === 0;
+  if (first.verdict.merge === false || isFinal) return first.verdict;
   const judged = async (read: ChangedFileContent[]) => {
     const updates = await updatesOf(read, registry, now);
-    return typeof updates === 'string' ? updates : { updates, reads: [] };
+    return typeof updates === 'string' ? updates : { updates, reads: [], publisherReads: [] };
   };
   const second = await passOf(pullRequest, commits, files, changes, judged);
   return second.verdict;
@@ -119,8 +123,30 @@ export const registryReadsOf = async (
   return first.verdict.merge ? first.reads : [];
 };
 
+/**
+ * The versions of held names whose publishers the second pass of verdictOf judges by: each version
+ * the lockfiles add of a name the parent holds, direct or not, with the versions the parent holds
+ * of that name, nearest first, each with the integrity its lockfile records, in the key order of
+ * the lockfiles. None when the first pass leaves the pull request to the person.
+ *
+ * @param pullRequest - the pull request as the event names it
+ * @param commits - its commits, as GitHub's API lists them
+ * @param files - its changed files, as GitHub's API lists them
+ * @param changes - each changed file's text at the commit's parent and at the commit
+ * @returns the versions to read, each with its integrity and its held versions
+ */
+export const publisherReadsOf = async (
+  pullRequest: PullRequest,
+  commits: Commit[],
+  files: ChangedFile[],
+  changes: ChangedFileContent[],
+): Promise<PublisherRead[]> => {
+  const first = await passOf(pullRequest, commits, files, changes, firstPassOf);
+  return first.verdict.merge ? first.publisherReads : [];
+};
+
 // One pass of the verdict, with the lockfile judgment of that pass: the verdict, and the names
-// and versions its new names need read.
+// and versions its new names and its versions of held names need read.
 const passOf = async (
   pullRequest: PullRequest,
   commits: Commit[],
@@ -128,7 +154,7 @@ const passOf = async (
   changes: ChangedFileContent[],
   judged: typeof firstPassOf,
 ) => {
-  const waits = (reason: string) => ({ verdict: left(reason), reads: [] });
+  const waits = (reason: string) => ({ verdict: left(reason), reads: [], publisherReads: [] });
   const fault = pullRequestFault(pullRequest, commits, files);
   if (fault !== undefined) return waits(fault);
   const unread = files.find(({ path }) => changes.every(change => change.path !== path));
@@ -137,7 +163,7 @@ const passOf = async (
   const read = files.flatMap(({ path }) => changes.find(change => change.path === path) ?? []);
   const found = await judged(read);
   if (typeof found === 'string') return waits(found);
-  const { updates, reads } = found;
+  const { updates, reads, publisherReads } = found;
   // A merge needs at least one judged update; a pull request without a changed lockfile has none.
   if (updates.length === 0 && reads.length === 0)
     return waits('it changes no pnpm-lock.yaml, so no update was judged');
@@ -151,7 +177,7 @@ const passOf = async (
   }
   const manifest = await manifestFault(read);
   if (manifest !== undefined) return waits(manifest);
-  return { verdict: { merge: true, updates } satisfies Verdict, reads };
+  return { verdict: { merge: true, updates } satisfies Verdict, reads, publisherReads };
 };
 
 /**

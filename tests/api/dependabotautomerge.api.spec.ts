@@ -18,10 +18,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { registryReadsOf, verdictOf } from '@honeyglass/actions/dependabot-auto-merge';
+import {
+  publisherReadsOf,
+  registryReadsOf,
+  verdictOf,
+} from '@honeyglass/actions/dependabot-auto-merge';
 import type { RegistryFacts } from '@honeyglass/actions/dependabot-auto-merge';
 import { isRefusal, readRefusal } from '@honeyglass/utils/ts';
-import { stringify } from 'yaml';
+import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 // The reader's time bounds are an argument, so a test sets them short; the bin passes 30 s and 10
 // minutes, which no test waits for.
@@ -68,7 +72,12 @@ const requests: Request[] = [];
 const registryAnswers = new Map<string, Answer | Answer[]>();
 const registryRequests: Request[] = [];
 
-const fakeOf = (served: Map<string, Answer | Answer[]>, got: Request[]) =>
+// A fake answers what `served` lists, else what `fallback` answers for the key, else 404.
+const fakeOf = (
+  served: Map<string, Answer | Answer[]>,
+  got: Request[],
+  fallback: (key: string) => Answer | undefined = () => undefined,
+) =>
   createServer((request, response) => {
     let text = '';
     request.on('data', (chunk: Buffer) => (text += chunk.toString()));
@@ -77,7 +86,8 @@ const fakeOf = (served: Map<string, Answer | Answer[]>, got: Request[]) =>
       const { authorization, cookie, accept } = request.headers;
       const body = text === '' ? undefined : JSON.parse(text);
       got.push({ key, authorization, cookie, accept, body });
-      const listed = served.get(key) ?? { status: 404, body: { message: 'Not Found' } };
+      const listed = served.get(key) ??
+        fallback(key) ?? { status: 404, body: { message: 'Not Found' } };
       const answer = Array.isArray(listed)
         ? listed.length > 1
           ? listed.shift()
@@ -98,7 +108,19 @@ const fakeOf = (served: Map<string, Answer | Answer[]>, got: Request[]) =>
     });
   });
 const server = fakeOf(answers, requests);
-const registry = fakeOf(registryAnswers, registryRequests);
+// The account that published every version the fake registry serves a version manifest of, unless
+// a case serves another: one account, so a version of a held name passes the publisher rule. Each
+// version manifest names the integrity the lockfile fixtures record for its key.
+const PUBLISHER = 'owner';
+// A version manifest's key, `GET /{name}/{version}`, its scope's / written %2f.
+const VERSION_MANIFEST_KEY = /^GET \/((?:@[^/]+%2f)?[^/@-][^/]*)\/(\d+\.\d+\.\d+[^/]*)$/;
+const registry = fakeOf(registryAnswers, registryRequests, key => {
+  const [, path, version] = VERSION_MANIFEST_KEY.exec(key) ?? [];
+  if (path === undefined || version === undefined) return undefined;
+  const name = path.replace('%2f', '/');
+  const dist = { integrity: packageOf(`${name}@${version}`).resolution.integrity };
+  return { status: 200, body: { name, version, _npmUser: { name: PUBLISHER }, dist } };
+});
 let apiUrl = '';
 let registryUrl = '';
 // A port on this machine that nothing listens on: a registry that cannot be reached, and the
@@ -973,12 +995,13 @@ const DAY_MS = 86_400_000;
 const SLSA = 'https://slsa.dev/provenance/v1';
 const PUBLISH = 'https://github.com/npm/attestation/tree/main/specs/publish/v0.1';
 
-// The packument of a name: its maintainers, and each version published the given days before now,
-// whose entry marks attestations when it has a source repository.
+// The packument of a name: its maintainers, and each version published the given days before now
+// by its publisher, `PUBLISHER` unless named, whose entry marks attestations when it has a source
+// repository.
 const packumentOf = (
   name: string,
   maintainers: string[],
-  versions: Record<string, [days: number, repository: string | null]>,
+  versions: Record<string, [days: number, repository: string | null, publisher?: string]>,
 ) => {
   const listed = Object.entries(versions);
   const time: Record<string, string> = {
@@ -996,11 +1019,12 @@ const packumentOf = (
     maintainers: maintainers.map(account => ({ name: account, email: `${account}@example.com` })),
     time,
     versions: Object.fromEntries(
-      listed.map(([version, [, repository]]) => [
+      listed.map(([version, [, repository, publisher = PUBLISHER]]) => [
         version,
         {
           name,
           version,
+          _npmUser: { name: publisher, email: `${publisher}@example.com` },
           dist: {
             integrity: packageOf(`${name}@${version}`).resolution.integrity,
             ...(repository === null
@@ -1071,7 +1095,7 @@ const attestationsOf = (...statements: unknown[]) => ({
 const publish = (
   name: string,
   maintainers: string[],
-  versions: Record<string, [days: number, repository: string | null]>,
+  versions: Record<string, [days: number, repository: string | null, publisher?: string]>,
   subject?: string,
 ) => {
   const path = name.replace('/', '%2f');
@@ -1104,7 +1128,7 @@ describe('check, the npm registry', () => {
   const publishAstro = (tinyps: string | null = TINYPS) => {
     lockOnly(ASTRO_BEFORE, ASTRO_AFTER);
     publish('tinyps', ['tinylibs-a'], { '0.5.1': [18.1, tinyps] });
-    publish('astro', ['astro-a', 'astro-b'], { '7.4.5': [1, ASTRO] });
+    publish('astro', ['astro-a', 'astro-b'], { '7.3.8': [40, null], '7.4.5': [1, ASTRO] });
   };
   const keys = () => registryRequests.map(({ key }) => key);
 
@@ -1138,6 +1162,7 @@ describe('check, the npm registry', () => {
       }),
     );
     publish('rolldown', ['rolldown-a', 'rolldown-b', 'rolldown-c'], {
+      '1.2.15': [20, null],
       '1.3.1': [3, 'https://github.com/rolldown/rolldown'],
     });
     publish(
@@ -1163,7 +1188,7 @@ describe('check, the npm registry', () => {
     ['neither name', () => {}, [TINYPS_PACKUMENT, 'GET /astro']],
     [
       'the new name',
-      () => publish('astro', ['astro-a'], { '7.4.5': [1, ASTRO] }),
+      () => publish('astro', ['astro-a'], { '7.3.8': [40, null], '7.4.5': [1, ASTRO] }),
       [TINYPS_PACKUMENT, 'GET /astro', 'GET /-/npm/v1/attestations/astro@7.4.5'],
     ],
   ];
@@ -1219,15 +1244,19 @@ describe('check, the npm registry', () => {
     assert.deepEqual(registryRequests, []);
   });
 
-  test('reads nothing from the registry, whatever npm_config_registry names, for a pull request without a new name', async () => {
+  test('looks at no npm_config_registry for a pull request the first pass leaves to the person', async () => {
+    const direct = (version: string) =>
+      lockDocument([`three@${version}`], {
+        '.': { dependencies: { three: locked(version, version) } },
+      });
+    lockOnly(direct('0.128.0'), direct('0.187.0'));
     answers.set(COMMITS, { status: 200, body: [commit()] });
-    answers.set(RULES, { status: 200, body: REQUIRED_CHECKS });
     const result = await run(['check'], {
       GITHUB_EVENT_PATH: eventFile(),
       npm_config_registry: 'https://example.com',
     });
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.output, 'merge=true\n');
+    assert.equal(result.output, 'merge=false\n');
     assert.deepEqual(registryRequests, []);
   });
 
@@ -1570,7 +1599,7 @@ describe('check, the npm registry', () => {
       }),
     );
     const HUB = 'https://github.com/hub-owner/hub';
-    publish('hub', ['hub-owner'], { '1.0.1': [3, HUB] });
+    publish('hub', ['hub-owner'], { '1.0.0': [30, null], '1.0.1': [3, HUB] });
     for (const name of names) publish(name, ['hub-owner'], { '1.0.0': [3, HUB] });
   };
 
@@ -1591,6 +1620,450 @@ describe('check, the npm registry', () => {
   });
 });
 
+describe('check, the publisher of a held package', () => {
+  // postcss 8.5.6 → 8.5.34 beside a held 8.4.31: the version manifest of 8.5.34 is read, then
+  // those of 8.5.6 and 8.4.31, nearest first, until one has the same publisher.
+  const POSTCSS_BEFORE = lockDocument(['postcss@8.4.31', 'postcss@8.5.6']);
+  const POSTCSS_AFTER = lockDocument(['postcss@8.4.31', 'postcss@8.5.34']);
+  // An account, `postcss-release`, publishes in the cases that do not judge trusted publishing.
+  const RELEASE = 'postcss-release';
+  const POSTCSS_LINE = 'each update is a minor or patch version: "postcss" 8.5.6 → 8.5.34 (patch)';
+  const NEW = 'GET /postcss/8.5.34';
+  const NEAREST = 'GET /postcss/8.5.6';
+  const FARTHER = 'GET /postcss/8.4.31';
+  // The `_npmUser` of an account, and of trusted publishing, which the registry names
+  // `GitHub Actions` beside the provider and the configuration's id.
+  const account = (name: string) => ({ name, email: `${name}@example.com` });
+  const trusted = (trustedPublisher: Record<string, string>) => ({
+    name: 'GitHub Actions',
+    email: 'npm-oidc-no-reply@github.com',
+    trustedPublisher,
+  });
+  // A version manifest of postcss with the integrity the lockfile records for it, or the one of
+  // `seed`.
+  const versionManifest = (key: string, user: Record<string, unknown> | string, seed?: string) => {
+    const [, version = ''] = key.split('/').slice(1);
+    const npmUser = typeof user === 'string' ? account(user) : user;
+    const dist = packageOf(`postcss@${version}`, seed).resolution;
+    registryAnswers.set(key, {
+      status: 200,
+      body: { name: 'postcss', version, _npmUser: npmUser, dist },
+    });
+  };
+  // Why a version waits, by the publisher it names, younger than 14 days.
+  const NO_MATCH =
+    '"postcss@8.5.34" in "pnpm-lock.yaml" is from a publisher of none of the held versions as the lockfile holds them';
+  const NONE = '"postcss@8.5.34" in "pnpm-lock.yaml" names no publisher the check can read';
+  // The check, asserted to leave the pull request to the person for `start`, about a version
+  // public for `days` days.
+  const assertYoung = async (start: string, days: number) => {
+    answers.set(COMMITS, { status: 200, body: [commit()] });
+    const result = await check();
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.output, 'merge=false\n');
+    assert.equal(
+      result.stdout,
+      `no merge, left to the person: ${start}, public for ${days} days; it merges from 14 days on, with a later pull request\n`,
+    );
+  };
+  const keys = () => registryRequests.map(({ key }) => key);
+
+  test('merges a version whose publisher published a held version, read nearest first', async () => {
+    lockOnly(POSTCSS_BEFORE, POSTCSS_AFTER);
+    versionManifest(NEW, RELEASE);
+    versionManifest(NEAREST, 'postcss-owner');
+    versionManifest(FARTHER, RELEASE);
+    await assertMerges('"postcss" 8.5.6 → 8.5.34 (patch)');
+    assert.deepEqual(keys(), [NEW, NEAREST, FARTHER]);
+  });
+
+  test('stops at the first held version of the same publisher', async () => {
+    lockOnly(POSTCSS_BEFORE, POSTCSS_AFTER);
+    versionManifest(NEW, RELEASE);
+    versionManifest(NEAREST, RELEASE);
+    await assertMerges('"postcss" 8.5.6 → 8.5.34 (patch)');
+    assert.deepEqual(keys(), [NEW, NEAREST]);
+  });
+
+  test('merges a version of a new publisher 14 days public, read from its packument', async () => {
+    lockOnly(POSTCSS_BEFORE, POSTCSS_AFTER);
+    versionManifest(NEW, RELEASE);
+    publish('postcss', ['postcss-owner'], { '8.5.34': [20, null, RELEASE] });
+    await assertMergesLine(POSTCSS_LINE);
+    assert.deepEqual(keys(), [NEW, NEAREST, FARTHER, 'GET /postcss']);
+  });
+
+  test('leaves a version of a new publisher younger than 14 days to the person', async () => {
+    lockOnly(POSTCSS_BEFORE, POSTCSS_AFTER);
+    versionManifest(NEW, RELEASE);
+    publish('postcss', ['postcss-owner'], { '8.5.34': [13.4, null, RELEASE] });
+    await assertYoung(NO_MATCH, 13);
+  });
+
+  test('reads on past a held version the registry serves with another integrity than the lockfile records', async () => {
+    lockOnly(POSTCSS_BEFORE, POSTCSS_AFTER);
+    versionManifest(NEW, RELEASE);
+    versionManifest(NEAREST, RELEASE, 'republished');
+    versionManifest(FARTHER, RELEASE);
+    await assertMerges('"postcss" 8.5.6 → 8.5.34 (patch)');
+    assert.deepEqual(keys(), [NEW, NEAREST, FARTHER]);
+  });
+
+  test('reads the packument of a version the registry serves with another integrity than the lockfile records', async () => {
+    lockOnly(POSTCSS_BEFORE, POSTCSS_AFTER);
+    versionManifest(NEW, RELEASE, 'republished');
+    versionManifest(NEAREST, RELEASE);
+    publish('postcss', ['postcss-owner'], { '8.5.34': [5, null, RELEASE] });
+    await assertYoung(NONE, 5);
+    assert.deepEqual(keys(), [NEW, 'GET /postcss']);
+  });
+
+  // A version manifest whose `dist` names no integrity the supply check allows names none.
+  const dists: [string, unknown][] = [
+    ['an integrity of another algorithm', { integrity: `sha1-${'A'.repeat(27)}=` }],
+    ['no integrity', undefined],
+  ];
+  for (const [name, dist] of dists) {
+    test(`reads the packument of a version whose version manifest names ${name}`, async () => {
+      lockOnly(POSTCSS_BEFORE, POSTCSS_AFTER);
+      registryAnswers.set(NEW, {
+        status: 200,
+        body: { name: 'postcss', version: '8.5.34', _npmUser: account(RELEASE), dist },
+      });
+      versionManifest(NEAREST, RELEASE);
+      publish('postcss', ['postcss-owner'], { '8.5.34': [5, null, RELEASE] });
+      await assertYoung(NONE, 5);
+      assert.deepEqual(keys(), [NEW, 'GET /postcss']);
+    });
+  }
+
+  test('counts a version the registry serves no version manifest of as one of a new publisher', async () => {
+    lockOnly(POSTCSS_BEFORE, POSTCSS_AFTER);
+    registryAnswers.set(NEW, { status: 404, body: { error: 'Not found' } });
+    publish('postcss', ['postcss-owner'], { '8.5.34': [20, null, RELEASE] });
+    await assertMergesLine(POSTCSS_LINE);
+    assert.deepEqual(keys(), [NEW, 'GET /postcss']);
+  });
+
+  // Trusted publishing is judged by its configuration: the registry serves its id as a lower-case
+  // UUID, with or without `oidc:`, both read as the same configuration; any other form, or a
+  // trusted publisher without both fields, names no publisher.
+  const UUID = '73588299-b066-4d29-8676-e890b6f92292';
+  const OTHER = '96ef0a26-e627-4d6a-b853-4c052a177a37';
+  test('merges a version of the configuration a held version was published from, in either form', async () => {
+    lockOnly(POSTCSS_BEFORE, POSTCSS_AFTER);
+    versionManifest(NEW, trusted({ id: 'github', oidcConfigId: UUID }));
+    versionManifest(NEAREST, trusted({ id: 'github', oidcConfigId: `oidc:${UUID}` }));
+    await assertMerges('"postcss" 8.5.6 → 8.5.34 (patch)');
+    assert.deepEqual(keys(), [NEW, NEAREST]);
+  });
+
+  const others: [string, () => void, string][] = [
+    [
+      'another configuration than every held version',
+      () => {
+        versionManifest(NEW, trusted({ id: 'github', oidcConfigId: UUID }));
+        versionManifest(NEAREST, trusted({ id: 'github', oidcConfigId: OTHER }));
+        versionManifest(FARTHER, trusted({ id: 'github', oidcConfigId: `oidc:${OTHER}` }));
+      },
+      NO_MATCH,
+    ],
+    [
+      'trusted publishing after an account',
+      () => {
+        versionManifest(NEW, trusted({ id: 'github', oidcConfigId: UUID }));
+        versionManifest(NEAREST, RELEASE);
+        versionManifest(FARTHER, RELEASE);
+      },
+      NO_MATCH,
+    ],
+    [
+      'an account after trusted publishing',
+      () => {
+        versionManifest(NEW, RELEASE);
+        versionManifest(NEAREST, trusted({ id: 'github', oidcConfigId: UUID }));
+        versionManifest(FARTHER, trusted({ id: 'github', oidcConfigId: UUID }));
+      },
+      NO_MATCH,
+    ],
+    [
+      'an account named GitHub Actions after trusted publishing',
+      () => {
+        versionManifest(NEW, 'GitHub Actions');
+        versionManifest(NEAREST, trusted({ id: 'github', oidcConfigId: UUID }));
+        versionManifest(FARTHER, trusted({ id: 'github', oidcConfigId: UUID }));
+      },
+      NONE,
+    ],
+    [
+      'an account named GitHub Actions on every version, without its trusted publisher',
+      () => {
+        versionManifest(NEW, 'GitHub Actions');
+        versionManifest(NEAREST, 'GitHub Actions');
+        versionManifest(FARTHER, 'GitHub Actions');
+      },
+      NONE,
+    ],
+    [
+      'an account named GitLab CI on every version, without its trusted publisher',
+      () => {
+        versionManifest(NEW, 'GitLab CI');
+        versionManifest(NEAREST, 'GitLab CI');
+        versionManifest(FARTHER, 'GitLab CI');
+      },
+      NONE,
+    ],
+    [
+      'a trusted publisher without its provider',
+      () => {
+        versionManifest(NEW, trusted({ oidcConfigId: UUID }));
+        versionManifest(NEAREST, trusted({ oidcConfigId: UUID }));
+      },
+      NONE,
+    ],
+    [
+      'a configuration id outside the forms the registry serves',
+      () => {
+        versionManifest(NEW, trusted({ id: 'github', oidcConfigId: UUID.toUpperCase() }));
+        versionManifest(NEAREST, trusted({ id: 'github', oidcConfigId: UUID.toUpperCase() }));
+      },
+      NONE,
+    ],
+  ];
+  for (const [name, arrange, start] of others) {
+    test(`leaves a version of ${name} to the person while younger than 14 days`, async () => {
+      lockOnly(POSTCSS_BEFORE, POSTCSS_AFTER);
+      arrange();
+      publish('postcss', ['postcss-owner'], { '8.5.34': [5, null] });
+      await assertYoung(start, 5);
+    });
+  }
+
+  // An account name is one npm-user-validate 4.0.0 allows: lower case, the characters
+  // encodeURIComponent leaves as they are except ', no leading dot, at most 214 characters.
+  const accounts: [string, boolean][] = [
+    ['a', true],
+    ['az09-_.!~*()', true],
+    ['a'.repeat(214), true],
+    ['a'.repeat(215), false],
+    ['.release', false],
+    ["o'neil", false],
+    ['Release', false],
+    ['re lease', false],
+  ];
+  for (const [name, isAccount] of accounts) {
+    test(`${isAccount ? 'merges' : 'leaves to the person'} a version of the account "${name.length > 20 ? `${name.length} characters` : name}" on every version`, async () => {
+      lockOnly(POSTCSS_BEFORE, POSTCSS_AFTER);
+      versionManifest(NEW, name);
+      versionManifest(NEAREST, name);
+      versionManifest(FARTHER, name);
+      publish('postcss', ['postcss-owner'], { '8.5.34': [5, null] });
+      if (isAccount) await assertMerges('"postcss" 8.5.6 → 8.5.34 (patch)');
+      else await assertYoung(NONE, 5);
+    });
+  }
+
+  // The check on the pull request, asserted to refuse with the kind, writing no merge line.
+  const assertRefused = async (kind: string, reason: RegExp) => {
+    answers.set(COMMITS, { status: 200, body: [commit()] });
+    const result = await check();
+    assert.equal(result.status, 2, result.stdout);
+    assert.equal(result.output, '');
+    assert.deepEqual(refusalOf(result.stderr), { kind, step: STEP });
+    assert.match(result.stderr, reason);
+  };
+
+  const unread: [string, () => void, RegExp][] = [
+    [
+      'the version manifest of another version',
+      () =>
+        registryAnswers.set(NEW, {
+          status: 200,
+          body: { name: 'postcss', version: '8.5.33', _npmUser: { name: RELEASE } },
+        }),
+      /answered the version manifest of "postcss@8\.5\.33"/,
+    ],
+    [
+      'a version manifest that is no JSON',
+      () => registryAnswers.set(NEW, { status: 200, raw: 'not json' }),
+      /the answer to GET http:\/\/127\.0\.0\.1:\d+\/postcss\/8\.5\.34: the text is no JSON/,
+    ],
+    [
+      'a version manifest over 1 MiB',
+      () => registryAnswers.set(NEW, { status: 200, raw: Buffer.alloc(1024 * 1024 + 1, 0x20) }),
+      /answered more than 1048576 bytes/,
+    ],
+  ];
+  for (const [name, arrange, reason] of unread) {
+    test(`refuses ${name} from the registry, kind ask`, async () => {
+      lockOnly(POSTCSS_BEFORE, POSTCSS_AFTER);
+      arrange();
+      await assertRefused('ask', reason);
+    });
+  }
+
+  test('reads a version manifest of exactly 1 MiB', async () => {
+    lockOnly(POSTCSS_BEFORE, POSTCSS_AFTER);
+    const padded = Buffer.alloc(1024 * 1024, 0x20);
+    const dist = packageOf('postcss@8.5.34').resolution;
+    padded.write(
+      JSON.stringify({ name: 'postcss', version: '8.5.34', _npmUser: { name: 'owner' }, dist }),
+    );
+    registryAnswers.set(NEW, { status: 200, raw: padded });
+    await assertMerges('"postcss" 8.5.6 → 8.5.34 (patch)');
+  });
+
+  // `count` names move a patch, each beside its held version, so each needs at most two version
+  // manifests;
+  // `extra` adds one more held version to the first name.
+  const many = (count: number, extra: boolean) => {
+    const names = Array.from({ length: count }, (_, at) => `dep-${at}`);
+    const held = extra ? ['dep-0@0.9.0'] : [];
+    lockOnly(
+      lockDocument([...held, ...names.map(name => `${name}@1.0.0`)]),
+      lockDocument([...held, ...names.map(name => `${name}@1.0.1`)]),
+    );
+  };
+
+  test('reads 600 version manifests', async () => {
+    many(300, false);
+    answers.set(COMMITS, { status: 200, body: [commit()] });
+    answers.set(RULES, { status: 200, body: REQUIRED_CHECKS });
+    const result = await check();
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.output, 'merge=true\n');
+    assert.equal(registryRequests.length, 600);
+  });
+
+  test('refuses 601 version manifests to read before the first request', async () => {
+    many(300, true);
+    await assertRefused(
+      'ask',
+      /the pull request moves more versions of held packages than the check reads: 601 version manifests to read/,
+    );
+    assert.deepEqual(registryRequests, []);
+  });
+
+  test('refuses a 51st packument for a new publisher, kind ask', async () => {
+    const names = Array.from({ length: 51 }, (_, at) => `dep-${at}`);
+    lockOnly(
+      lockDocument(names.map(name => `${name}@1.0.0`)),
+      lockDocument(names.map(name => `${name}@1.0.1`)),
+    );
+    for (const name of names) {
+      registryAnswers.set(`GET /${name}/1.0.1`, {
+        status: 200,
+        body: {
+          name,
+          version: '1.0.1',
+          _npmUser: { name: RELEASE },
+          dist: packageOf(`${name}@1.0.1`).resolution,
+        },
+      });
+      publish(name, ['owner'], { '1.0.1': [20, null, RELEASE] });
+    }
+    await assertRefused(
+      'ask',
+      /the pull request needs more packuments than the check reads, at most 50/,
+    );
+    assert.equal(registryRequests.filter(({ key }) => /^GET \/dep-\d+$/.test(key)).length, 50);
+  });
+
+  // hub 1.0.0 → 1.0.1 starts to depend on dep-0, new to the lockfile, of hub's maintainer and
+  // source, so the check reads the packuments of both; `parent` and `head` add packages without
+  // dependencies to each side.
+  const HUB = 'https://github.com/hub-owner/hub';
+  const hubWith = (parent: string[], head: string[]) => {
+    const alone = (keys: string[]) => Object.fromEntries(keys.map(key => [key, {}]));
+    lockOnly(
+      snapped(['hub@1.0.0', ...parent], { 'hub@1.0.0': {}, ...alone(parent) }),
+      snapped(['hub@1.0.1', 'dep-0@1.0.0', ...head], {
+        'hub@1.0.1': { 'dep-0': '1.0.0' },
+        'dep-0@1.0.0': {},
+        ...alone(head),
+      }),
+    );
+    publish('dep-0', ['hub-owner'], { '1.0.0': [3, HUB] });
+  };
+
+  const consumers: [string, string, RegExp][] = [
+    [
+      'merges',
+      PUBLISHER,
+      /^merge once the required checks pass: each update is a minor or patch version, or a step named beside it lets it through: "hub" 1\.0\.0 → 1\.0\.1 \(patch\), "dep-0" 1\.0\.0 \(same-maintainers, hub-owner\/hub, under "hub" 1\.0\.0 → 1\.0\.1 \(patch\)\)\n$/,
+    ],
+    [
+      'leaves to the person',
+      'someone-else',
+      /^no merge, left to the person: "hub@1\.0\.1" in "pnpm-lock\.yaml" is from a publisher of none of the held versions as the lockfile holds them, public for 3 days; it merges from 14 days on, with a later pull request\n$/,
+    ],
+  ];
+  for (const [verdict, publisher, line] of consumers) {
+    test(`${verdict} a consumer's version by the publisher its packument names, ${publisher}`, async () => {
+      hubWith([], []);
+      publish('hub', ['hub-owner'], { '1.0.0': [30, null], '1.0.1': [3, HUB, publisher] });
+      answers.set(COMMITS, { status: 200, body: [commit()] });
+      answers.set(RULES, { status: 200, body: REQUIRED_CHECKS });
+      const result = await check();
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, line);
+      assert.deepEqual(keys(), [
+        'GET /dep-0',
+        'GET /-/npm/v1/attestations/dep-0@1.0.0',
+        'GET /hub',
+        'GET /-/npm/v1/attestations/hub@1.0.1',
+      ]);
+    });
+  }
+
+  test('reads the attestations of a version only a publisher read names never', async () => {
+    hubWith(['hub@2.0.0'], ['hub@2.0.1']);
+    publish('hub', ['hub-owner'], {
+      '1.0.0': [30, null],
+      '1.0.1': [3, HUB],
+      '2.0.0': [30, null],
+      '2.0.1': [3, HUB],
+    });
+    answers.set(COMMITS, { status: 200, body: [commit()] });
+    answers.set(RULES, { status: 200, body: REQUIRED_CHECKS });
+    const result = await check();
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.output, 'merge=true\n');
+    assert.deepEqual(keys(), [
+      'GET /dep-0',
+      'GET /-/npm/v1/attestations/dep-0@1.0.0',
+      'GET /hub',
+      'GET /-/npm/v1/attestations/hub@1.0.1',
+    ]);
+  });
+
+  test('refuses a packument for a new publisher past 50 in all, those of the reads counted', async () => {
+    const names = Array.from({ length: 49 }, (_, at) => `pub-${at}`);
+    hubWith(
+      names.map(name => `${name}@1.0.0`),
+      names.map(name => `${name}@1.0.1`),
+    );
+    publish('hub', ['hub-owner'], { '1.0.0': [30, null], '1.0.1': [3, HUB] });
+    for (const name of names) {
+      registryAnswers.set(`GET /${name}/1.0.1`, {
+        status: 200,
+        body: {
+          name,
+          version: '1.0.1',
+          _npmUser: { name: RELEASE },
+          dist: packageOf(`${name}@1.0.1`).resolution,
+        },
+      });
+      publish(name, ['owner'], { '1.0.1': [20, null, RELEASE] });
+    }
+    await assertRefused(
+      'ask',
+      /the pull request needs more packuments than the check reads, at most 50/,
+    );
+    assert.equal(registryRequests.filter(({ key }) => /^GET \/pub-\d+$/.test(key)).length, 48);
+  });
+});
+
 describe('registryFactsOf, the time bounds', () => {
   const READ = [{ name: 'tinyps', version: '0.5.1' }];
 
@@ -1601,7 +2074,7 @@ describe('registryFactsOf, the time bounds', () => {
   for (const [name, timeoutMs, reason] of bounds) {
     test(`asks for a re-run when ${name} longer than the bound`, async () => {
       registryAnswers.set('GET /tinyps', HANGS);
-      const facts = await registryFactsOf(registryUrl, READ, timeoutMs);
+      const facts = await registryFactsOf(registryUrl, READ, [], timeoutMs);
       assert.ok(isRefusal(facts));
       assert.equal(facts.kind, 'retry');
       assert.match(facts.reason, reason);
@@ -1623,14 +2096,37 @@ describe('verdictOf, the steps that let a dependency through', () => {
   const COMMIT = { sha: HEAD, author: DEPENDABOT, verified: true, parents: [PARENT] };
   const LOCKFILE = [{ path: 'pnpm-lock.yaml', status: 'modified' }];
 
-  // A security update's lockfile, judged with the registry's facts at NOW.
+  // The facts with a version manifest for each version both lockfiles hold of a name the parent
+  // holds, of `PUBLISHER` and the integrity the lockfile records unless the facts name one, so a
+  // version of a held name passes the publisher rule unless a case says otherwise. A name the facts
+  // lack gets an entry of its version manifests alone.
+  const withVersionManifests = (parent: string, head: string, registry: RegistryFacts) => {
+    const facts = structuredClone(registry);
+    const keysOf = (text: string) => Object.keys(parse(text)?.packages ?? {});
+    const nameOf = (key: string) => key.slice(0, key.indexOf('@', 1));
+    const held = new Set(keysOf(parent).map(nameOf));
+    for (const key of [...keysOf(parent), ...keysOf(head)]) {
+      const name = nameOf(key);
+      if (held.has(name) === false) continue;
+      const entry = (facts[name] ??= { maintainers: [], versions: {}, versionManifests: {} });
+      const version = key.slice(name.length + 1);
+      if (Object.hasOwn(entry.versionManifests, version) === false)
+        entry.versionManifests[version] = {
+          publisher: `account:${PUBLISHER}`,
+          integrity: packageOf(key).resolution.integrity,
+        };
+    }
+    return facts;
+  };
+  // A security update's lockfile, judged with the registry's facts at NOW, every version of a held
+  // name published by one account unless the facts say otherwise.
   const verdictOn = (parent: string, head: string, registry: RegistryFacts = {}, now = NOW) =>
     verdictOf(
       PULL_REQUEST,
       [COMMIT],
       LOCKFILE,
       [{ path: 'pnpm-lock.yaml', before: parent, after: head }],
-      registry,
+      withVersionManifests(parent, head, registry),
       now,
     );
   // Each update a step let through, as its name, step and consumer, of a verdict that merges.
@@ -1649,26 +2145,35 @@ describe('verdictOf, the steps that let a dependency through', () => {
   };
   // What the registry serves of one name: its maintainers, and each version published the given
   // days before NOW, to the millisecond, with the integrity the lockfile records and its
-  // provenance repository.
+  // provenance repository, and by the publisher named, if any, with that integrity too.
   const served = (
     name: string,
     maintainers: string[],
-    versions: Record<string, [days: number, repository: string | null]>,
-  ): RegistryFacts => ({
-    [name]: {
-      maintainers,
-      versions: Object.fromEntries(
-        Object.entries(versions).map(([version, [days, repository]]) => [
-          version,
-          {
-            publishedAt: NOW - Math.round(days * DAY),
-            integrity: packageOf(`${name}@${version}`).resolution.integrity,
-            repository,
-          },
-        ]),
-      ),
-    },
-  });
+    versions: Record<string, [days: number, repository: string | null, publisher?: string | null]>,
+  ): RegistryFacts => {
+    const listed = Object.entries(versions);
+    return {
+      [name]: {
+        maintainers,
+        versions: Object.fromEntries(
+          listed.map(([version, [days, repository]]) => [
+            version,
+            {
+              publishedAt: NOW - Math.round(days * DAY),
+              integrity: packageOf(`${name}@${version}`).resolution.integrity,
+              repository,
+            },
+          ]),
+        ),
+        versionManifests: Object.fromEntries(
+          listed.flatMap(([version, [, , publisher]]) => {
+            const { integrity } = packageOf(`${name}@${version}`).resolution;
+            return publisher === undefined ? [] : [[version, { publisher, integrity }]];
+          }),
+        ),
+      },
+    };
+  };
   // The facts with one version served with another integrity than the lockfile records.
   const republished = (facts: RegistryFacts, name: string, version: string) => {
     const copy = structuredClone(facts);
@@ -1832,7 +2337,11 @@ describe('verdictOf, the steps that let a dependency through', () => {
         "the consumer's version missing from the facts",
         {
           ...bindingFacts,
-          rolldown: { maintainers: consumerFacts?.maintainers ?? [], versions: {} },
+          rolldown: {
+            maintainers: consumerFacts?.maintainers ?? [],
+            versions: {},
+            versionManifests: {},
+          },
         },
         "a new name with provenance whose consumer's version the check holds no registry facts of",
       ],
@@ -1840,11 +2349,6 @@ describe('verdictOf, the steps that let a dependency through', () => {
         "the consumer's version served with another integrity than the lockfile's",
         republished(ROLLDOWN_FACTS, 'rolldown', '1.3.1'),
         "a new name with provenance whose consumer's version the registry serves with another integrity than the lockfile's",
-      ],
-      [
-        "the consumer's name missing from the facts",
-        bindingFacts,
-        'a new name whose consumer "rolldown@1.3.1" the check holds no registry facts of',
       ],
     ];
     for (const [name, registry, cause] of refused) {
@@ -1856,11 +2360,28 @@ describe('verdictOf, the steps that let a dependency through', () => {
       });
     }
 
+    // The facts as the reader leaves them when the registry does not know the consumer: no entry
+    // of its name, its version manifests included, so verdictOf is asked without the version
+    // manifests verdictOn adds.
+    test("leaves a new name with the consumer's name missing from the facts to the release age, which it is too young for", async () => {
+      const changes = [{ path: 'pnpm-lock.yaml', before: ROLLDOWN_BEFORE, after: ROLLDOWN_AFTER }];
+      const verdict = await verdictOf(PULL_REQUEST, [COMMIT], LOCKFILE, changes, bindingFacts, NOW);
+      assert.deepEqual(verdict, {
+        merge: false,
+        reason:
+          '"rolldown@1.3.1" starts to depend on "@rolldown/binding-wasm32-wasi" 1.3.1 in "pnpm-lock.yaml", a new name whose consumer "rolldown@1.3.1" the check holds no registry facts of, public for 3 days; it merges from 14 days on, with a later pull request',
+      });
+    });
+
     test('leaves a new name whose version the registry does not serve to the person', async () => {
       const { '@humanfs/types': types, ...rest } = HUMANFS;
       const registry = {
         ...rest,
-        '@humanfs/types': { maintainers: types?.maintainers ?? [], versions: {} },
+        '@humanfs/types': {
+          maintainers: types?.maintainers ?? [],
+          versions: {},
+          versionManifests: {},
+        },
       };
       const reason = await reasonOn(HUMANFS_BEFORE, HUMANFS_AFTER, registry);
       assert.match(
@@ -2496,6 +3017,187 @@ describe('verdictOf, the steps that let a dependency through', () => {
           },
         ],
       });
+    });
+  });
+
+  describe("the publisher rule: a held name's version from a publisher of none of its versions", () => {
+    const TRUSTED = 'trusted:github:73588299-b066-4d29-8676-e890b6f92292';
+    // postcss 8.5.6 → 8.5.34 as a direct dependency, beside a held 8.4.31 (private).
+    const direct = (version: string, other: string) =>
+      lockDocument([`postcss@${other}`, `postcss@${version}`], {
+        '.': { dependencies: { postcss: locked(`^${version}`, version) } },
+      });
+    const [BEFORE, AFTER] = [direct('8.5.6', '8.4.31'), direct('8.5.34', '8.4.31')];
+    // The facts of postcss: 8.5.34 published the given days before NOW by its publisher, and the
+    // publishers of the held versions.
+    const postcss = (
+      days: number,
+      publisher: string | null,
+      nearest: string | null,
+      farther: string | null,
+    ) =>
+      served('postcss', ['postcss-owner'], {
+        '8.5.34': [days, null, publisher],
+        '8.5.6': [400, null, nearest],
+        '8.4.31': [800, null, farther],
+      });
+    const NO_MATCH =
+      '"postcss@8.5.34" in "pnpm-lock.yaml" is from a publisher of none of the held versions as the lockfile holds them';
+    const NONE = '"postcss@8.5.34" in "pnpm-lock.yaml" names no publisher the check can read';
+    // The facts with the version manifest of one version naming another integrity than the
+    // lockfile records.
+    const relocked = (facts: RegistryFacts, version: string) => {
+      const copy = structuredClone(facts);
+      const entry = copy['postcss']?.versionManifests[version];
+      assert.ok(entry);
+      entry.integrity = packageOf(`postcss@${version}`, 'republished').resolution.integrity;
+      return copy;
+    };
+
+    const passing: [string, RegistryFacts][] = [
+      ['whose publisher published the nearest held version', postcss(1, TRUSTED, TRUSTED, null)],
+      [
+        'whose publisher published a farther held version',
+        postcss(1, TRUSTED, 'account:ai', TRUSTED),
+      ],
+      [
+        'of a new publisher, exactly 14 days public',
+        postcss(14, TRUSTED, 'account:ai', 'account:ai'),
+      ],
+      [
+        'whose publisher published a farther held version, the nearest served with another integrity',
+        relocked(postcss(1, TRUSTED, TRUSTED, TRUSTED), '8.5.6'),
+      ],
+    ];
+    for (const [name, facts] of passing) {
+      test(`lets a version through ${name}`, async () => {
+        const verdict = await verdictOn(BEFORE, AFTER, facts);
+        assert.deepEqual(verdict, {
+          merge: true,
+          updates: [
+            {
+              name: 'postcss',
+              from: '8.5.6',
+              to: '8.5.34',
+              updateType: 'version-update:semver-patch',
+            },
+          ],
+        });
+      });
+    }
+
+    const { postcss: timeless } = postcss(30, TRUSTED, 'account:ai', 'account:ai');
+    const integrity = republished(
+      postcss(30, TRUSTED, 'account:ai', 'account:ai'),
+      'postcss',
+      '8.5.34',
+    );
+    const waiting: [string, RegistryFacts, string][] = [
+      [
+        'of a new publisher, 13 days public',
+        postcss(13.4, TRUSTED, 'account:ai', 'account:ai'),
+        `${NO_MATCH}, public for 13 days; it merges from 14 days on, with a later pull request`,
+      ],
+      [
+        'of a new publisher, 14 days less 1 ms public',
+        postcss(14 - 1 / DAY, TRUSTED, 'account:ai', 'account:ai'),
+        `${NO_MATCH}, public for 13 days; it merges from 14 days on, with a later pull request`,
+      ],
+      [
+        'whose publisher the registry does not name',
+        postcss(5, null, TRUSTED, TRUSTED),
+        `${NONE}, public for 5 days; it merges from 14 days on, with a later pull request`,
+      ],
+      [
+        'whose held versions name no publisher',
+        postcss(5, TRUSTED, null, null),
+        `${NO_MATCH}, public for 5 days; it merges from 14 days on, with a later pull request`,
+      ],
+      [
+        'whose publisher and held versions the registry names none of',
+        postcss(5, null, null, null),
+        `${NONE}, public for 5 days; it merges from 14 days on, with a later pull request`,
+      ],
+      [
+        'whose version manifest names another integrity than the lockfile records',
+        relocked(postcss(5, TRUSTED, TRUSTED, TRUSTED), '8.5.34'),
+        `${NONE}, public for 5 days; it merges from 14 days on, with a later pull request`,
+      ],
+      [
+        "whose publisher's held version the registry serves with another integrity alone",
+        relocked(postcss(5, TRUSTED, TRUSTED, 'account:ai'), '8.5.6'),
+        `${NO_MATCH}, public for 5 days; it merges from 14 days on, with a later pull request`,
+      ],
+      [
+        'of a new publisher that the registry serves with another integrity',
+        integrity,
+        `${NO_MATCH}, and the registry serves it with another integrity than the lockfile's`,
+      ],
+      [
+        'of a new publisher that the facts hold no time of',
+        {
+          postcss: {
+            maintainers: [],
+            versions: {},
+            versionManifests: timeless?.versionManifests ?? {},
+          },
+        },
+        `${NO_MATCH}, and the check holds no registry facts of it`,
+      ],
+    ];
+    for (const [name, facts, reason] of waiting) {
+      test(`leaves a version ${name} to the person`, async () => {
+        assert.equal(await reasonOn(BEFORE, AFTER, facts), reason);
+      });
+    }
+
+    test("judges a sub-dependency's version by its publisher too", async () => {
+      // eslint moves a minor and moves minimatch 10.2.6 → 11.0.9, published by a new account.
+      const lock = (eslint: string, minimatch: string) =>
+        snapped([`eslint@${eslint}`, `minimatch@${minimatch}`], {
+          [`eslint@${eslint}`]: { minimatch },
+        });
+      const facts = served('minimatch', ['isaacs'], {
+        '11.0.9': [5.6, null, TRUSTED],
+        '10.2.6': [100, null, 'account:isaacs'],
+      });
+      assert.equal(
+        await reasonOn(lock('10.14.0', '10.2.6'), lock('10.15.0', '11.0.9'), facts),
+        '"minimatch@11.0.9" in "pnpm-lock.yaml" is from a publisher of none of the held versions as the lockfile holds them, public for 5 days; it merges from 14 days on, with a later pull request',
+      );
+    });
+
+    test('names each version of a held name to read, with its held versions nearest first', async () => {
+      const reads = await publisherReadsOf(PULL_REQUEST, [COMMIT], LOCKFILE, [
+        {
+          path: 'pnpm-lock.yaml',
+          before: lockDocument(['postcss@8.4.31', 'postcss@8.5.6', 'postcss@9.0.0']),
+          after: lockDocument(['postcss@8.4.31', 'postcss@8.5.34', 'postcss@9.0.0']),
+        },
+      ]);
+      const integrityOf = (version: string) => packageOf(`postcss@${version}`).resolution.integrity;
+      assert.deepEqual(reads, [
+        {
+          name: 'postcss',
+          version: '8.5.34',
+          integrity: integrityOf('8.5.34'),
+          held: ['8.5.6', '8.4.31', '9.0.0'].map(version => ({
+            version,
+            integrity: integrityOf(version),
+          })),
+        },
+      ]);
+    });
+
+    test('names nothing to read for a pull request the first pass leaves to the person', async () => {
+      const reads = await publisherReadsOf(PULL_REQUEST, [COMMIT], LOCKFILE, [
+        {
+          path: 'pnpm-lock.yaml',
+          before: lockDocument(['postcss@8.5.6']),
+          after: lockDocument(['postcss@7.0.0']),
+        },
+      ]);
+      assert.deepEqual(reads, []);
     });
   });
 

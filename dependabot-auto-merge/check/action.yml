@@ -6,10 +6,11 @@
 # dependencies (yaml, zod, '@honeyglass/utils'), installed from this repository's pnpm-lock.yaml,
 # frozen, without install scripts or a pnpmfile, in the action's own folder. The merge runs in a
 # job of its own, on a machine where none of this code ran. The step checks out nothing and runs
-# no code of the pull request. For a package new to a lockfile it reads registry.npmjs.org, with
-# GET requests that carry no token. npm_config_registry may name it, also as npm writes it with a
-# trailing slash, or a server on the runner itself, as the tests do; any other value fails the
-# check when it reads the registry, which it does only for a pull request that adds a new name.
+# no code of the pull request. For the packages and versions a lockfile adds it reads
+# registry.npmjs.org, with GET requests that carry no token. npm_config_registry may name it, also
+# as npm writes it with a trailing slash, or a server on the runner itself, as the tests do; any
+# other value fails the check when it reads the registry, which it does only for a pull request
+# that nothing else leaves to the person.
 name: dependabot-auto-merge-check
 description: Decides whether a Dependabot pull request may merge without the person, and waits for its required checks.
 

@@ -7,7 +7,7 @@
  */
 import { isRefusal } from '@honeyglass/utils/ts';
 import { landing } from "../../supply-check/core/paths.js";
-import { FILES_PAGE, pullRequestFault, registryReadsOf, verdictOf } from "../core/verdict.js";
+import { FILES_PAGE, publisherReadsOf, pullRequestFault, registryReadsOf, verdictOf, } from "../core/verdict.js";
 import { FETCH_MS, requested, requestedText } from "./github.js";
 import { CommitsSchema, FilesSchema } from "./github.schema.js";
 import { registryFactsOf } from "./registry.js";
@@ -45,11 +45,13 @@ export const checked = async (api, registry, repository, event) => {
     const changes = isRead ? await changesOf(api, repository, commits, files) : [];
     if (isRefusal(changes))
         return changes;
-    // The registry is read only for the new names a first pass lets through. The reader gets the
-    // registry's value alone, not `api`, which holds the token, and builds its headers from a constant.
+    // The registry is read only for what a first pass lets through: its new names, and its versions
+    // of held names for their publishers. The reader gets the registry's value alone, not `api`,
+    // which holds the token, and builds its headers from a constant.
     const reads = await registryReadsOf(pullRequest, commits, files, changes);
+    const publisherReads = await publisherReadsOf(pullRequest, commits, files, changes);
     const timeoutMs = { request: FETCH_MS, reads: READS_MS };
-    const facts = await registryFactsOf(registry, reads, timeoutMs);
+    const facts = await registryFactsOf(registry, reads, publisherReads, timeoutMs);
     if (isRefusal(facts))
         return facts;
     const verdict = await verdictOf(pullRequest, commits, files, changes, facts, Date.now());

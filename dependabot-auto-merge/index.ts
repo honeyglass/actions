@@ -4,7 +4,8 @@
  *
  * verdictOf, DEPENDABOT, ALLOWED_UPDATES, ALLOWED_FILES: whether a pull request merges without
  * the person.
- * registryReadsOf, RegistryFacts: what the verdict reads of the npm registry, and its answer.
+ * registryReadsOf, publisherReadsOf, RegistryFacts: what the verdict reads of the npm registry,
+ * and its answer.
  * updatesOf: the versions a pull request's lockfiles move, each with its update type or the step
  * that lets it through.
  * rulesetsOf, ACTIONS_APP_ID: the ruleset a repository needs, as GitHub's API takes it.
@@ -32,6 +33,7 @@ export {
   ALLOWED_FILES,
   ALLOWED_UPDATES,
   DEPENDABOT,
+  publisherReadsOf,
   registryReadsOf,
   verdictOf,
 } from './core/verdict.ts';

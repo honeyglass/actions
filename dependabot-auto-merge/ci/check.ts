@@ -8,7 +8,13 @@
 import { isRefusal } from '@honeyglass/utils/ts';
 import type { Refusal } from '@honeyglass/utils/ts';
 import { landing } from '../../supply-check/core/paths.ts';
-import { FILES_PAGE, pullRequestFault, registryReadsOf, verdictOf } from '../core/verdict.ts';
+import {
+  FILES_PAGE,
+  publisherReadsOf,
+  pullRequestFault,
+  registryReadsOf,
+  verdictOf,
+} from '../core/verdict.ts';
 import type { ChangedFile, ChangedFileContent, Commit, Verdict } from '../types.ts';
 import { FETCH_MS, requested, requestedText } from './github.ts';
 import type { Api } from './github.ts';
@@ -53,11 +59,13 @@ export const checked = async (
   const isRead = pullRequestFault(pullRequest, commits, files) === undefined;
   const changes = isRead ? await changesOf(api, repository, commits, files) : [];
   if (isRefusal(changes)) return changes;
-  // The registry is read only for the new names a first pass lets through. The reader gets the
-  // registry's value alone, not `api`, which holds the token, and builds its headers from a constant.
+  // The registry is read only for what a first pass lets through: its new names, and its versions
+  // of held names for their publishers. The reader gets the registry's value alone, not `api`,
+  // which holds the token, and builds its headers from a constant.
   const reads = await registryReadsOf(pullRequest, commits, files, changes);
+  const publisherReads = await publisherReadsOf(pullRequest, commits, files, changes);
   const timeoutMs = { request: FETCH_MS, reads: READS_MS };
-  const facts = await registryFactsOf(registry, reads, timeoutMs);
+  const facts = await registryFactsOf(registry, reads, publisherReads, timeoutMs);
   if (isRefusal(facts)) return facts;
   const verdict = await verdictOf(pullRequest, commits, files, changes, facts, Date.now());
   if (verdict.merge === false) return verdict;

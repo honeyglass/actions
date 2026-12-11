@@ -78,11 +78,18 @@ and its README lists them with the steps only the person does in the browser.
   so this check is all that stands between a package of the registry and the default branch. For
   the packages new to a pull request's lockfile the check reads registry.npmjs.org, as only the
   registry tells whether a new package has the maintainers and source of the package that depends
-  on it or has been public for 14 days. Those reads go to registry.npmjs.org alone, as GET requests
-  without a token that follow no redirect, at most 50 versions, 100 MiB an answer and 10 minutes
-  in all: the job holds a token that reads the repository, which must reach no other server, and
-  an answer of the registry decides a merge, so no other server may give it and none may stall the
-  job. The steps and what waits stand in
+  on it or has been public for 14 days. For every other version the lockfile adds it reads who
+  published it: a version whose publisher published none of the held versions of its package, each
+  version as the registry serves it with the integrity its lockfile records, waits until it has
+  been public for 14 days and the registry still serves it with the lockfile's integrity, as code
+  of a party the lockfile never trusted. The publisher is the account, by a name npm allows an
+  account, or for trusted publishing the provider and the id of its configuration, so a release
+  from another configuration waits as well. Those reads go to registry.npmjs.org alone, as GET
+  requests without a token that follow no redirect, at most 50 packuments, 50 attestations and 600
+  version manifests, 100 MiB a packument or attestations answer, 1 MiB a version manifest and 10
+  minutes in all: the job holds a token that reads the repository, which must reach no other
+  server, and an answer of the registry decides a merge, so no other server may give it and none
+  may stall the job. The steps and what waits stand in
   [dependabot-auto-merge/README.md](dependabot-auto-merge/README.md).
 - **Dependabot moves the pins forward weekly, within their major version.** A pin nobody
   updates rots, and a rotten pin is an action that no longer gets its fixes. `ignore` in

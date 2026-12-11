@@ -6,6 +6,10 @@
  * PackumentSchema: the packument of a package name, with its maintainers, its publish times and
  * its versions; the check reads only the entries of the versions it judges.
  * VersionSchema: one version the packument serves, its publish time and its entry of `versions`.
+ * PublisherSchema: the publisher of a version from the registry's `_npmUser`: its trusted publisher
+ * configuration, or else its account, or none.
+ * VersionManifestSchema: a version's version manifest, the entry the registry serves for one
+ * version, with its name, version, publisher and integrity.
  * AttestationsSchema: the attestations of a version, each a statement in a DSSE envelope.
  * StatementSchema: a version's SLSA provenance statement, with its subject and the source
  * repository on GitHub, reduced to owner/name in lower case.
@@ -31,6 +35,47 @@ export declare const VersionSchema: z.ZodObject<{
             attestations: z.ZodOptional<z.ZodObject<{}, z.core.$strip>>;
         }, z.core.$strip>;
     }, z.core.$strip>;
+}, z.core.$strip>;
+export declare const PublisherSchema: z.ZodCatch<z.ZodNullable<z.ZodUnion<readonly [z.ZodPipe<z.ZodObject<{
+    trustedPublisher: z.ZodObject<{
+        id: z.ZodString;
+        oidcConfigId: z.ZodString;
+    }, z.core.$strip>;
+}, z.core.$strip>, z.ZodTransform<string, {
+    trustedPublisher: {
+        id: string;
+        oidcConfigId: string;
+    };
+}>>, z.ZodPipe<z.ZodObject<{
+    name: z.ZodString;
+    trustedPublisher: z.ZodOptional<z.ZodUndefined>;
+}, z.core.$strip>, z.ZodTransform<string, {
+    name: string;
+    trustedPublisher?: undefined;
+}>>]>>>;
+export declare const VersionManifestSchema: z.ZodObject<{
+    name: z.ZodString;
+    version: z.ZodString;
+    _npmUser: z.ZodCatch<z.ZodNullable<z.ZodUnion<readonly [z.ZodPipe<z.ZodObject<{
+        trustedPublisher: z.ZodObject<{
+            id: z.ZodString;
+            oidcConfigId: z.ZodString;
+        }, z.core.$strip>;
+    }, z.core.$strip>, z.ZodTransform<string, {
+        trustedPublisher: {
+            id: string;
+            oidcConfigId: string;
+        };
+    }>>, z.ZodPipe<z.ZodObject<{
+        name: z.ZodString;
+        trustedPublisher: z.ZodOptional<z.ZodUndefined>;
+    }, z.core.$strip>, z.ZodTransform<string, {
+        name: string;
+        trustedPublisher?: undefined;
+    }>>]>>>;
+    dist: z.ZodCatch<z.ZodNullable<z.ZodObject<{
+        integrity: z.ZodString;
+    }, z.core.$strip>>>;
 }, z.core.$strip>;
 export declare const AttestationsSchema: z.ZodObject<{
     attestations: z.ZodArray<z.ZodObject<{

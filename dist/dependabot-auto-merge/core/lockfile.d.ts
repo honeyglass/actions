@@ -8,6 +8,21 @@ export type Read = {
     version: string;
 };
 /**
+ * A version the commit adds of a name the parent holds, with the integrity the commit's lockfile
+ * records for it, and the versions the parent holds of that name with the integrity the parent's
+ * lockfile records for each, nearest first: below it from the highest down, then above it from the
+ * lowest up.
+ */
+export type PublisherRead = {
+    name: string;
+    version: string;
+    integrity: string;
+    held: {
+        version: string;
+        integrity: string | undefined;
+    }[];
+};
+/**
  * Each version the changed pnpm-lock.yaml files add, each dependency they move, and each one a
  * step lets through, judged against the version it moves from, each named once; or the first
  * reason a lockfile cannot be judged so.
@@ -21,7 +36,8 @@ export type Read = {
 export declare const updatesOf: (changes: ChangedFileContent[], registry: RegistryFacts, now: number) => Promise<Update[] | string>;
 /**
  * The same judgment before the registry is read: each new name an accepted consumer starts to
- * depend on passes, is left out of the updates, and is named among the reads with that consumer.
+ * depend on passes, is left out of the updates, and is named among the reads with that consumer;
+ * each version of a held name passes too, and is named among the publisher reads.
  *
  * @param changes - the changed files with their texts; files of another name are not read
  * @returns the updates and the package names and versions to read, or the reason
@@ -29,6 +45,7 @@ export declare const updatesOf: (changes: ChangedFileContent[], registry: Regist
 export declare const firstPassOf: (changes: ChangedFileContent[]) => Promise<string | {
     updates: Update[];
     reads: Read[];
+    publisherReads: PublisherRead[];
 }>;
 /**
  * The documents of a lockfile text, one or two as pnpm writes, each checked by the supply check's
