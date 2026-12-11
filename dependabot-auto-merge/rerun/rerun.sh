@@ -6,9 +6,11 @@
 #   request. Each value comes from the environment and is checked against its form before gh sees
 #   it. Then GitHub's own record of each run must name dependabot[bot] as its actor and
 #   pull_request as its event, its commit must come from this repository, and that commit must be
-#   the head of an open pull request dependabot[bot] opened against the default branch, as GitHub
-#   lists them now. So a re-run runs only with Dependabot's privileges, on a commit find-reruns
-#   could name, and never a run of a merged pull request or of an earlier head. gh's --jq reduces
+#   the head of an open pull request dependabot[bot] opened against the default branch from a
+#   branch under dependabot/ of this repository, as GitHub lists them now: the branches the check
+#   admits, so a run an older check judged, which read no head branch, is never re-run. So a
+#   re-run runs only with Dependabot's privileges, on a commit find-reruns could name, and never a
+#   run of a merged pull request or of an earlier head. gh's --jq reduces
 #   each answer to these facts and commit ids, so no title, branch name or text reaches the shell.
 #   One run that fails this leaves every run as it is. Once each run passed, a re-run GitHub
 #   refuses holds back no other: every one is asked for.
@@ -68,13 +70,14 @@ rerun__inputs_valid() {
 }
 
 # @description the head commit of each open pull request dependabot[bot] opened against the
-#   default branch, every page of GitHub's list, which the job's pull-requests: read allows
+#   default branch from a branch under dependabot/ of this repository, every page of GitHub's
+#   list, which the job's pull-requests: read allows
 # @stdout the commit ids, one per line, each checked against its form
 # @stderr gh's answer when GitHub refused, or that an answer has the wrong form
 rerun__heads() {
   local answer='' head=''
   if ! answer="$(gh api --paginate "repos/$REPOSITORY/pulls?state=open&per_page=100" \
-    --jq '.[] | select(.user.login == "dependabot[bot]" and .base.ref == .base.repo.default_branch) | .head.sha' 2>&1)"; then
+    --jq '.[] | select(.user.login == "dependabot[bot]" and .base.ref == .base.repo.default_branch and (.head.ref | startswith("dependabot/")) and .head.repo.full_name == .base.repo.full_name) | .head.sha' 2>&1)"; then
     printf 'dependabot auto-merge: GitHub refused to list the open pull requests; nothing was re-run\n%s\n' \
       "$answer" >&2
     return 1

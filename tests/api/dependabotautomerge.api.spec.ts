@@ -268,18 +268,32 @@ const REQUIRED_CHECKS = [
 ];
 
 // The event file of a pull request Dependabot opened against main, with the fields a case changes.
-const eventFile = (pr: { author?: string; sender?: string; base?: string } = {}) => {
-  const path = join(mkdtempSync(join(scratch, 'event.')), 'event.json');
+const eventFile = (
+  pr: {
+    author?: string;
+    sender?: string;
+    base?: string;
+    headBranch?: string;
+    headRepository?: string | null;
+  } = {},
+) => {
+  const { headBranch = BRANCH, headRepository = REPOSITORY } = pr;
+  const repo = headRepository === null ? null : { full_name: headRepository };
   const event = {
     pull_request: {
       number: 10,
       user: { login: pr.author ?? DEPENDABOT },
-      head: { sha: HEAD },
+      head: { sha: HEAD, ref: headBranch, repo },
       base: { ref: pr.base ?? 'main' },
     },
-    repository: { default_branch: 'main' },
+    repository: { full_name: REPOSITORY, default_branch: 'main' },
     sender: { login: pr.sender ?? DEPENDABOT },
   };
+  return eventFileOf(event);
+};
+// The event as a file of its own, as GitHub writes it for the job.
+const eventFileOf = (event: unknown) => {
+  const path = join(mkdtempSync(join(scratch, 'event.')), 'event.json');
   writeFileSync(path, JSON.stringify(event));
   return path;
 };
@@ -463,6 +477,46 @@ describe('check', () => {
       },
       /targets release, not the default branch main/,
     ],
+    [
+      "a head branch of another separator than Dependabot's default",
+      () => {
+        answers.set(COMMITS, { status: 200, body: [commit()] });
+        return eventFile({ headBranch: 'dependabot-npm_and_yarn-x' });
+      },
+      /its head branch is dependabot-npm_and_yarn-x, not one under dependabot\/$/m,
+    ],
+    [
+      'a head branch whose prefix differs from dependabot/ in its case alone',
+      () => {
+        answers.set(COMMITS, { status: 200, body: [commit()] });
+        return eventFile({ headBranch: 'Dependabot/npm_and_yarn/x' });
+      },
+      /its head branch is Dependabot\/npm_and_yarn\/x, not one under dependabot\/$/m,
+    ],
+    [
+      'a head branch with dependabot/ below its first segment',
+      () => {
+        answers.set(COMMITS, { status: 200, body: [commit()] });
+        return eventFile({ headBranch: 'feature/dependabot/x' });
+      },
+      /its head branch is feature\/dependabot\/x, not one under dependabot\/$/m,
+    ],
+    [
+      'a head branch in another repository',
+      () => {
+        answers.set(COMMITS, { status: 200, body: [commit()] });
+        return eventFile({ headRepository: 'someone/oriko' });
+      },
+      /its head branch is in someone\/oriko, not in honeyglass\/oriko$/m,
+    ],
+    [
+      'a head branch in a repository GitHub no longer knows',
+      () => {
+        answers.set(COMMITS, { status: 200, body: [commit()] });
+        return eventFile({ headRepository: null });
+      },
+      /its head branch is in "no repository", not in honeyglass\/oriko$/m,
+    ],
   ];
   for (const [name, arrange, reason] of left) {
     test(`leaves ${name} to the person, and reads no file`, async () => {
@@ -585,6 +639,19 @@ describe('check', () => {
     });
     assert.equal(result.status, 2);
     assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+    assert.deepEqual(requests, []);
+  });
+
+  test('refuses an event without its head branch, and reads nothing', async () => {
+    const event = JSON.parse(readFileSync(eventFile(), 'utf8'));
+    delete event.pull_request.head.ref;
+    const result = await run(['check'], { GITHUB_EVENT_PATH: eventFileOf(event) });
+    assert.equal(result.status, 2);
+    assert.deepEqual(refusalOf(result.stderr), { kind: 'bug', step: STEP });
+    assert.match(
+      result.stderr,
+      /the event file: the JSON does not match its schema at pull_request\.head\.ref/,
+    );
     assert.deepEqual(requests, []);
   });
 
@@ -2250,6 +2317,9 @@ describe('verdictOf, the steps that let a dependency through', () => {
     sender: DEPENDABOT,
     base: 'main',
     head: HEAD,
+    headBranch: BRANCH,
+    repository: REPOSITORY,
+    headRepository: REPOSITORY,
     defaultBranch: 'main',
   };
   const COMMIT = { sha: HEAD, author: DEPENDABOT, verified: true, parents: [PARENT] };

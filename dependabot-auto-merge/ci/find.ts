@@ -62,6 +62,9 @@ const pullRequestsOf = async (
     author: user.login,
     base: base.ref,
     head: head.sha,
+    headBranch: head.ref,
+    repository: base.repo.full_name,
+    headRepository: head.repo?.full_name ?? null,
     defaultBranch: base.repo.default_branch,
   }));
 };

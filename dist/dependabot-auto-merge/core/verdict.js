@@ -11,10 +11,11 @@
  * pullRequestFault: the first such reason that the texts of its files take no part in.
  *
  * Everything the lists do not name is left to the person: another author or sender, another target
- * branch, a second commit, a commit GitHub did not verify, a file beside the manifests and the
- * lockfile, a commit with another number of parents than one, a major version no step of the rule
- * of './lockfile.ts' lets through, a version or lockfile change that rule does not name, a
- * package.json change beyond the values its lockfile records.
+ * branch, a head branch outside `dependabot/` or in another repository, a second commit, a commit
+ * GitHub did not verify, a file beside the manifests and the lockfile, a commit with another
+ * number of parents than one, a major version no step of the rule of './lockfile.ts' lets through,
+ * a version or lockfile change that rule does not name, a package.json change beyond the values
+ * its lockfile records.
  *
  * @example const verdict = await verdictOf(pullRequest, commits, files, changes, registry, Date.now())
  */
@@ -42,12 +43,15 @@ export const ALLOWED_FILES = ['package.json', 'pnpm-lock.yaml'];
  * them to: a pull request with as many may hold more.
  */
 export const FILES_PAGE = 100;
+// The prefix of the branches Dependabot pushes, the ones the organization's ruleset
+// `dependabot: only Dependabot` lets no one else create or update, in the repository itself.
+const BRANCH_PREFIX = 'dependabot/';
 /**
- * Merge when Dependabot opened the pull request against the default branch and pushed its head,
- * with one commit of its own that GitHub verified, that changes only manifests and lockfiles,
- * every version its lockfiles add moves a minor or patch version or a step of the rule in
- * './lockfile.ts' lets it through, and each package.json changes only the values its lockfile
- * records.
+ * Merge when Dependabot opened the pull request against the default branch from a branch under
+ * `dependabot/` of the same repository and pushed its head, with one commit of its own that GitHub
+ * verified, that changes only manifests and lockfiles, every version its lockfiles add moves a
+ * minor or patch version or a step of the rule in './lockfile.ts' lets it through, and each
+ * package.json changes only the values its lockfile records.
  *
  * The author of a commit is the email its writer chose, so the sender of the event, whom GitHub
  * names, decides who pushed. Dependabot writes one commit and replaces it on a rebase, so a
@@ -164,6 +168,9 @@ export const pullRequestFault = (pullRequest, commits, files) => {
         return `its event was sent by ${shown(sender)}, not ${DEPENDABOT}`;
     if (base !== defaultBranch)
         return `it targets ${shown(base)}, not the default branch ${shown(defaultBranch)}`;
+    const branch = headBranchFault(pullRequest);
+    if (branch !== undefined)
+        return branch;
     const [commit] = commits;
     if (commit === undefined || commits.length > 1)
         return `it holds ${commits.length} commits, and Dependabot writes one`;
@@ -178,6 +185,22 @@ export const pullRequestFault = (pullRequest, commits, files) => {
         return outsideFile;
     if (commit.parents.length !== 1)
         return `its commit has ${commit.parents.length} parents, and Dependabot's has one`;
+    return undefined;
+};
+/**
+ * Why the pull request's head branch is not one Dependabot alone pushes, or undefined when it is:
+ * a branch under `dependabot/` in the repository itself, as the organization's ruleset
+ * `dependabot: only Dependabot` covers it. The check and the rerun workflow's finding both admit
+ * only such a pull request.
+ *
+ * @param pullRequest - the pull request's head branch, its repository and its head's
+ * @returns the reason, or undefined
+ */
+export const headBranchFault = ({ headBranch, repository, headRepository, }) => {
+    if (headRepository !== repository)
+        return `its head branch is in ${shown(headRepository ?? 'no repository')}, not in ${shown(repository)}`;
+    if (headBranch.startsWith(BRANCH_PREFIX) === false)
+        return `its head branch is ${shown(headBranch)}, not one under ${BRANCH_PREFIX}`;
     return undefined;
 };
 // Why a changed file is not one the list allows, or undefined when each is: a manifest or the

@@ -19,11 +19,11 @@ export declare const ALLOWED_FILES: readonly string[];
  */
 export declare const FILES_PAGE = 100;
 /**
- * Merge when Dependabot opened the pull request against the default branch and pushed its head,
- * with one commit of its own that GitHub verified, that changes only manifests and lockfiles,
- * every version its lockfiles add moves a minor or patch version or a step of the rule in
- * './lockfile.ts' lets it through, and each package.json changes only the values its lockfile
- * records.
+ * Merge when Dependabot opened the pull request against the default branch from a branch under
+ * `dependabot/` of the same repository and pushed its head, with one commit of its own that GitHub
+ * verified, that changes only manifests and lockfiles, every version its lockfiles add moves a
+ * minor or patch version or a step of the rule in './lockfile.ts' lets it through, and each
+ * package.json changes only the values its lockfile records.
  *
  * The author of a commit is the email its writer chose, so the sender of the event, whom GitHub
  * names, decides who pushed. Dependabot writes one commit and replaces it on a rebase, so a
@@ -87,3 +87,13 @@ export declare const publisherReadsOf: (pullRequest: PullRequest, commits: Commi
  * @returns the reason, or undefined
  */
 export declare const pullRequestFault: (pullRequest: PullRequest, commits: Commit[], files: ChangedFile[]) => string | undefined;
+/**
+ * Why the pull request's head branch is not one Dependabot alone pushes, or undefined when it is:
+ * a branch under `dependabot/` in the repository itself, as the organization's ruleset
+ * `dependabot: only Dependabot` covers it. The check and the rerun workflow's finding both admit
+ * only such a pull request.
+ *
+ * @param pullRequest - the pull request's head branch, its repository and its head's
+ * @returns the reason, or undefined
+ */
+export declare const headBranchFault: ({ headBranch, repository, headRepository, }: Pick<PullRequest, "headBranch" | "repository" | "headRepository">) => string | undefined;

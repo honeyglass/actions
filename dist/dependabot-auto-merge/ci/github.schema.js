@@ -17,10 +17,14 @@ export const EventSchema = z.object({
     pull_request: z.object({
         number: z.number().int().positive(),
         user: z.object({ login: z.string() }),
-        head: z.object({ sha: z.string().regex(/^[0-9a-f]{40}$/) }),
+        head: z.object({
+            sha: z.string().regex(/^[0-9a-f]{40}$/),
+            ref: z.string(),
+            repo: z.object({ full_name: z.string() }).nullable(),
+        }),
         base: z.object({ ref: z.string() }),
     }),
-    repository: z.object({ default_branch: z.string() }),
+    repository: z.object({ full_name: z.string(), default_branch: z.string() }),
     sender: z.object({ login: z.string() }),
 });
 export const FilesSchema = z.array(z.object({ filename: z.string(), status: z.string() }));
@@ -48,8 +52,15 @@ export const CheckRunsSchema = z.object({
 });
 export const PullRequestsSchema = z.array(z.object({
     user: z.object({ login: z.string() }),
-    head: z.object({ sha: z.string().regex(/^[0-9a-f]{40}$/) }),
-    base: z.object({ ref: z.string(), repo: z.object({ default_branch: z.string() }) }),
+    head: z.object({
+        sha: z.string().regex(/^[0-9a-f]{40}$/),
+        ref: z.string(),
+        repo: z.object({ full_name: z.string() }).nullable(),
+    }),
+    base: z.object({
+        ref: z.string(),
+        repo: z.object({ full_name: z.string(), default_branch: z.string() }),
+    }),
 }));
 export const WorkflowRunsSchema = z.object({
     workflow_runs: z.array(z.object({

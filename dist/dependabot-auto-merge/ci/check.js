@@ -38,6 +38,9 @@ export const checked = async (api, registry, repository, event) => {
         sender: sender.login,
         base: pr.base.ref,
         head: pr.head.sha,
+        headBranch: pr.head.ref,
+        repository: repo.full_name,
+        headRepository: pr.head.repo?.full_name ?? null,
         defaultBranch: repo.default_branch,
     };
     // A pull request the verdict leaves to the person whatever its texts hold costs no request.

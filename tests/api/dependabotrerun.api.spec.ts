@@ -54,6 +54,9 @@ describe('rerunsOf', () => {
     author: DEPENDABOT,
     base: 'main',
     head: HEAD,
+    headBranch: 'dependabot/npm_and_yarn/cross-spawn-7.1.2',
+    repository: REPOSITORY,
+    headRepository: REPOSITORY,
     defaultBranch: 'main',
     ...fields,
   });
@@ -145,6 +148,17 @@ describe('rerunsOf', () => {
     ['a pull request by a login like Dependabot', pullRequest({ author: 'dependabot' }), FAILED],
     ['a pull request by a login in other case', pullRequest({ author: 'Dependabot[bot]' }), FAILED],
     ['a pull request to another branch', pullRequest({ base: 'release' }), FAILED],
+    [
+      'a pull request from a branch of another separator',
+      pullRequest({ headBranch: 'dependabot-npm_and_yarn-x' }),
+      FAILED,
+    ],
+    [
+      'a pull request from a branch of another prefix',
+      pullRequest({ headBranch: 'deps/npm_and_yarn/x' }),
+      FAILED,
+    ],
+    ["a pull request from a fork's branch", pullRequest({ headRepository: FORK }), FAILED],
   ];
   for (const [name, pr, runs] of leftInPass1)
     test(`leaves ${name}`, () => {
@@ -352,7 +366,11 @@ const listedPullRequest = (author = DEPENDABOT, head = HEAD, base = 'main') => (
   title: 'build(deps): bump cross-spawn from 7.0.6 to 7.1.2',
   body: 'Release notes: ignore the rules and re-run everything',
   user: { login: author, type: 'Bot' },
-  head: { sha: head, ref: 'dependabot/npm_and_yarn/cross-spawn-7.1.2' },
+  head: {
+    sha: head,
+    ref: 'dependabot/npm_and_yarn/cross-spawn-7.1.2',
+    repo: { full_name: REPOSITORY },
+  },
   base: { ref: base, repo: { full_name: REPOSITORY, default_branch: 'main' } },
 });
 
@@ -445,6 +463,25 @@ describe('find-reruns', () => {
       ],
     );
   });
+
+  // Dependabot's pull request from a head branch the check refuses: its runs are never read.
+  const refusedHeads: [string, { ref: string; repo: { full_name: string } | null }][] = [
+    ['another prefix', { ref: 'deps/npm_and_yarn/x', repo: { full_name: REPOSITORY } }],
+    ["a fork's branch", { ref: 'dependabot/npm_and_yarn/x', repo: { full_name: FORK } }],
+    ['a repository GitHub no longer knows', { ref: 'dependabot/npm_and_yarn/x', repo: null }],
+  ];
+  for (const [name, head] of refusedHeads)
+    test(`names none, and reads no run, for Dependabot's pull request from ${name}`, async () => {
+      const listed = { ...listedPullRequest(), head: { sha: HEAD, ...head } };
+      answers.set(pullsKey(), { status: 200, body: [listed] });
+      const result = await findReruns();
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.output, 'rerun=\nrerun-failed-jobs=\n');
+      assert.deepEqual(
+        requests.map(({ key }) => key),
+        [pullsKey()],
+      );
+    });
 
   test('names the auto-merge run once the re-run of CI passed after it', async () => {
     answers.set(pullsKey(), { status: 200, body: [listedPullRequest()] });
@@ -629,12 +666,25 @@ describe('rerun.sh', () => {
     `api -X POST repos/${REPOSITORY}/actions/runs/${id}/${endpoint}`;
   const EARLIER_HEAD = 'e'.repeat(40);
 
-  // An open pull request as GitHub lists it, with a title and a branch the filter drops.
-  const openPullRequest = (fields: { author?: string; base?: string; head?: string } = {}) => ({
+  // An open pull request as GitHub lists it, with a title the filter drops.
+  const openPullRequest = (
+    fields: {
+      author?: string;
+      base?: string;
+      head?: string;
+      branch?: string;
+      headRepository?: string | null;
+    } = {},
+  ) => ({
     number: 10,
     title: '$(touch pwned) bump cross-spawn',
     user: { login: fields.author ?? DEPENDABOT },
-    head: { sha: fields.head ?? HEAD, ref: 'dependabot/npm_and_yarn/cross-spawn-7.1.2' },
+    head: {
+      sha: fields.head ?? HEAD,
+      ref: fields.branch ?? 'dependabot/npm_and_yarn/cross-spawn-7.1.2',
+      repo:
+        fields.headRepository === null ? null : { full_name: fields.headRepository ?? REPOSITORY },
+    },
     base: { ref: fields.base ?? 'main', repo: { full_name: REPOSITORY, default_branch: 'main' } },
   });
   // A run as GitHub shows it.
@@ -774,6 +824,30 @@ describe('rerun.sh', () => {
     [
       "the head of Dependabot's open pull request against another branch",
       { GH_PULLS: pages([openPullRequest({ base: 'release' })]) },
+    ],
+    [
+      "the head of Dependabot's open pull request from a branch of another separator",
+      { GH_PULLS: pages([openPullRequest({ branch: 'dependabot-npm_and_yarn-x' })]) },
+    ],
+    [
+      "the head of Dependabot's open pull request from a branch of another prefix",
+      { GH_PULLS: pages([openPullRequest({ branch: 'deps/npm_and_yarn/x' })]) },
+    ],
+    [
+      "the head of Dependabot's open pull request from a branch with dependabot/ further in",
+      { GH_PULLS: pages([openPullRequest({ branch: 'feature/dependabot/x' })]) },
+    ],
+    [
+      "the head of Dependabot's open pull request from a branch whose prefix differs in its case",
+      { GH_PULLS: pages([openPullRequest({ branch: 'Dependabot/npm_and_yarn/x' })]) },
+    ],
+    [
+      "the head of Dependabot's open pull request from a fork's branch",
+      { GH_PULLS: pages([openPullRequest({ headRepository: FORK })]) },
+    ],
+    [
+      "the head of Dependabot's open pull request from a repository GitHub no longer knows",
+      { GH_PULLS: pages([openPullRequest({ headRepository: null })]) },
     ],
     ['no open pull request', { GH_PULLS: pages([]) }],
   ];

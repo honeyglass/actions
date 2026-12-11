@@ -60,9 +60,15 @@ and its README lists them with the steps only the person does in the browser.
   repository and refuses creating one and pushing to one, a force push and the "Update branch"
   button included, from anyone but Dependabot's GitHub App, an organization admin included. The
   merge app merges a pull request only when its one commit is Dependabot's, so a commit of anyone
-  else would hold the pull request for the person; GitHub refuses that push instead. Deleting
-  such a branch stays open, as the merge app deletes one after the merge and holds no bypass
-  there, which would let it push too.
+  else would hold the pull request for the person; GitHub refuses that push instead. The check of
+  dependabot-auto-merge passes only a pull request whose head branch lies under `dependabot/` in
+  the repository itself, so the ruleset and the check hold the same branches: a Dependabot branch
+  outside `dependabot/`, as another `separator`, `prefix` or `template` of
+  `pull-request-branch-name` in `.github/dependabot.yml` gives it, which the ruleset does not
+  cover, waits for the person. The rerun workflow re-runs only the runs of a pull request from
+  such a branch too, so a run an older check judged, which read no head branch, is never re-run.
+  Deleting such a branch stays open, as the merge app deletes one after the merge and holds no
+  bypass there, which would let it push too.
   `setup` reads each ruleset back after it writes it and stops when GitHub holds a field other
   than sent, so a bypass GitHub did not keep as sent, which would refuse Dependabot's pushes
   without a sign, shows when `setup` runs. Before it writes, it takes GitHub's list of rulesets
@@ -71,10 +77,11 @@ and its README lists them with the steps only the person does in the browser.
   GitHub lists twice, as it could not tell which of the two to replace; either refusal writes
   nothing.
 - **The merge app merges only what the check of dependabot-auto-merge lets through.** The check
-  passes a pull request Dependabot opened against the default branch with one verified commit of
-  its own that changes only `package.json` and `pnpm-lock.yaml`, when every version it moves is a
-  minor or patch or one a step of the lockfile rule lets through, a direct dependency moves only
-  between two releases, and the required checks passed. The app bypasses `main: only the person`,
+  passes a pull request Dependabot opened against the default branch from a branch under
+  `dependabot/` of the same repository, with one verified commit of its own that changes only
+  `package.json` and `pnpm-lock.yaml`, when every version it moves is a minor or patch or one a
+  step of the lockfile rule lets through, a direct dependency moves only between two releases, and
+  the required checks passed. The app bypasses `main: only the person`,
   so this check is all that stands between a package of the registry and the default branch. For
   the packages new to a pull request's lockfile the check reads registry.npmjs.org, as only the
   registry tells whether a new package has the maintainers and source of the package that depends

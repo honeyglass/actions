@@ -13,7 +13,8 @@
  */
 import type { PullRequest, Reruns, WorkflowRun } from '../types.ts';
 /**
- * The head commit of each open pull request Dependabot opened against the default branch, once.
+ * The head commit of each open pull request Dependabot opened against the default branch from a
+ * branch under `dependabot/` of the repository itself, as headBranchFault admits it, once.
  *
  * @param pullRequests - the repository's open pull requests
  * @returns the head commits

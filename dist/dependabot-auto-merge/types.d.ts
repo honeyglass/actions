@@ -15,14 +15,18 @@
  * @example import type { Verdict } from '@honeyglass/actions/dependabot-auto-merge'
  */
 /**
- * Who opened the pull request and who sent the event, the branch it targets, its head commit, and
- * the repository's default branch.
+ * Who opened the pull request and who sent the event, the branch it targets, its head commit, its
+ * head branch, the repository it targets and the one its head branch is in as owner/name, null
+ * when GitHub no longer knows it, and the repository's default branch.
  */
 export type PullRequest = {
     author: string;
     sender: string;
     base: string;
     head: string;
+    headBranch: string;
+    repository: string;
+    headRepository: string | null;
     defaultBranch: string;
 };
 /** A commit: its id, the GitHub login of its author or null, whether GitHub verified its signature, its parents' ids. */

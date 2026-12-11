@@ -28,8 +28,10 @@ creation of such a branch by anyone else too. Deleting one stays open, as the me
 the branch after the merge and holds no bypass here, which would let it push too. `setup` reads
 the id of Dependabot's GitHub App from GitHub, as the app of the slug `dependabot` that GitHub
 owns, and names it as the only bypass. The ruleset covers Dependabot's branches under the default
-prefix `dependabot/`; a repository whose `.github/dependabot.yml` sets another
-`pull-request-branch-name` separator has branches it does not cover.
+prefix `dependabot/`; a repository whose `.github/dependabot.yml` sets another `separator`,
+`prefix` or `template` of `pull-request-branch-name` has branches outside it, which it does not
+cover, and [dependabot-auto-merge](../dependabot-auto-merge/README.md) leaves their pull requests
+to the person, as it merges only from a branch under `dependabot/` of the repository itself.
 
 `setup` writes this ruleset last, after every other setting. Whether GitHub takes Dependabot as
 the bypass of an organization's ruleset shows only when `setup` runs: if GitHub refuses it, as a

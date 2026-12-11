@@ -21,12 +21,17 @@ export declare const EventSchema: z.ZodObject<{
         }, z.core.$strip>;
         head: z.ZodObject<{
             sha: z.ZodString;
+            ref: z.ZodString;
+            repo: z.ZodNullable<z.ZodObject<{
+                full_name: z.ZodString;
+            }, z.core.$strip>>;
         }, z.core.$strip>;
         base: z.ZodObject<{
             ref: z.ZodString;
         }, z.core.$strip>;
     }, z.core.$strip>;
     repository: z.ZodObject<{
+        full_name: z.ZodString;
         default_branch: z.ZodString;
     }, z.core.$strip>;
     sender: z.ZodObject<{
@@ -77,10 +82,15 @@ export declare const PullRequestsSchema: z.ZodArray<z.ZodObject<{
     }, z.core.$strip>;
     head: z.ZodObject<{
         sha: z.ZodString;
+        ref: z.ZodString;
+        repo: z.ZodNullable<z.ZodObject<{
+            full_name: z.ZodString;
+        }, z.core.$strip>>;
     }, z.core.$strip>;
     base: z.ZodObject<{
         ref: z.ZodString;
         repo: z.ZodObject<{
+            full_name: z.ZodString;
             default_branch: z.ZodString;
         }, z.core.$strip>;
     }, z.core.$strip>;

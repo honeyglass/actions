@@ -1,4 +1,4 @@
-import { DEPENDABOT } from "./verdict.js";
+import { DEPENDABOT, headBranchFault } from "./verdict.js";
 // The auto-merge workflow's file, as its README has each repository name it.
 const AUTO_MERGE_WORKFLOW = '.github/workflows/dependabot-auto-merge.yml';
 const MINUTE_MS = 60_000;
@@ -6,14 +6,17 @@ const MINUTE_MS = 60_000;
 // GitHub's Actions docs), so an older run is never named.
 const RERUN_WINDOW_MS = 30 * 24 * 60 * MINUTE_MS;
 /**
- * The head commit of each open pull request Dependabot opened against the default branch, once.
+ * The head commit of each open pull request Dependabot opened against the default branch from a
+ * branch under `dependabot/` of the repository itself, as headBranchFault admits it, once.
  *
  * @param pullRequests - the repository's open pull requests
  * @returns the head commits
  */
 export const headsOf = (pullRequests) => {
     const heads = pullRequests
-        .filter(({ author, base, defaultBranch }) => author === DEPENDABOT && base === defaultBranch)
+        .filter(pullRequest => pullRequest.author === DEPENDABOT &&
+        pullRequest.base === pullRequest.defaultBranch &&
+        headBranchFault(pullRequest) === undefined)
         .map(({ head }) => head);
     return [...new Set(heads)];
 };

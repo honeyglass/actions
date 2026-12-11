@@ -1,14 +1,15 @@
 # dependabot-auto-merge
 
-Two actions, one per job, merge a pull request Dependabot opened and pushed, when it changes only
-`package.json` and `pnpm-lock.yaml` and every version its lockfiles add moves a minor or patch
-version or a step of the lockfile rule lets it through, once the checks the default branch requires
-pass, the supply check among them. Everything else waits for the person: a direct dependency's
-major version or a move from or to a prerelease, a package new to the lockfile that no step lets
-through, a version that moves down, a `package.json` change beyond its dependency values, an
-update of a GitHub Action, a push by someone else, a second commit, a commit GitHub did not
-verify, another target branch, a required check that failed, after at most one re-run by the
-[rerun workflow](#the-rerun-workflow).
+Two actions, one per job, merge a pull request Dependabot opened and pushed from a branch under
+`dependabot/` of the repository itself, when it changes only `package.json` and `pnpm-lock.yaml`
+and every version its lockfiles add moves a minor or patch version or a step of the lockfile rule
+lets it through, once the checks the default branch requires pass, the supply check among them.
+Everything else waits for the person: a direct dependency's major version or a move from or to a
+prerelease, a package new to the lockfile that no step lets through, a version that moves down, a
+`package.json` change beyond its dependency values, an update of a GitHub Action, a push by
+someone else, a second commit, a commit GitHub did not verify, another target branch, a head
+branch outside `dependabot/` or in another repository, a required check that failed, after at
+most one re-run by the [rerun workflow](#the-rerun-workflow).
 
 The check reads each changed `pnpm-lock.yaml` and `package.json` at the commit's parent and at the
 commit, so a security update, whose commit names no update type, is judged as a weekly one is.
@@ -156,8 +157,9 @@ with the workflow's first daily run after that moment. The age is the one the
 [supply check](../supply-check/README.md) allows for the repository.
 
 Once a day, [`find-reruns`](find-reruns/action.yml) reads the fields it decides by of every open
-pull request, whoever opened it, keeps those Dependabot opened against the default branch, of
-every update type, and reads their head commit's runs. It counts Dependabot's own runs alone:
+pull request, whoever opened it, keeps those Dependabot opened against the default branch from a
+branch under `dependabot/` of the repository itself, the ones the check admits, of every update
+type, and reads their head commit's runs. It counts Dependabot's own runs alone:
 `pull_request` runs of `dependabot[bot]` on the repository's own branch, so no run of another
 actor or of a fork holds them back. Then it names:
 
@@ -198,10 +200,11 @@ run; delete a run's logs, an artifact and caches; disable and enable a workflow;
 of its own, where no npm code ran, and runs `gh` alone. [`rerun.sh`](rerun/rerun.sh) takes run
 ids alone and re-runs them only when GitHub, asked in that job, names each one a `pull_request`
 run of `dependabot[bot]` on the repository's own branch whose commit is the head of an open pull
-request `dependabot[bot]` opened against the default branch. So a run of a merged pull request or
-of an earlier head is never re-run, whatever `find-reruns` named. Listing the open pull requests
-needs `pull-requests: read`; `gh`'s `--jq` keeps their commit ids alone, so no title, branch
-name or text reaches the shell. A re-run keeps its run's actor, event and commit, so it runs with
+request `dependabot[bot]` opened against the default branch from a branch under `dependabot/` of
+the repository itself. So a run of a merged pull request, of an earlier head, or of a branch the
+check refuses is never re-run, whatever `find-reruns` named, even a run an older check judged.
+Listing the open pull requests needs `pull-requests: read`; `gh`'s `--jq` keeps their commit ids
+alone, so no title, branch name or text reaches the shell. A re-run keeps its run's actor, event and commit, so it runs with
 Dependabot's privileges, and the check judges the same commit again.
 
 `.github/workflows/dependabot-rerun.yml` in each repository with the auto-merge workflow:
