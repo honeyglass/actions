@@ -259,9 +259,9 @@ jobs:
 ```
 
 In a public repository GitHub disables a scheduled workflow after 60 days without activity, and
-then no re-run comes; the workflow cannot report that itself. So a third workflow runs on each
-Dependabot pull request: [`rerun-active`](rerun-active/action.yml) reads the state GitHub names for
-`dependabot-rerun.yml` and fails unless it is `active`, naming
+then no re-run comes; the workflow cannot report that itself. So in a public repository a third
+workflow runs on each Dependabot pull request: [`rerun-active`](rerun-active/action.yml) reads
+the state GitHub names for `dependabot-rerun.yml` and fails unless it is `active`, naming
 `gh workflow enable dependabot-rerun.yml -R <repo>`, which turns it on again. Its failed run is
 one more run of the pull request: once the rerun workflow is on again and the age has passed, it
 is re-run with CI's failed runs, and the auto-merge run follows. So the person turns the workflow
@@ -269,15 +269,33 @@ on first. A `rerun-active` run that failed again after a re-run, by hand while t
 still off or on a second error of GitHub's, needs one more re-run by hand once the workflow is on,
 as the workflow re-runs a run once.
 
-GitHub's table of the permissions of apps lists reading a workflow under `actions: read`, and
-gives the same right more: it reads every workflow, run and job of the repository with their
-logs, artifacts and caches, its concurrency groups, its environments with their branch policies
-and protection rules, and the OIDC subject claim customization. So the right stands in a workflow
-of its own, the job runs on a machine where no npm code ran and runs `gh` alone, from
-[`rerun-active.sh`](rerun-active/rerun-active.sh), and `gh`'s `--jq` keeps the state alone. The
-check job does not get the right.
+The job asks for no permission, `permissions: {}`, and its token then holds `Metadata: read`
+alone. Measured on 2026-12-11 in a public repository of the organization: a job under
+`permissions: {}`, whose log listed `Metadata: read` as its token's one permission, read the rerun
+workflow's state with HTTP 200 and passed. GitHub's docs data marks the request as readable for
+public resources (`allowsPublicRead`); its page says "Anyone with read access to the repository
+can use this endpoint." The job runs in a workflow of its own, on a machine where no npm code ran,
+and runs `gh` alone, from [`rerun-active.sh`](rerun-active/rerun-active.sh); `gh`'s `--jq` keeps
+the state alone.
 
-`.github/workflows/dependabot-rerun-active.yml` in each repository with the rerun workflow:
+A private repository has no `dependabot-rerun-active.yml`. GitHub disables a scheduled workflow
+for inactivity in a public repository alone. In a private one, by GitHub's table of the
+permissions of apps, reading the state needs `actions: read`; no run there measured it. The same
+right reads every workflow, run and job of the repository with their logs, artifacts and caches,
+its concurrency groups, its environments with their branch policies and protection rules, and the
+OIDC subject claim customization, and there the job would hold it only to catch a workflow turned
+off by hand or a missing file. The action passes the visibility the pull request event names, and
+only `false` goes on to the request: in a private repository the job fails before any request,
+says to delete the file, and names no right; a value other than `true` or `false`, as an event
+without a repository gives, stops it before any request as well.
+
+> [!WARNING]
+> A private repository made public has no `dependabot-rerun-active.yml`, so nothing shows when
+> GitHub later turns its rerun workflow off, until someone adds the file below. A public
+> repository made private keeps its file; the job then fails on the next Dependabot pull request
+> and says to delete it.
+
+`.github/workflows/dependabot-rerun-active.yml` in each public repository with the rerun workflow:
 
 ```yaml
 name: dependabot-rerun-active
@@ -294,8 +312,8 @@ jobs:
   rerun-active:
     if: github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
-    permissions:
-      actions: read
+    # GitHub shows a public repository's workflow state to a token without any right.
+    permissions: {}
     steps:
       # Pinned to the same commit of honeyglass/actions as the auto-merge workflow.
       - uses: honeyglass/actions/dependabot-auto-merge/rerun-active@<commit>

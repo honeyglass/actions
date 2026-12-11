@@ -2,20 +2,24 @@
 # fails unless GitHub names the state of dependabot-rerun.yml active.
 #
 # In a public repository GitHub disables a scheduled workflow after 60 days without activity, and
-# the workflow cannot report that itself. So this step runs on each Dependabot pull request, the
-# moment a re-run may be needed. It installs nothing: gh, which GitHub's runner ships, reads the
-# workflow's state, from rerun-active.sh. gh's --jq keeps the state alone, the one value the script
-# compares; on a refused request gh's answer is only shown, never run or compared.
+# the workflow cannot report that itself. So this step runs on each Dependabot pull request of a
+# public repository, the moment a re-run may be needed; a private repository runs no such job,
+# and there the step fails before any request. It installs nothing: gh, which GitHub's runner
+# ships, reads the workflow's state, from rerun-active.sh. gh's --jq keeps the state alone, the
+# one value the script compares; on a refused request gh's answer is only shown, never run or
+# compared.
 name: dependabot-auto-merge-rerun-active
 description: Fails unless the repository's rerun workflow dependabot-rerun.yml is active.
 
 runs:
   using: composite
   steps:
-    # The repository reaches the script as a variable, never as text inside it, so no value runs
-    # as code. The job's token reads the workflow, which the caller grants as actions: read.
+    # The values reach the script as variables, never as text inside it, so no value runs as code.
+    # The job's token reads a public repository's workflow holding Metadata: read alone. PRIVATE is
+    # the visibility the pull request event names; only false goes on to the request.
     - shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
         REPOSITORY: ${{ github.repository }}
+        PRIVATE: ${{ github.event.repository.private }}
       run: bash "$GITHUB_ACTION_PATH/rerun-active.sh"

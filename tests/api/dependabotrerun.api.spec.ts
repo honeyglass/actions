@@ -952,6 +952,7 @@ describe('rerun-active.sh', () => {
         GH_LOG: log,
         GH_TOKEN: 'job-token',
         GH_WORKFLOW: JSON.stringify(shownWorkflow('active')),
+        PRIVATE: 'false',
         REPOSITORY,
         ...env,
       },
@@ -1001,6 +1002,11 @@ describe('rerun-active.sh', () => {
     ],
     ['named Active', { GH_WORKFLOW: JSON.stringify(shownWorkflow('Active')) }, 'Active'],
     [
+      'in a state that starts with active',
+      { GH_WORKFLOW: JSON.stringify(shownWorkflow('active_pending')) },
+      'active_pending',
+    ],
+    [
       'disabled while gh writes a notice',
       { GH_WORKFLOW: JSON.stringify(shownWorkflow('disabled_inactivity')), GH_NOTICE: NOTICE },
       'disabled_inactivity',
@@ -1021,29 +1027,50 @@ describe('rerun-active.sh', () => {
       assert.deepEqual(result.calls, [SHOW]);
     });
 
-  // GitHub's refusal as gh shows it, and the step the message names for it.
-  const refused: [string, Record<string, string>, string][] = [
-    [
-      'knows no such workflow',
-      {
-        GH_GET_BODY: '{"message":"Not Found","status":"404"}',
-        GH_GET_ERROR: 'gh: Not Found (HTTP 404)',
-      },
-      ENABLE,
-    ],
-    [
-      'refuses the token',
-      { GH_GET_ERROR: 'gh: Resource not accessible by integration (HTTP 403)' },
-      'give this job permissions: actions: read',
-    ],
-    ['fails', { GH_GET_ERROR: 'gh: Server Error (HTTP 502)' }, 'then re-run this job'],
+  // The right a private repository's job would need, which no message names.
+  const RIGHT = 'actions: read';
+  const NOT_FOUND = {
+    GH_GET_BODY: '{"message":"Not Found","status":"404"}',
+    GH_GET_ERROR: 'gh: Not Found (HTTP 404)',
+  };
+  const FORBIDDEN = { GH_GET_ERROR: 'gh: Resource not accessible by integration (HTTP 403)' };
+  const SERVER_ERROR = { GH_GET_ERROR: 'gh: Server Error (HTTP 502)' };
+  const DELETE = 'delete .github/workflows/dependabot-rerun-active.yml';
+
+  // A private repository runs no rerun-active job: whatever GitHub would answer, the job fails
+  // before any request and names the file to delete.
+  const closed: [string, Record<string, string>][] = [
+    ['whose rerun workflow is active', {}],
+    ['whose token GitHub would refuse', FORBIDDEN],
   ];
-  for (const [name, env, step] of refused)
-    test(`fails with gh's answer and the step to take when GitHub ${name}`, () => {
+  for (const [name, env] of closed)
+    test(`fails before any request in a private repository ${name}`, () => {
+      const result = rerunActiveSh({ ...env, PRIVATE: 'true' });
+      assert.equal(result.status, 1);
+      assert.equal(result.stdout, '');
+      assert.ok(result.stderr.includes(DELETE), result.stderr);
+      assert.equal(result.stderr.includes(RIGHT), false, result.stderr);
+      assert.deepEqual(result.calls, []);
+    });
+
+  // GitHub's refusal as gh shows it, the visibility the event names, and the steps the message
+  // names; none names a right.
+  const refused: [string, Record<string, string>, string[]][] = [
+    [
+      'refuses the token of a public repository',
+      { ...FORBIDDEN, PRIVATE: 'false' },
+      ['on a 403 or a 5xx re-run this job'],
+    ],
+    ['knows no such workflow of a public repository', { ...NOT_FOUND, PRIVATE: 'false' }, [ENABLE]],
+    ['fails', { ...SERVER_ERROR, PRIVATE: 'false' }, ['on a 403 or a 5xx re-run this job']],
+  ];
+  for (const [name, env, steps] of refused)
+    test(`fails with gh's answer and the steps to take when GitHub ${name}`, () => {
       const result = rerunActiveSh(env);
       assert.equal(result.status, 1);
       assert.equal(result.stdout, '');
-      assert.ok(result.stderr.includes(step), result.stderr);
+      for (const step of steps) assert.ok(result.stderr.includes(step), result.stderr);
+      assert.equal(result.stderr.includes(RIGHT), false, result.stderr);
       for (const shown of [env['GH_GET_BODY'] ?? '', env['GH_GET_ERROR'] ?? ''])
         assert.ok(result.stderr.includes(shown), result.stderr);
       assert.deepEqual(result.calls, [SHOW]);
@@ -1057,15 +1084,21 @@ describe('rerun-active.sh', () => {
     assert.deepEqual(result.calls, [SHOW]);
   });
 
-  const malformed: [string, string][] = [
-    ['a repository that is no owner/name', 'oriko'],
-    ['a repository with a path in it', 'honeyglass/../oriko/x'],
-    ['no repository', ''],
+  // Values of the wrong form; for PRIVATE every value but true and false, such as the empty one
+  // an event without a repository gives.
+  const malformed: [string, Record<string, string>][] = [
+    ['a repository that is no owner/name', { REPOSITORY: 'oriko' }],
+    ['a repository with a path in it', { REPOSITORY: 'honeyglass/../oriko/x' }],
+    ['no repository', { REPOSITORY: '' }],
+    ['no visibility', { PRIVATE: '' }],
+    ['a visibility in another letter case', { PRIVATE: 'TRUE' }],
+    ['a visibility of another word', { PRIVATE: 'public' }],
   ];
-  for (const [name, repository] of malformed)
+  for (const [name, env] of malformed)
     test(`stops before any request for ${name}`, () => {
-      const result = rerunActiveSh({ REPOSITORY: repository });
+      const result = rerunActiveSh(env);
       assert.equal(result.status, 2);
+      assert.equal(result.stderr.includes(RIGHT), false, result.stderr);
       assert.deepEqual(result.calls, []);
     });
 });
