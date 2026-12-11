@@ -81,16 +81,27 @@ Dependabot opens a pull request with the fixed version.
 | Every other feature that takes not set | not set | Each stays as GitHub sets it in a new repository. |
 | Enforcement | enforced | A repository's owner cannot switch off the first three; an organization admin or security manager changes the configuration. |
 
+`setup` sends every feature of the table but one: reachability analysis (`dependabot_reachability`),
+which GitHub's [REST docs](https://docs.github.com/en/rest/code-security/configurations) return
+"only for organizations and enterprises with access to reachability analysis" and take only from
+them. `setup` leaves it out when "GitHub recommended", GitHub's configuration in the list it reads
+before the write, does not show it, and names it at the end of its line; one run in this
+organization got GitHub's 422 for it sent as not set. A new configuration then holds GitHub's
+documented default for it, `disabled`, which changes nothing in an organization without the
+feature. Any other field GitHub recommended does not show, or a list without exactly one
+configuration of target type global, stops `setup` before it writes the configuration: such a field
+is decided by a change of `CONFIGURATION` in `organization/ci/configuration.ts`. Should GitHub refuse
+the configuration's request, its answer stands in the refusal's `Cause`, and the refusal's `Next`
+sends the reader there: a feature GitHub names is decided in `CONFIGURATION`, a missing right is the
+token's.
+
 `setup` sends Code Security (`code_security`) and Secret Protection (`secret_protection`), GitHub's
-paid products, as not set beside Advanced Security disabled. GitHub's
-[REST docs](https://docs.github.com/en/rest/code-security/configurations) do not say how GitHub
-combines the three, and enforcement covers only features the configuration enables or disables.
-So whether a new repository's owner can turn on Code Security or Secret Protection is not
-verified; the first run of `setup` and a repository created after it show it. Where the owner
-cannot, the person detaches the configuration from that repository first. Should GitHub refuse
-the combination, `setup` stops at the configuration's request with GitHub's 400 or 422: GitHub's
-reason stands in the refusal's `Cause`, and the token is not the cause, though the refusal's
-`Next` names it.
+paid products, as not set beside Advanced Security disabled. GitHub's answers hold neither field
+for any organization, so the read-back compares neither. GitHub's REST docs do not say how GitHub
+combines the three, and enforcement covers only features the configuration enables or disables. So
+whether a new repository's owner can turn on Code Security or Secret Protection is not verified; a
+repository created after a run of `setup` shows it. Where the owner cannot, the person detaches the
+configuration from that repository first.
 
 `setup` attaches the configuration to no repository. GitHub attaches it to each repository created
 after it became the default, and a run's update reaches every repository attached to it. GitHub's
@@ -100,7 +111,8 @@ own configuration "GitHub recommended" stays as it is. The browser shows both un
 `setup` reads back the configuration GitHub holds after its write: a field with another value than
 it sent, or one of the first four rows or the enforcement left out, stops it before the
 configuration becomes the default. "GitHub answers no …" at the end of its line names fields it
-sent as not set that GitHub's answer leaves out, so their value is unchecked.
+sent as not set that GitHub's answer leaves out, so their value is unchecked; Code Security and
+Secret Protection, which no answer holds, it does not name.
 
 > [!WARNING]
 > The configuration is enforced: a new repository that should run without alerts or security
@@ -125,7 +137,7 @@ honeyglass: ruleset "main: only the person" replaced
 honeyglass: ruleset "tags: only the person" replaced
 honeyglass: workflow token read, pull requests by GitHub Actions off
 honeyglass: actions pinned by commit sha required
-honeyglass: code security configuration "dependabot: alerts and security updates" updated; GitHub answers no dependabot_reachability, code_security, secret_protection
+honeyglass: code security configuration "dependabot: alerts and security updates" updated; setup leaves out dependabot_reachability, which GitHub returns only to an organization with access and does not return to honeyglass
 honeyglass: code security configuration "dependabot: alerts and security updates" default for new repositories
 honeyglass: ruleset "dependabot: only Dependabot" replaced
 ```

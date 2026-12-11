@@ -103,10 +103,12 @@ and its README lists them with the steps only the person does in the browser.
   The person turns on alerts and security updates in a repository made before the
   configuration, or transferred into the organization.
   The configuration also holds GitHub Advanced Security disabled, the value GitHub creates it
-  with, so a run of `setup` restores it as it restores every other feature it sends. Whether
-  that keeps a new repository's owner from turning on GitHub's paid Code Security or Secret
-  Protection is not verified: the configuration sends both as not set, which enforcement does
-  not cover, and GitHub's docs do not say which of the fields decides.
+  with, so a run of `setup` restores it as it restores every other feature it sends. It leaves
+  out reachability analysis when GitHub does not return it to the organization, as GitHub's docs
+  return and take it only with access and one run got GitHub's 422 for it; any other feature
+  GitHub's configuration does not show stops `setup` before the write. The configuration sends
+  GitHub's paid Code Security and Secret Protection as not set; whether Advanced Security disabled
+  keeps a new repository's owner from turning either on is not verified.
 - **The package manager is pinned by hash.** `packageManager` in `package.json` names
   pnpm with the sha512 of its tarball, and Corepack, which ships with Node, refuses a
   download whose hash differs. No action installs pnpm: the one that would reads the

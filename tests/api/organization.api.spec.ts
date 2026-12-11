@@ -195,34 +195,54 @@ const CONFIGURATION = {
   enforcement: 'enforced',
 };
 
-// GitHub's own configuration, which every organization lists.
+// The body setup sends to this organization: every field but dependabot_reachability, which GitHub
+// returns only to an organization with access to reachability analysis.
+const { dependabot_reachability: _reachability, ...SENT } = CONFIGURATION;
+
+// The fields GitHub's answer holds of the configuration: its schema has no code_security and no
+// secret_protection, and dependabot_reachability only with access.
+const { code_security: _code, secret_protection: _secret, ...ANSWERED } = SENT;
+
+// GitHub recommended, GitHub's configuration, which every organization lists, as the organization's
+// list held it on 2026-12-11: without the three fields.
 const RECOMMENDED = {
   id: 17,
   target_type: 'global',
   name: 'GitHub recommended',
+  description: 'Suggested settings for Dependabot, secret scanning, and code scanning.',
+  advanced_security: 'enabled',
+  dependency_graph: 'enabled',
+  dependency_graph_autosubmit_action: 'not_set',
+  dependency_graph_autosubmit_action_options: { labeled_runners: false },
   dependabot_alerts: 'enabled',
   dependabot_security_updates: 'not_set',
+  dependabot_delegated_alert_dismissal: 'disabled',
+  code_scanning_default_setup: 'enabled',
+  code_scanning_default_setup_options: null,
+  code_scanning_delegated_alert_dismissal: 'not_set',
+  secret_scanning: 'enabled',
+  secret_scanning_push_protection: 'enabled',
+  secret_scanning_delegated_bypass: 'not_set',
+  secret_scanning_non_provider_patterns: 'enabled',
+  secret_scanning_delegated_alert_dismissal: 'not_set',
   enforcement: 'unenforced',
+  url: `https://api.github.com${CONFIGURATIONS}/17`,
+  private_vulnerability_reporting: 'enabled',
+  secret_scanning_validity_checks: 'enabled',
+  secret_scanning_extended_metadata: 'enabled',
+  secret_scanning_generic_secrets: 'not_set',
+  secret_scanning_generic_secrets_push_protection: 'disabled',
 };
 
-// The organization's own configuration of the name, as GitHub answers it: its schema has no
-// code_security and no secret_protection, and it returns dependabot_reachability only to an
-// organization with reachability analysis.
-const listed = (id: number, fields: Record<string, unknown> = {}) => {
-  const {
-    code_security: _code,
-    secret_protection: _secret,
-    dependabot_reachability: _reachability,
-    ...answered
-  } = CONFIGURATION;
-  return {
-    ...answered,
-    id,
-    target_type: 'organization',
-    url: `https://api.github.com${CONFIGURATIONS}/${id}`,
-    ...fields,
-  };
-};
+// The organization's own configuration of the name, as GitHub answers it, with the fields setup
+// sends that its answer holds.
+const listed = (id: number, fields: Record<string, unknown> = {}) => ({
+  ...ANSWERED,
+  id,
+  target_type: 'organization',
+  url: `https://api.github.com${CONFIGURATIONS}/${id}`,
+  ...fields,
+});
 
 // GitHub's answers to the configuration, with the configurations the organization lists.
 const answerConfiguration = (configurations: unknown[] = [RECOMMENDED]) => {
@@ -235,8 +255,9 @@ const answerConfiguration = (configurations: unknown[] = [RECOMMENDED]) => {
   });
 };
 
-// The fields setup sends that GitHub's answer leaves out, as its line names them.
-const LEFT_OUT = 'GitHub answers no dependabot_reachability, code_security, secret_protection';
+// The field setup leaves out for this organization, as its line names it.
+const LEFT_OUT =
+  'setup leaves out dependabot_reachability, which GitHub returns only to an organization with access and does not return to honeyglass';
 
 const CONFIGURATION_LINES = [
   `honeyglass: code security configuration "${NAME}" created; ${LEFT_OUT}`,
@@ -810,7 +831,7 @@ describe('setup', () => {
     const result = await setup();
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(result.stdout.trim().split('\n').slice(-3, -1), CONFIGURATION_LINES);
-    assert.deepEqual(bodyOf(`POST ${CONFIGURATIONS}`), CONFIGURATION);
+    assert.deepEqual(bodyOf(`POST ${CONFIGURATIONS}`), SENT);
     assert.deepEqual(bodyOf(`PUT ${CONFIGURATIONS}/${CREATED}/defaults`), {
       default_for_new_repos: 'all',
     });
@@ -872,7 +893,7 @@ describe('setup', () => {
       });
       const result = await setup();
       assert.equal(result.status, 0, result.stderr);
-      assert.deepEqual(bodyOf(`PATCH ${CONFIGURATIONS}/41`), CONFIGURATION);
+      assert.deepEqual(bodyOf(`PATCH ${CONFIGURATIONS}/41`), SENT);
       assert.equal(bodyOf(`POST ${CONFIGURATIONS}`), undefined);
       assert.deepEqual(bodyOf(`PUT ${CONFIGURATIONS}/41/defaults`), {
         default_for_new_repos: 'all',
@@ -888,7 +909,7 @@ describe('setup', () => {
     ]);
     const result = await setup();
     assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(bodyOf(`POST ${CONFIGURATIONS}`), CONFIGURATION);
+    assert.deepEqual(bodyOf(`POST ${CONFIGURATIONS}`), SENT);
     assert.deepEqual(
       requests.filter(({ key }) => key.includes('/42')),
       [],
@@ -1037,20 +1058,138 @@ describe('setup', () => {
     });
   }
 
-  test('names no field in its line when GitHub holds every field it sent', async () => {
+  test('sends reachability analysis when GitHub recommended shows it, and names no field', async () => {
     answerEarlier();
-    answerConfiguration();
+    answerConfiguration([{ ...RECOMMENDED, dependabot_reachability: 'not_set' }]);
     answers.set(`GET ${CONFIGURATIONS}/${CREATED}`, {
       status: 200,
-      body: { ...CONFIGURATION, id: CREATED, target_type: 'organization' },
+      body: listed(CREATED, { dependabot_reachability: 'not_set' }),
     });
     const result = await setup();
     assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(bodyOf(`POST ${CONFIGURATIONS}`), CONFIGURATION);
     assert.deepEqual(result.stdout.trim().split('\n').slice(-3, -1), [
       `honeyglass: code security configuration "${NAME}" created`,
       `honeyglass: code security configuration "${NAME}" default for new repositories`,
     ]);
   });
+
+  test('reads the fields GitHub returns from GitHub recommended alone, not from other configurations', async () => {
+    answerEarlier();
+    answerConfiguration([
+      RECOMMENDED,
+      listed(41, { dependabot_reachability: 'not_set' }),
+      {
+        ...listed(44, { dependabot_reachability: 'not_set' }),
+        name: 'enterprise settings',
+        target_type: 'enterprise',
+      },
+    ]);
+    answers.set(`PATCH ${CONFIGURATIONS}/41`, { status: 200, body: listed(41) });
+    answers.set(`GET ${CONFIGURATIONS}/41`, { status: 200, body: listed(41) });
+    answers.set(`PUT ${CONFIGURATIONS}/41/defaults`, {
+      status: 200,
+      body: { default_for_new_repos: 'all', configuration: listed(41) },
+    });
+    const result = await setup();
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(bodyOf(`PATCH ${CONFIGURATIONS}/41`), SENT);
+  });
+
+  // Lists from which setup cannot tell which fields GitHub takes: GitHub recommended hides a field
+  // GitHub does not document as returned only with access, or GitHub lists no single configuration
+  // of target type global. Nothing of the configuration is written, and the next names the way on.
+  const DECIDE = (fields: string) =>
+    `ask the person to decide in CONFIGURATION of organization/ci/configuration.ts whether setup sends ${fields}, a change of the code and then a re-run of setup; setup wrote no configuration`;
+  const CHANGE =
+    "ask the person to have setup's code in organization/ci/configuration.ts changed to read the configurations GitHub lists now, as nothing the person sets on GitHub clears this; setup wrote no configuration";
+  const unknowable: [string, unknown[], string][] = [
+    [
+      'GitHub recommended without secret scanning',
+      [{ ...RECOMMENDED, secret_scanning: undefined }],
+      DECIDE('secret_scanning'),
+    ],
+    [
+      'GitHub recommended without private vulnerability reporting',
+      [{ ...RECOMMENDED, private_vulnerability_reporting: undefined }],
+      DECIDE('private_vulnerability_reporting'),
+    ],
+    [
+      'GitHub recommended without the enforcement',
+      [{ ...RECOMMENDED, enforcement: undefined }],
+      DECIDE('enforcement'),
+    ],
+    [
+      'GitHub recommended without security updates',
+      [{ ...RECOMMENDED, dependabot_security_updates: undefined }],
+      DECIDE('dependabot_security_updates'),
+    ],
+    ['a list without a configuration of target type global', [], CHANGE],
+    [
+      'a list with two configurations of target type global',
+      [RECOMMENDED, { ...RECOMMENDED, id: 18, name: 'other' }],
+      CHANGE,
+    ],
+  ];
+  for (const [name, configurations, next] of unknowable) {
+    test(`refuses ${name} before it writes the configuration`, async () => {
+      answerEarlier();
+      answerConfiguration(configurations);
+      const result = await setup();
+      assert.equal(result.status, 2);
+      assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+      assert.equal(requests.at(-1)?.key, CONFIGURATION_LIST);
+      assert.equal(readRefusal(result.stderr.split('\n').slice(1, -2).join('\n'))?.next, next);
+      assert.equal(
+        stateOf(result.stderr),
+        `Written before the failure: ${EARLIER}. A re-run of setup writes them all again.`,
+      );
+    });
+  }
+
+  test('names the configurations of target type global when it cannot pick one', async () => {
+    answerEarlier();
+    answerConfiguration([RECOMMENDED, { ...RECOMMENDED, id: 18, name: 'other' }]);
+    const result = await setup();
+    assert.equal(
+      reasonOf(result.stderr),
+      'GitHub lists 2 code security configurations of target type global (17 "GitHub recommended", 18 "other"), and setup reads the fields GitHub returns to the organization from exactly one, GitHub recommended',
+    );
+  });
+
+  // GitHub's refusals of the configuration's write: a field it does not take, and a token that may
+  // read the list but not write.
+  const writeRefusals: [string, Answer][] = [
+    [
+      'a field of the configuration',
+      {
+        status: 422,
+        body: {
+          message: 'Reachability analysis for Dependabot is not available for this organization.',
+          status: '422',
+        },
+      },
+    ],
+    [
+      'the write to a token that may only read',
+      { status: 403, body: { message: 'Resource not accessible by integration', status: '403' } },
+    ],
+  ];
+  for (const [name, answer] of writeRefusals) {
+    test(`sends GitHub's answer to read when GitHub refuses ${name}`, async () => {
+      answerEarlier();
+      answerConfiguration();
+      answers.set(`POST ${CONFIGURATIONS}`, answer);
+      const result = await setup();
+      assert.equal(result.status, 2);
+      assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+      assert.equal(requests.at(-1)?.key, `POST ${CONFIGURATIONS}`);
+      assert.equal(
+        readRefusal(result.stderr.split('\n').slice(1, -2).join('\n'))?.next,
+        "ask the person to read GitHub's answer in the cause: a feature it names is decided in CONFIGURATION of organization/ci/configuration.ts, so a change there and a re-run of setup clear it; a missing right is the token's",
+      );
+    });
+  }
 
   // The configuration GitHub holds after the write, with a sent field otherwise: the list, the
   // answer to the update (none for a creation), the configuration read back, the field the refusal
@@ -1090,7 +1229,7 @@ describe('setup', () => {
     ],
     [
       'a configuration GitHub answers the update with 204 for, holding Secret Protection on',
-      [listed(CREATED)],
+      [RECOMMENDED, listed(CREATED)],
       NO_CONTENT,
       listed(CREATED, { advanced_security: 'secret_protection' }),
       'advanced_security',
@@ -1098,7 +1237,7 @@ describe('setup', () => {
     ],
     [
       'an updated configuration with another enforcement',
-      [listed(CREATED)],
+      [RECOMMENDED, listed(CREATED)],
       { status: 200, body: listed(CREATED) },
       listed(CREATED, { enforcement: 'unenforced' }),
       'enforcement',
@@ -1106,7 +1245,7 @@ describe('setup', () => {
     ],
     [
       'a configuration GitHub answers the update with 204 for, holding another enforcement',
-      [listed(CREATED)],
+      [RECOMMENDED, listed(CREATED)],
       NO_CONTENT,
       listed(CREATED, { enforcement: 'unenforced' }),
       'enforcement',
@@ -1114,7 +1253,7 @@ describe('setup', () => {
     ],
     [
       'a configuration GitHub answers the update with 204 for, holding a feature enabled it leaves not set',
-      [listed(CREATED)],
+      [RECOMMENDED, listed(CREATED)],
       NO_CONTENT,
       listed(CREATED, { secret_scanning: 'enabled' }),
       'secret_scanning',
@@ -1149,11 +1288,12 @@ describe('setup', () => {
   for (const [count, goesOn] of pages) {
     test(`${goesOn ? 'goes on' : 'stops'} with a list of ${count} configurations`, async () => {
       answerEarlier();
-      answerConfiguration(
-        Array.from({ length: count }, (_, index) =>
+      answerConfiguration([
+        RECOMMENDED,
+        ...Array.from({ length: count - 1 }, (_, index) =>
           listed(2000 + index, { name: `team ${index}` }),
         ),
-      );
+      ]);
       const result = await setup();
       if (goesOn) {
         assert.equal(result.status, 0, result.stderr);
@@ -1171,7 +1311,7 @@ describe('setup', () => {
 
   test('refuses an update GitHub answers with another configuration', async () => {
     answerEarlier();
-    answerConfiguration([listed(41)]);
+    answerConfiguration([RECOMMENDED, listed(41)]);
     answers.set(`PATCH ${CONFIGURATIONS}/41`, { status: 200, body: listed(45) });
     const result = await setup();
     assert.equal(result.status, 2);

@@ -4,10 +4,14 @@
  *
  * setUpConfiguration: the configuration and its default written, one line each, or a refusal.
  *
- * It creates the configuration, or updates the one of its name with every field it sends, so a run
- * restores a sent field changed by hand. After the write it reads the configuration GitHub holds: a
- * field with another value than sent, or a required one left out, stops setup before the
- * configuration becomes the default; another field left out is named in setup's line.
+ * It sends every field it knows, but leaves out one GitHub documents as returned only to an
+ * organization with access, such as reachability analysis, when GitHub recommended, GitHub's
+ * configuration in the list, does not show it, and names it in its line; any other field GitHub
+ * recommended does not show stops it before the write. It creates the configuration, or updates
+ * the one of its name with every field it sends, so a run restores a sent field changed by hand.
+ * After the write it reads the configuration GitHub holds: a field with another value than sent,
+ * or a required one left out, stops setup before the configuration becomes the default; another
+ * field left out is named in setup's line.
  * It attaches the configuration to no repository: GitHub applies a default to each repository
  * created after it, and an update reaches every repository attached to the configuration.
  *
@@ -23,8 +27,9 @@ const NAME = 'dependabot: alerts and security updates';
 const NOT_SET = 'not_set';
 /**
  * Dependabot alerts and security updates, with the dependency graph they read, enabled and
- * enforced; GitHub Advanced Security disabled; every other feature not set. A field left out keeps
- * its value on an update, so the body names every feature, and a run restores one changed by hand.
+ * enforced; GitHub Advanced Security disabled; every other feature not set. GitHub's docs do not say
+ * what an update does with a field it leaves out, so the body names every feature, and a run
+ * restores one changed by hand.
  */
 const CONFIGURATION = {
     name: NAME,
@@ -69,9 +74,30 @@ const REQUIRED = new Set([
     'advanced_security',
     'enforcement',
 ]);
+// The fields GitHub returns only to an organization with access to the feature, the only ones
+// setup leaves out when GitHub recommended does not show them: a definition from GitHub's OpenAPI
+// description, schema code-security-configuration, "Only returned for organizations and
+// enterprises with access to reachability analysis" for dependabot_reachability, the one field
+// with such a sentence (https://docs.github.com/en/rest/code-security/configurations).
+const ONLY_WITH_ACCESS = new Set([
+    'dependabot_reachability',
+]);
+// The fields GitHub takes in a configuration's request body but returns for no organization:
+// a definition, the fields of the request bodies that the answer schema code-security-configuration
+// of GitHub's OpenAPI description lacks (https://docs.github.com/en/rest/code-security/configurations).
+// Whether GitHub shows them cannot decide, so setup always sends them, and the read-back compares
+// nothing of them.
+const WRITE_ONLY = new Set([
+    'code_security',
+    'secret_protection',
+]);
+// What to do when GitHub refuses the configuration's request: its answer in the cause names the
+// reason, such as a feature the organization does not have, as one run's 422 named reachability.
+const WRITE_REFUSED = "ask the person to read GitHub's answer in the cause: a feature it names is decided in CONFIGURATION of organization/ci/configuration.ts, so a change there and a re-run of setup clear it; a missing right is the token's";
 // A configuration as GitHub lists it: one of the organization's own, or GitHub's or the
-// enterprise's, which the organization cannot update.
-const ListedSchema = z.object({
+// enterprise's, which the organization cannot update; every field kept, as GitHub recommended shows
+// which fields GitHub returns to the organization.
+const ListedSchema = z.looseObject({
     id: z.number().int(),
     name: z.string(),
     target_type: z.enum(['global', 'organization', 'enterprise']),
@@ -89,10 +115,12 @@ const HeldSchema = z.looseObject({
  * repository.
  *
  * Only two states of the list go on: no configuration of the name, or one of the organization's
- * own. Any other, such as two of the name, is the person's to clear. A configuration GitHub holds
- * with a field other than sent, or without a required one, is not made the default. A refusal
- * stops at the step that failed and names, as its state, every setting written before, the ones
- * of earlier steps included.
+ * own. Any other, such as two of the name, is the person's to clear. A list without exactly one
+ * configuration of GitHub's, or a field GitHub recommended does not show that GitHub does not
+ * document as returned only with access, is the person's to look at before any write. A
+ * configuration GitHub holds with a field other than sent, or without a required one, is not made
+ * the default. A refusal stops at the step that failed and names, as its state, every setting
+ * written before, the ones of earlier steps included.
  *
  * @param api - the base URL and a token of an admin of the organization
  * @param organization - the organization's login
@@ -110,19 +138,44 @@ export const setUpConfiguration = async (api, organization, written) => {
     const [found] = named;
     if (named.length > 1 || (found !== undefined && found.target_type !== 'organization'))
         return { ...namedRefusal(api.step, named), state: stateOf(written) };
-    const id = await savedIdOf(api, path, found);
+    // GitHub recommended, GitHub's configuration, shows the fields GitHub returns to the
+    // organization; one field it returns only with access is hidden without it.
+    const globals = listed.filter(({ target_type }) => target_type === 'global');
+    const [recommended] = globals;
+    if (globals.length !== 1 || recommended === undefined)
+        return { ...recommendedRefusal(api.step, globals), state: stateOf(written) };
+    const hidden = Object.keys(CONFIGURATION).filter(field => !WRITE_ONLY.has(field) && !Object.hasOwn(recommended, field));
+    // A hidden field passes only when GitHub returns it only with access; setup then leaves it out.
+    const refused = hidden.filter(field => !ONLY_WITH_ACCESS.has(field));
+    if (refused.length > 0)
+        return { ...hiddenRefusal(api.step, refused), state: stateOf(written) };
+    const body = Object.fromEntries(Object.entries(CONFIGURATION).filter(([field]) => !hidden.includes(field)));
+    const id = await savedIdOf(api, path, found, body);
     if (isRefusal(id))
-        return { ...id, state: stateOf(written) };
+        return {
+            ...id,
+            ...(id.kind === 'ask' ? { next: WRITE_REFUSED } : {}),
+            state: stateOf(written),
+        };
     const line = `${organization}: code security configuration ${quoted(NAME)} ${found === undefined ? 'created' : 'updated'}`;
     // Read back after every write, as GitHub answers an update that changed nothing with no body.
     const held = await requested(api, 'GET', `${path}/${id}`, HeldSchema.extend({ id: z.literal(id) }));
     if (isRefusal(held))
         return { ...held, state: stateOf([...written, line]) };
-    const sent = Object.entries(CONFIGURATION);
+    // GitHub returns no write-only field, so the read-back compares none of them.
+    const sent = Object.entries(body).filter(([field]) => !WRITE_ONLY.has(field));
     const missing = sent
         .filter(([field]) => held[field] === undefined && !REQUIRED.has(field))
         .map(([field]) => field);
-    const lines = [missing.length === 0 ? line : `${line}; GitHub answers no ${missing.join(', ')}`];
+    const notes = [
+        ...(hidden.length === 0
+            ? []
+            : [
+                `setup leaves out ${hidden.join(', ')}, which GitHub returns only to an organization with access and does not return to ${organization}`,
+            ]),
+        ...(missing.length === 0 ? [] : [`GitHub answers no ${missing.join(', ')}`]),
+    ];
+    const lines = [[line, ...notes].join('; ')];
     // A field GitHub holds with another value, or a required one it leaves out, would spread to
     // every new repository.
     const differing = sent.filter(([field, value]) => held[field] !== value && (held[field] !== undefined || REQUIRED.has(field)));
@@ -147,15 +200,31 @@ export const setUpConfiguration = async (api, organization, written) => {
 };
 // The id of the configuration created, or of the one updated, whose answer GitHub may leave empty
 // with 204 when nothing changed.
-const savedIdOf = async (api, path, found) => {
+const savedIdOf = async (api, path, found, body) => {
     if (found === undefined) {
-        const created = await requested(api, 'POST', path, z.object({ id: z.number().int() }), CONFIGURATION);
+        const created = await requested(api, 'POST', path, z.object({ id: z.number().int() }), body);
         return isRefusal(created) ? created : created.id;
     }
     const UpdatedSchema = z.object({ id: z.literal(found.id) }).nullable();
-    const updated = await requested(api, 'PATCH', `${path}/${found.id}`, UpdatedSchema, CONFIGURATION);
+    const updated = await requested(api, 'PATCH', `${path}/${found.id}`, UpdatedSchema, body);
     return isRefusal(updated) ? updated : found.id;
 };
+// The code's to change: setup reads the fields GitHub returns to the organization from exactly one
+// configuration of GitHub's, GitHub recommended, and GitHub lists none or several.
+const recommendedRefusal = (step, globals) => ({
+    kind: 'ask',
+    step,
+    reason: `GitHub lists ${globals.length} code security configurations of target type global${globals.length === 0 ? '' : ` (${globals.map(({ id, name }) => `${id} ${quoted(name)}`).join(', ')})`}, and setup reads the fields GitHub returns to the organization from exactly one, GitHub recommended`,
+    next: "ask the person to have setup's code in organization/ci/configuration.ts changed to read the configurations GitHub lists now, as nothing the person sets on GitHub clears this; setup wrote no configuration",
+});
+// The code's to decide: GitHub recommended shows no field setup sends that GitHub does not document
+// as returned only with access, so setup cannot tell whether GitHub takes it.
+const hiddenRefusal = (step, refused) => ({
+    kind: 'ask',
+    step,
+    reason: `GitHub recommended shows no ${refused.join(', ')}, which setup sends, and GitHub documents none of them as returned only to an organization with access`,
+    next: `ask the person to decide in CONFIGURATION of organization/ci/configuration.ts whether setup sends ${refused.join(', ')}, a change of the code and then a re-run of setup; setup wrote no configuration`,
+});
 // The person's to look at: GitHub holds the configuration with fields other than setup sent, so it
 // is not made the default.
 const differingRefusal = (step, differing, held) => ({
