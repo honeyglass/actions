@@ -45,10 +45,19 @@ Decided (section 9.1):
   every version an edge names stands in its document's `packages`; step 3 without a version's
   facts lets nothing through; admitted edges to held keys alone move no version; a direct major's
   reason stands at its own importer edge; the places where 11a left 2.6, as built.
+- D38, by the person on 2026-12-11 ("warten, beides"): a direct dependency's move waits when the
+  old or the new version is a prerelease; built in 5f57c22 (package 11e).
+- D39, by the coordinator on 2026-12-11, listed for the person to confirm at the end: the
+  repository's SECURITY.md says that the merge app merges only what the check lets through.
+- D41, by the coordinator after 11b's review, listed the same way: the reader takes only the value
+  of `npm_config_registry`; `timeoutMs: { request, reads }`; "packument" for the registry's
+  document; an error body cut to a fixed length in a refusal's cause.
+- D42 and D43, by the coordinator, listed the same way: the nine answers to package 11b's questions
+  and the outcome of its review.
 
 Open for the person (section 9.3): D25, the publisher-change gap; D27 and D28, levers L3 and L4;
-D34 to D37, the review points of package 2b; D38, a direct move with a prerelease on one side
-(asked, not yet answered). Nothing is built for them.
+D34 to D37, the review points of package 2b; D40, whether step 3 compares the source also when only
+the consumer's version has provenance. Nothing is built for them.
 
 Changed in this revision (fourth, 2026-12-11):
 
@@ -63,6 +72,10 @@ Changed in this revision (fourth, 2026-12-11):
 - 2.6, 2.7, 2.8, 3.6 and 7.3 follow the code of packages 2b and 11a as built, after 11a's review:
   step 5 refuses a pairing with a refusal (D33), the admissions are written as what passes, and
   the step's value is `release-age`.
+- 2.2, 2.6, 2.7, 2.8, 7.1, 9 and 10 record D38 as built in 5f57c22 and D39.
+- 2.7, 9.1, 9.2 and 9.3 record D40 (open, measured) and D41 from 11b's review.
+- 2.6, 2.7, 2.8, 7.1, 9 and 10 follow package 11b as built in f4adf17 (D42, D43); the next step is
+  the rollout.
 
 ## 0. The design in short
 
@@ -161,7 +174,10 @@ Dependabot's secrets, and judges the same event. A push by someone else does cha
 ## 2. The update type from pnpm-lock.yaml
 
 Built in package 1, e5c2f92. Line numbers below are of main at 2ecfb59. Decided on 2026-12-11:
-2.6 changes this rule; until package 11a is built, 2.2 is what runs.
+2.6 changes this rule; it is built (package 11a, b62da88; D38 in 5f57c22, package 11e), and 2.2
+stays as the record of package 1. `isInCaret` and `typeOf` of this section are unchanged: they still
+type `1.2.3-rc.1 → 1.2.3-rc.2` as a patch, for keys, importer edges and snapshot edges alike; D38
+judges a direct dependency's prerelease at the importer edge alone (2.6).
 
 ### 2.1 What the check reads
 
@@ -431,8 +447,11 @@ D33, 9.1). The measurement behind it is `automation.md`; its steps 1 to 7 are th
   consumer that stays is not accepted; neither is one whose own move is "moves down", "written
   another way" or "no registry version".
 - Passes as built: an edge that stays, or whose move is a patch or a minor by name; every other
-  move type waits unless a step lets it through. An added key passes as built when its own move is
-  a patch or a minor.
+  move type waits unless a step lets it through. An importer edge passes only as a minor or patch
+  whose two versions are both releases (D38, `isReleaseMove`, `isRelease`): a release is a
+  registry version without a prerelease part, as semver says; a version text that does not parse
+  is no release; a build part counts for nothing, so `1.2.3+a → 1.2.4+b` merges as a patch. An
+  added key passes as built when its own move is a patch or a minor.
 - Admitted: an edge or an added key the rule as built refuses and a step below lets through.
   Admission is the least fixpoint: start with nothing admitted, apply the steps and "edges decide"
   again and again until nothing changes; a cycle admits nothing.
@@ -448,7 +467,12 @@ D33, 9.1). The measurement behind it is `automation.md`; its steps 1 to 7 are th
   repository (`predicate.buildDefinition.externalParameters.workflow.repository`, as `owner/name`
   in lower case, the project's form, a trailing `.git` left out). A consumer's version without a
   statement then fails it, and so does a missing fact of the new version, or, when it has
-  provenance, of the consumer's version (D30).
+  provenance, of the consumer's version (D30). The registry must also serve the new version with
+  the lockfile's integrity, and, where the consumer's provenance is read, the consumer's version
+  with the consumer's lockfile integrity (`isLocked`, two equal strings; `consumerIntegrity`; D42,
+  answer 2); else "a new name the registry serves with another integrity than the lockfile's" or
+  "a new name with provenance whose consumer's version the registry serves with another integrity
+  than the lockfile's".
 - Release age (pnpm's word, as in `minimumReleaseAge`): the check's clock minus the registry's
   `time[version]` of the new name's version (`publishedAt`). The clock is the runner's when the
   check runs, passed into the core as an argument, so a test sets it. It counts only when both are
@@ -490,7 +514,11 @@ by "edges decide".
   version, whatever reaches it; an added key no edge reaches.
 - Every importer edge that does not pass as built: an importer that starts to use a dependency; a
   direct dependency's major, 0.x minor or 0.0.x move (D3, "Bei Major nicht!"; measurement step 12
-  not taken); a move down; an alias, `link:` or tarball.
+  not taken); a direct move from or to a prerelease, whatever its caret type, as `1.2.3-rc.1 →
+  1.2.3-rc.2`, `4.0.0-beta.0 → 4.1.1`, `2.0.0-alpha.22 → 2.0.0` or `1.2.3 → 1.2.4-rc.1` (D38); a
+  move down; an alias, `link:` or tarball. A sub-dependency's prerelease is judged as before, under
+  its consumer (step 5); a key that no edge reaches, only in `packages`, keeps the key rule, so the
+  next prerelease of a prerelease that no importer depends on still merges as a patch.
 - A snapshot edge that moves down, keeps its version written another way, or is no move between
   registry versions; an alias that reaches a key P does not hold.
 - A new edge to a new name, or a move outside `^from`, under a consumer that is not accepted: one
@@ -526,8 +554,10 @@ changes)` runs the first pass and answers the reads, `{ name, version }[]`, in t
 lockfiles' snapshots, each once, none when the first pass waits or lets no new name through.
 `verdictOf(pullRequest, commits, files, changes, registry, now)` runs the first pass again itself,
 so a missing or partial `registry` can only make the pull request wait. Measured on 11a's code
-over the 105, with the planner's saved registry documents and each pull request's own clock: 41
-wait, equal to the planner's judge verdict by verdict; 18 read, at most 21 package keys each.
+over the 105, with the planner's saved registry data and each pull request's own clock: 41 wait,
+equal to the planner's judge verdict by verdict; 18 read, at most 21 package keys each. Through
+11b's reader from a cache of the real registry: the same 18 read, at most 21 versions, none
+refused, 41 wait, no difference to 11a (2.7).
 
 **The verdict.** `Update` is a union (D21): a move as today, or an admitted update with `allowedBy`
 (the step), `consumer` (the package key that depends on it), and `releaseAge` (step 6, minutes since
@@ -554,9 +584,12 @@ repository as `owner/name`, such as `"string-argv" 0.3.2 → 0.4.0 (major, consu
    that moves down, is written another way or is no registry version; an importer edge that starts
    to use a dependency, moves down or is no move between registry versions (importers in C's order,
    the fields in `IMPORTED`'s order, then the dependency names in C's order); then the first
-   importer edge whose move is no patch or minor (a major by the caret rule), with today's text
-   (`"<name>" <from> → <to> is "version-update:semver-major", and only minor and patch versions
-   merge`, D32); after the fixpoint, a snapshot edge left unadmitted (snapshot keys in C's order,
+   importer edge that does not pass as built: with a prerelease on either side, `"foo" 1.2.3-rc.1
+   → 1.2.3-rc.2 moves from or to a prerelease, and a direct dependency merges only between two
+   releases` (D38), also where its caret type is major, as `1.2.3-rc.1 → 2.0.0`; else, a move
+   between two releases that is no patch or minor, today's text (`"<name>" <from> → <to> is
+   "version-update:semver-major", and only minor and patch versions merge`, D32); after the
+   fixpoint, a snapshot edge left unadmitted (snapshot keys in C's order,
    `dependencies` before `optionalDependencies`, then the names in C's order); an added key of a new
    name left unadmitted (key order); a lockfile that moves no version.
 4. No judged update at all.
@@ -581,35 +614,52 @@ name of other maintainers", "of its consumer's maintainers from another source r
 consumer's version the check holds no registry facts of", "whose consumer "<key>" the check holds
 no registry facts of". When the first pass waits, its reason is the one reported.
 
-### 2.7 The registry reads (package 11b)
+### 2.7 The registry reads (package 11b, built in f4adf17)
 
 **Where.** In the `check` job, after the first pass of 2.6 (D22, variant A, the coordinator's
 decision; 9.1 gives the reasons); the core stays pure and takes the facts as an argument. The table
 below also shows variant B, a job of its own without any token, the stricter variant the person can
 still take (9.3).
 
-**The requests.** Read-only GET, nothing else, to `https://registry.npmjs.org` only. A test points
-the client at `http://127.0.0.1:<port>` through an environment variable (`npm_config_registry`,
-the variable npm and pnpm read for the registry; D21), checked as
-`apiOf` checks `GITHUB_API_URL`; any other value is refused, kind `ask`. No `authorization`
-header, no cookie, no token in any form; `accept: application/json` and a `user-agent`.
+**The reader.** `registryFactsOf(registry, reads, timeoutMs)` in `ci/registry.ts` answers
+`RegistryFacts` or a refusal. `registry` is the value of `npm_config_registry`, the variable npm and
+pnpm read for the registry, `undefined` when it is unset: the reader takes that value alone, no
+environment, so no parameter brings the job's token into its scope (D41). `reads` are
+`registryReadsOf`'s; `timeoutMs` is `{ request, reads }`, required (D41). In this order:
 
-- The document of a name: `GET {registry}/{name}`, the name checked by `PACKAGE_NAME` first and
-  its `/` written `%2f`.
-- The attestations of a version: `GET {registry}/-/npm/v1/attestations/{name}@{version}`, the
-  name as above, the version checked by `EXACT_VERSION`, only for a version whose document entry
-  carries `dist.attestations`.
+1. No reads: `{}`, and the registry's value is not looked at (D43, L1).
+2. The registry's value, one trailing slash left out, must be `https://registry.npmjs.org` (also
+   when unset) or `http://127.0.0.1:<port>` (`LOOPBACK`, shared with `ci/github.ts`, as a test
+   runs a server on this machine); any other value is refused, kind `ask`, before any request.
+   Requests are built from the value without the slash.
+3. More than 50 versions to read is refused, kind `ask`, before any request (each version is one
+   packument's read and one attestations read at most, so one bound holds both; measured at most
+   21).
+4. Each name by the supply check's `PACKAGE_NAME`, each version by `EXACT_VERSION`; another one is
+   kind `bug`, as the first pass took them from a lockfile it parsed.
 
-The names and versions leave the program in these URLs (guideline 3): only names and versions of
-C's added keys and their consumers, each checked by the supply check's grammar, the ones CI's
-install already sends to the same registry. Requests go one at a time, in the order of 2.6's
-keys, and each answer is reduced to the facts below before the next request.
+Then one GET at a time, nothing else: each name's packument once, in the order of the reads,
+reduced before the next request to its maintainers and the read versions it serves (publish time,
+`dist.integrity`, whether `dist.attestations` is marked); then the attestations of each marked
+version, reduced to the repository of its one SLSA statement.
+
+- The packument of a name (npm's word for a name's document; "document" stays the program's word
+  for a YAML document of the lockfile, D41): `GET {registry}/{name}`, a scope's `/` written `%2f`.
+- The attestations of a version: `GET {registry}/-/npm/v1/attestations/{name}@{version}`, only for
+  a version whose packument entry carries `dist.attestations`.
+
+Headers are a constant: `accept: application/json` and `user-agent: honeyglass-actions`, nothing
+else; no `authorization`, no cookie, no token in any form. No redirect is followed
+(`redirect: 'manual'`): a 3xx is an answer, kind `ask`. From `ci/github.ts` the reader imports
+`STEP`, `LOOPBACK` and `bytesOf` alone, nothing that carries the token. The names and versions
+leave the program in these URLs (guideline 3): only those of C's new names and their consumers,
+each checked by the grammar, the ones CI's install already sends to the same registry.
 
 **Guideline 4, line by line.**
 
 | | A: the `check` job, as built (3.5) | A: with the registry reads | B: a job of its own |
 | :-- | :-- | :-- | :-- |
-| reads text from outside | the changed lockfiles and manifests at two commits, GitHub's answers, each by schema | also the registry's documents and attestations, each by schema | the registry's documents and attestations, each by schema; the names and versions to read, from the `check` job's output, each by grammar |
+| reads text from outside | the changed lockfiles and manifests at two commits, GitHub's answers, each by schema | also the registry's packuments and attestations, each by schema | the registry's packuments and attestations, each by schema; the names and versions to read, from the `check` job's output, each by grammar |
 | sees secrets | no: no secret; the job token reads contents, pull requests and checks | no: the same token, which never goes to the registry | no: `permissions: {}`, no token, no secret |
 | acts on the outside world | no: GET requests; its output `merge` goes to the merge job | no: GET requests only | no: GET requests only; its output, the reduced facts, goes to the job that judges |
 
@@ -618,76 +668,104 @@ registry's text while it holds a token that reads the repository; in B, the regi
 meets a token. B's cost: two more jobs in each repository's `dependabot-auto-merge.yml` (the
 `check` job's first pass hands the names to the registry job, which hands the facts to a third
 job that judges and waits for the required checks), the facts as a job output (GitHub limits the
-size of a job's outputs; the limit was not read here; measured need: the facts of at most 19
-documents), and the runner minutes of a private repository (3.7).
+size of a job's outputs; the limit was not read here; measured need: the facts of at most 21
+versions), and the runner minutes of a private repository (3.7).
 
-**The schemas** (zod, as the program's other answers; keys the check does not read are dropped):
+**The schemas**, in `ci/registry.schema.ts` (zod, as the program's other answers):
 
-- The document: an object with `name` equal to the requested name; `maintainers`, an array of at
-  most 1000 objects with `name`, a non-empty string of at most 214 characters (both bounds the
-  check's own); `time`, a record of strings; `versions`, a record. The check parses only the
-  entries of the version it judges: `time[version]`, a string `Date.parse` reads as a date, and
-  `versions[version]`, an object with `dist`, an object with `integrity` of the supply check's
-  `INTEGRITY` grammar and an optional `attestations` object. A document whose `name` differs, or
-  such an entry the schema refuses, is refused; a missing `versions[version]` is "not served".
-- The attestations: an object with `attestations`, an array of at most 10 objects (a bound of the
-  check's own; the registry served 2 per version in the measurement) with `predicateType` (a string)
-  and `bundle.dsseEnvelope` with `payloadType` `application/vnd.in-toto+json` and `payload`, base64.
-  The check decodes the one whose `predicateType` is `https://slsa.dev/provenance/v1` and parses it
-  as an object with `_type` `https://in-toto.io/Statement/v1`, `subject`, an array of exactly one
-  object with `name` equal to `pkg:npm/{name}@{version}` (the scope's `@` written `%40`, as the
-  registry writes it) and `digest.sha512`, 128 hex digits equal to the lockfile's integrity read as
-  hex, and `predicate.buildDefinition.externalParameters.workflow.repository`, a URL
-  `https://github.com/{owner}/{repo}`. A second such statement, or none where the document marks
-  attestations, is refused. The statement's signature is not verified: the check reads the statement
-  as the registry serves it over TLS, bound to the version by its subject and digest, as it trusts
-  the registry's other facts and the tarball (D26).
+- `PackumentSchema`: `name`, which must equal the name requested; `maintainers`, at most 1000,
+  each `name` of 1 to 214 characters (bounds of the check's own); `time` and `versions` as records
+  of unknown, as the check parses only the entries of the versions it reads (a packument's
+  `time.unpublished` is an object). A packument of another name is refused, kind `ask`.
+- `VersionSchema`, one served version: `time`, a `z.iso.datetime()` (ISO 8601 in UTC) read with
+  `Date.parse` into a number zod refuses when it is not finite; `entry.dist.integrity` by the supply
+  check's `INTEGRITY` (sha512); an optional `entry.dist.attestations` object. A missing
+  `versions[version]` is "not served": the reader leaves the version out.
+- `AttestationsSchema`: at most 10 attestations (the registry served 2 per version in the
+  measurement), each with `predicateType` and `bundle.dsseEnvelope`, whose `payloadType` is
+  `application/vnd.in-toto+json` and whose `payload` is base64. Exactly one of them must carry
+  `predicateType` `SLSA_PROVENANCE` (`https://slsa.dev/provenance/v1`); none or two is refused.
+- `StatementSchema`, its decoded payload: `_type` `https://in-toto.io/Statement/v1`; the statement's
+  own `predicateType`, SLSA v1 itself; exactly one subject, with a sha512 of 128 hex digits; and
+  `predicate.buildDefinition.externalParameters.workflow.repository` matching
+  `https://github.com/{owner}/{repo}` with an optional `.git`, reduced in the schema to
+  `owner/name` in lower case. The reader then binds it to the version: the subject's name must be
+  the version's purl, `pkg:npm/{name}@{version}` with a scope's `@` written `%40`, and its sha512
+  the version's `dist.integrity` in hex.
 
-**The facts** (`RegistryFacts`, built in 11a, D21): `Record<name, { maintainers: string[]; versions:
-Record<version, { publishedAt: number; integrity: string; repository: string | null }> }>`.
-`maintainers`: the account names of the document's `maintainers`; `publishedAt`: the registry's
-`time[version]` as milliseconds since the epoch; `integrity`: `dist.integrity`; `repository`: the
-SLSA statement's `workflow.repository` reduced by the reader to `owner/name` in lower case, a
-trailing `.git` left out, the project's form, or `null` when the document marks no
-`dist.attestations`. A 404 for a document: the reader leaves the name out. A version the document
-lacks: it leaves the version out. The consumer's own version must be in its name's `versions` for
-step 3 with provenance. In `ci/check.ts`, between the reads of the texts and the verdict:
+The statement's signature is not verified: the check reads it as the registry serves it over TLS,
+bound to the version by its subject and digest, as it trusts the registry's other facts and the
+tarball (D26).
+
+**The facts** (`RegistryFacts`, D21): `Record<name, { maintainers: string[]; versions:
+Record<version, { publishedAt: number; integrity: string; repository: string | null }> }>`, built
+with `Object.fromEntries`, so a name such as `__proto__` stays an own key. `maintainers`: the
+account names of the packument's `maintainers`; `publishedAt`: `time[version]` as milliseconds
+since the epoch; `integrity`: `dist.integrity`; `repository`: `owner/name` in lower case, or `null`
+when the packument marks no `dist.attestations`. A 404 for a packument: the reader leaves the name
+out; a version the packument lacks: it leaves the version out; the verdict lets neither through.
 
 ```ts
+// ci/index.ts: checkLines reads env['npm_config_registry'] once and hands only the value on
+// ci/check.ts: checked(api, registry, repository, event)
 const reads = await registryReadsOf(pullRequest, commits, files, changes); // [] → read nothing
-const registry: RegistryFacts = await <11b's reader>(reads); // in ci/registry.ts, its name 11b's
-const verdict = await verdictOf(pullRequest, commits, files, changes, registry, Date.now());
+const facts = await registryFactsOf(registry, reads, { request: FETCH_MS, reads: READS_MS });
+if (isRefusal(facts)) return facts;
+const verdict = await verdictOf(pullRequest, commits, files, changes, facts, Date.now());
 ```
 
-Until 11b is built, `ci/check.ts` passes `{}`: no registry is read, so a new name of other
-maintainers waits ("a new name the check holds no registry facts of"), and so does one of the
-same maintainers. With `{}`, as main is on b62da88, 53 of the 105 merge, and none of them holds a
-new name.
+`api`, which holds the token, never reaches the reader. With `{}` as facts, as main was on b62da88
+before 11b, 53 of the 105 merge and none holds a new name.
 
-**The bounds.** At most 50 documents and 50 attestation reads per pull request (measured at most
-19 and 21); more is refused before the first request, kind `ask`, "the pull request adds more new
-names than the check reads". Each answer at most 100 MiB (`vite`'s document measured 39 MB,
-`wrangler`'s 30 MB); a larger one is refused, kind `ask`, its rest unread. Each request 30 s
-(`FETCH_MS`); all registry reads of one pull request at most 10 minutes, else kind `retry`.
+**The bounds.** At most 50 versions to read, refused before any request (above). Each answer at
+most 100 MiB, read through `bytesOf(response, limit)` with the reader's own `ANSWER_BYTES`
+(`vite`'s packument measured 39 MB, `wrangler`'s 30 MB); a larger one is refused, kind `ask`, its
+rest unread. Each request within `timeoutMs.request`, `FETCH_MS` (30 s); all reads within
+`timeoutMs.reads`, `READS_MS` (10 minutes), joined by `AbortSignal.any`; both kind `retry`.
 
 **When the registry does not answer, or answers wrong.** Each refusal exits 2 and writes no
-`merge=` line, as the program's refusals do today; the merge job does not run, the auto-merge run
-fails, and the pull request waits. The rerun workflow never re-runs a failed auto-merge run (3.3),
-so the person re-runs it, or Dependabot's next pull request is judged anew.
+`merge=` line, as the program's refusals do; the merge job does not run, the auto-merge run fails,
+and the pull request waits. The rerun workflow never re-runs a failed auto-merge run (3.3), so the
+person re-runs it, or Dependabot's next pull request is judged anew. The part of an answer outside
+2xx that a refusal keeps as its `cause` is cut to 1000 characters (`CAUSE_CHARACTERS`, D41). The
+texts the bin prints (`{url}` the request; kind `retry` says "re-run the job in a few minutes",
+kind `ask` "ask the person to look at the new names, which the check could not read"):
 
-| answer | the check |
-| :-- | :-- |
-| none within 30 s, no connection, a 5xx, a 429 | kind `retry`, "re-run the job in a few minutes" |
-| all reads over 10 minutes | kind `retry` |
-| a 404 for a document | no refusal: the reader leaves the name out; steps 3 and 6 do not let it through; the pull request waits, `merge=false`, exit 0 |
-| a 404 for the attestations of a version its document marks | kind `ask` |
-| any other status outside 2xx | kind `ask` |
-| over 100 MiB, no UTF-8, no JSON, or refused by a schema; a statement whose subject is not the version | kind `ask`, "ask the person to look at the new names, which the check could not read" |
-| more than 50 documents or attestation reads | kind `ask`, before any request |
+| answer | kind, exit | the reason |
+| :-- | :-- | :-- |
+| none within 30 s, no connection | `retry`, 2 | `GET {url} did not reach the registry or got no answer within 30 s` |
+| a 5xx or a 429 | `retry`, 2 | `the registry answered 503 to GET {url}` |
+| all reads over 10 minutes | `retry`, 2 | `the registry reads of the pull request took more than 600 s` |
+| a 404 for a packument | none, 0, `merge=false` | the name is left out; the verdict waits on it ("a new name the check holds no registry facts of") |
+| a 404 for the attestations of a marked version | `ask`, 2 | `the registry answered 404 to GET {url}, whose packument marks attestations` |
+| another status outside 2xx, a 3xx included | `ask`, 2 | `the registry answered 403 to GET {url}` |
+| over 100 MiB | `ask`, 2 | `GET {url} answered more than 104857600 bytes` |
+| no UTF-8, no JSON, refused by a schema | `ask`, 2 | `the answer to GET {url} is no UTF-8 text`; `the answer to GET {url}: the text is no JSON`; `the answer to GET {url}: the JSON does not match its schema at maintainers.0.name` (a statement's payload: `the provenance statement in the answer to GET {url} ...`) |
+| a packument of another name | `ask`, 2 | `GET {url} answered the packument of "<name>"` |
+| no or two SLSA statements | `ask`, 2 | `GET {url} answered 2 SLSA provenance statements` |
+| a statement whose subject is not the version | `ask`, 2 | `GET {url} answered a statement whose subject is not pkg:npm/...` |
+| more than 50 versions | `ask`, 2, no request | `the pull request adds more new names than the check reads: 51 versions to read, and it reads at most 50` |
+| a registry value outside the list | `ask`, 2, no request | `npm_config_registry is "https://example.com", and the check reads only https://registry.npmjs.org`, next "ask the person why npm_config_registry names another server" |
+| a name or version outside the grammar | `bug`, 2 | `the registry read "<name>" "<version>" is no package name and version of the supply check's grammar` |
 
-**SECURITY.md.** Each calling repository's merge bullet says, with the pin move (package 7), that
-the check reads registry.npmjs.org for the new names of a pull request, without a token, and what
-steps 1 to 6 let through.
+A loopback value with a port outside 1 to 65535 passes the list, and its request then fails as
+kind `retry`, where another value is kind `ask` (D43, L2: only this machine, so no security effect;
+`apiOf`'s pattern has the same gap).
+
+Measured through the reader, from a cache of the real registry, by the worker and repeated by the
+coordinator: 18 of the 105 read it, at most 21 versions each, none refused; at each pull request's
+own clock 41 wait, with no difference to 11a; at the clock of 2026-12-11, 7 more would merge, their
+new names having turned 14 days old.
+
+**SECURITY.md.** honeyglass/actions' bullet "The merge app merges only what the check of
+dependabot-auto-merge lets through" (D39) names the reads since f4adf17: for the packages new to a
+pull request's lockfile the check reads registry.npmjs.org, as only the registry tells whether a
+new package has the maintainers and source of the package that depends on it or has been public for
+14 days; those reads go to registry.npmjs.org alone, as GET requests without a token that follow no
+redirect, at most 50 versions, 100 MiB an answer and 10 minutes in all, because the job holds a
+token that reads the repository, which must reach no other server, and an answer of the registry
+decides a merge, so no other server may give it and none may stall the job. Each calling
+repository's merge bullet says the same with its pin move (package 7).
 
 ### 2.8 The tests owed (packages 11a and 11b)
 
@@ -737,6 +815,32 @@ And:
   maintainers that differ only in letter case; the property of D29 on the parent's importer, on an
   `optionalDependencies` edge and on a peer-suffixed value; each reason of a failed step 3 as a
   whole text.
+- Built in 11e (D38), in a block "a direct dependency's prerelease", each reason or verdict as a
+  whole value: a direct patch and a direct minor between two releases merge, and so do
+  `1.2.3+a → 1.2.4+b` and `1.2.3+a-b → 1.2.4+c-d` (a build part is no prerelease); waits:
+  `1.2.3-rc.1 → 1.2.3-rc.2`, `4.0.0-beta.0 → 4.1.1`, `2.0.0-alpha.22 → 2.0.0`, `1.2.3 →
+  1.2.4-rc.1`, `1.2.3-rc.1+build → 1.2.3-rc.2+build`, `rc.1 → rc.2` under `devDependencies` and
+  under `optionalDependencies`, and `1.2.3-rc.1 → 2.0.0` with the prerelease reason; a
+  sub-dependency's `1.2.3-rc.1 → 1.2.3-rc.2` under a package that moves a patch merges, as before
+  (the control), and so does the existing beta of `miniflare` under a consumer's patch; "the next
+  prerelease of a prerelease that no importer depends on" still merges as a patch.
+- Built in 11b (857 tests in all), in the blocks "check, the npm registry" and "registryFactsOf, the
+  time bounds", against a fake registry on 127.0.0.1 that records every header, cookie included, and
+  may redirect or hang: each row of 2.7's failure table with its kind, exit code and whole text; no
+  request carries `authorization` or `cookie`; a 302 to another origin and one within the registry,
+  each kind `ask`, nothing followed; the bound at 50 and 51 versions; the registry values let
+  through (registry.npmjs.org with and without one trailing slash, unset, a loopback with and
+  without one) and refused (a mirror, `http://registry.npmjs.org`,
+  `https://registry.npmjs.org.example.com`, `https://registry.npmjs.org@127.0.0.1:1`,
+  `https://registry.npmjs.org//`, `http://localhost:<port>`); a value outside the list without a new
+  name merges (D43, L1); a provenance statement that is no UTF-8, no JSON, or a JSON its schema
+  refuses; a failed answer's cause keeps 1000 characters, not 1001; step 3 with another integrity of
+  the new version and of the consumer's version. The time bounds run through `registryFactsOf` from
+  `dist/` with small `timeoutMs`; every other row runs through the bin. Every bin run gets
+  `NODE_USE_ENV_PROXY=1` with `HTTP_PROXY` and `HTTPS_PROXY` on a closed port of 127.0.0.1 and
+  `NO_PROXY=127.0.0.1`, so no test can reach registry.npmjs.org or any other server (D43, L6). 20
+  mutations of the built code each fail at least one test; one more, the unreachable `typeof` half
+  of `isLocked`, survives.
 
 ## 3. The check after three days
 
@@ -1058,7 +1162,9 @@ repositories), `.github/dependabot.yml` (`/dependabot-auto-merge/find-reruns`, w
 `actions/setup-node`). `SECURITY.md` changed in package 3 only: the organization's settings and the
 alert bullet name the configuration. Package 1 left it, as it says nothing on how the auto-merge
 decides; the measure stands in each calling repository's SECURITY.md, which changes with its pins
-(review finding 5 of package 1, coordinator's decision).
+(review finding 5 of package 1, coordinator's decision). Since package 11e it holds a bullet of
+its own on what the merge app may merge (D39); since 11b (f4adf17) that bullet also names the
+registry reads, their reasons and their bounds (2.7).
 
 Left: TODO #11's progress line and the copy of this plan in `plannings/security-pull-requests/`
 (c9a8768), which is behind this file; one docs commit at the end (package 12).
@@ -1279,7 +1385,8 @@ Each decision with its question, the variant taken first, and the variants not t
   configuration (section 5, the coordinator's decision); `pull-requests: read` for the `rerun` job
   (3.4, fix 170ebd3); the built names of 9.2.
 - The person's rule, restated on 2026-12-11: "Bei Major nicht!", a major never merges by itself.
-  Since D24 it holds for importer edges: a direct dependency's major and 0.x move stay refused.
+  Since D24 it holds for importer edges: a direct dependency's major and 0.x move stay refused,
+  and since D38 a direct move from or to a prerelease.
 - D24. Does "Bei Major nicht!" leave 2.6 step 5 as decided?
   - Taken (the person, 2026-12-11): yes, step 5 is in "B". Before the choice the coordinator told
     the person, in German: B means "macht ein Unterpaket einen Sprung (0.x, Major, Beta),
@@ -1288,6 +1395,14 @@ Each decision with its question, the variant taken first, and the variants not t
     die du selbst in der package.json nennst."; and under "Was auch mit B weiter wartet": "dein
     eigenes Paket macht einen Major-Sprung". Then the person chose "B + 14 Tage".
   - Not taken: step 5 not built (70 of 105, 54 of 89 wait); a 0.x minor alone (53, 37).
+- D38. Does a direct dependency's move with a prerelease on one side wait?
+  - Taken (the person, 2026-12-11, "warten, beides"): yes, both cases: a move between two
+    prereleases, as `1.2.3-rc.1 → 1.2.3-rc.2`, which the caret rule calls a patch, and a move from
+    or to a prerelease, as `4.0.0-beta.0 → 4.1.1`. A sub-dependency stays as decided (step 5).
+    Built in 5f57c22 (package 11e); over the 105 no verdict and no first reason changed, as the
+    one such direct move, `4.0.0-beta.0 → 4.1.1` in 4 pull requests, stands where each waits for
+    another reason.
+  - Not taken: it merges as before, when the caret rule calls it a patch or minor.
 
 Decided by the coordinator on 2026-12-11; each stays listed for the person to confirm at the end
 (9.3), and nothing waits for them.
@@ -1362,6 +1477,63 @@ Decided by the coordinator on 2026-12-11; each stays listed for the person to co
     by the key order of the parent's snapshots. No verdict of the 105 changed.
   - Not taken: two passes over the keys; a `bestOf` that prefers a major; step 5 by `bestOf`
     alone.
+- D39. Does honeyglass/actions' own SECURITY.md say what the merge app may merge?
+  - Taken (the coordinator, after the review M1 of package 11e): yes, a bullet "The merge app merges
+    only what the check of dependabot-auto-merge lets through", right after "Only the person
+    changes a default branch or a tag", which before named only the app's bypass. It says what
+    passes (a pull request Dependabot opened against the default branch, one verified commit of
+    its own, only `package.json` and `pnpm-lock.yaml`, every version a minor or patch or let
+    through by a step of the lockfile rule, a direct dependency only between two releases, the
+    required checks passed), why (the app bypasses `main: only the person`, so the check is all
+    that stands between a registry package and the default branch), and links
+    `dependabot-auto-merge/README.md` for the steps. Package 11b adds the registry sentence.
+  - Not taken: leave it to each calling repository's SECURITY.md alone.
+- D41. How does 11b's reader take its inputs, and what are its words?
+  - Taken (the coordinator, after 11b's review): the reader takes only the value of
+    `npm_config_registry`, not the environment, so no parameter brings the job's token into its
+    scope (review M1); its time bounds are one argument `timeoutMs: { request, reads }`, the
+    project's word for a time bound; the registry's document of a name is a packument everywhere,
+    as "document" is the program's word for a YAML document of the lockfile; an error body goes
+    into a refusal's `cause`, cut to a fixed length.
+  - Not taken: the environment as a parameter; `timing: { requestMs, readsMs }`; "document" for
+    the registry's answer; the whole body in the cause.
+- D42. The coordinator's nine answers to package 11b's questions, built in f4adf17.
+  1. One bound, at most 50 versions to read, refused before any request. Not taken: two bounds,
+     50 packuments and 50 attestation reads, as 2.7 first had it.
+  2. The reader binds a statement's `digest.sha512` to the version's `dist.integrity`, and step 3
+     compares the served integrities with the lockfile's, the new version's and, where provenance
+     is read, the consumer's (2.6). Not taken: step 3 without an integrity compare.
+  3. A name or version outside the supply check's grammar is kind `bug`, as the first pass took it
+     from a lockfile it parsed. Not taken: kind `ask`.
+  4. A publish time is a `z.iso.datetime()`, read with `Date.parse`. Not taken: any text
+     `Date.parse` reads.
+  5. The statement's own `predicateType` must be SLSA v1, beside the attestation's. Not taken: the
+     attestation's alone.
+  6. The registry's value is checked in the reader before its first request: one trailing slash
+     left out, then `https://registry.npmjs.org` or `http://127.0.0.1:<port>`; pnpm 12 sets no
+     `npm_config_registry` for what it starts (measured locally). Not taken: the value as given,
+     slash and all; a check when the program starts.
+  7. The names of 9.2. Not taken: the other words the worker weighed there.
+  8. The time rows of the tests run through `registryFactsOf` from `dist/` with small bounds, every
+     other row through the bin; no new option. Not taken: a bin option for the bounds.
+  9. One `bytesOf(response, limit)`, exported from `ci/github.ts`; the reader imports nothing that
+     carries the token; a test asserts that no request carries `authorization` or `cookie`; no
+     redirect is followed, a 302 is kind `ask`. Not taken: a body reader of the registry's own;
+     following a redirect within the registry.
+- D43. The outcome of 11b's review (0 high, 2 medium, 8 low), the coordinator's.
+  - M1 fixed as D41; M2 open as D40 (9.3).
+  - L1: the registry's value is checked only when the check reads the registry, that is for a pull
+    request that adds a new name; the texts of `ci/index.ts` and `check/action.yml` say so. Not
+    taken: the stricter variant, a check of the value on every run, which would fail every
+    Dependabot run of a repository with a stray value.
+  - L2: as built; a loopback value with a port outside 1 to 65535 passes the list and its request
+    ends as kind `retry`, only on this machine. Not taken: a port bound in `LOOPBACK`.
+  - L6: as built in a stronger form than asked; every bin run in the tests has a proxy on a closed
+    port for every host but 127.0.0.1, so no test can reach registry.npmjs.org. Not taken: only a
+    loopback `npm_config_registry` in the tests' helper.
+  - L3, L4, L5, L7 and L8 fixed: the statement's payload named as the statement; the README names
+    every case that waits; SECURITY.md names the reads with their reasons; the words of D41; the
+    cut cause.
 
 ### 9.2 New names
 
@@ -1431,6 +1603,35 @@ Its module-private names (`judgedOf`, `movesOf`, `admissionsOf`, `unlistedOf`, `
 `sameSourceOf`, `sourceOf`, `snapshotEdges`, `targetOf`, and the types `Added`, `Edge`,
 `Admission`, `NewNameJudge`, `Moved`, `Read`, among others) are local names.
 
+Built in 11b (f4adf17), the coordinator's names (D21, D41, D42), not seen by the person; searched
+at 5f57c22 without `dist/`, `plannings/` and Markdown:
+
+| Name | Where | What it names | Search |
+| :-- | :-- | :-- | :-- |
+| `ci/registry.ts`, `ci/registry.schema.ts` | modules | the registry reads; their schemas | the schema rule's `<name>.schema.ts`, as `github.schema.ts` |
+| `registryFactsOf(registry, reads, timeoutMs)` | `ci/registry.ts`, exported | the reader; answers `RegistryFacts` or a refusal | 0; the project's `...Of`, as `requiredChecksOf` |
+| `registry` | parameter of `registryFactsOf` and `checked` | the value of `npm_config_registry` | "registry" as the supply check uses it; npm's config key |
+| `timeoutMs: { request, reads }` | the reader's third argument | how long one request and all reads may take | the project's word, as `Timing` in `ci/wait.ts` and `plugin-validate`'s `Run` |
+| `PackumentSchema`, `VersionSchema`, `AttestationsSchema`, `StatementSchema` | `ci/registry.schema.ts`, exported | a name's packument; one served version (its time and entry); a version's attestations; the in-toto statement | 0 each; npm's and in-toto's words; `version` is also a version string in the module, `Version` a parsed semver in the core |
+| `SLSA_PROVENANCE` | `ci/registry.schema.ts`, exported | the predicate type read | 0; `provenance` as 11a's texts use it |
+| `READS`, `READS_MS` | `ci/registry.ts`, `ci/check.ts` | the bound of 50; 10 minutes | 0; `READS_MS` after `FETCH_MS` |
+| `CAUSE_CHARACTERS` | `ci/registry.ts`, module constant | 1000 | 0 |
+| `bytesOf(response, limit)`, `LOOPBACK` | `ci/github.ts`, now exported | a body read up to `limit` bytes; a server on this machine | the names existed, module-private; `limit` the project's word for a bound |
+| `own`, `Read` | `core/lockfile.ts`, now exported | an own key's value; a name and version to read | the names existed, module-private |
+| `consumerIntegrity`, `isLocked` | `core/lockfile.ts`, module-private | the consumer's lockfile integrity; two equal strings | 0 each |
+| the refusals of 2.7's table, and "a new name with provenance whose consumer's version the registry serves with another integrity than the lockfile's" | `ci/registry.ts`, `core/lockfile.ts` | texts | new texts, no message keys |
+
+Module-private in `ci/registry.ts`: `NPM_REGISTRY`, `ANSWER_BYTES`, `HEADERS`, `ASK_NEXT`,
+`Signals`, `Served`, `packumentOf`, `provenanceOf`, `pathOf`, `answerOf`, `parsedOf`,
+`registryRefusal`, `boundRefusal`, `grammarRefusal`, `retryRefusal`, `askRefusal`; local names.
+
+Built in 11e (D38), the coordinator's names, not seen by the person: `isRelease` and
+`isReleaseMove` in `core/lockfile.ts`, "release" in semver's sense, a version without a
+prerelease part (as `minimumReleaseAge` uses "release" for a published version, the same word for
+a nearby thing); the reason text "moves from or to a prerelease, and a direct dependency merges
+only between two releases". Two local names renamed for it: `isSameCore` (was `isSameRelease`, in
+`isInCaret`) and `withoutBuild` (the version text before `+`, in `versionOf`).
+
 Module-private helpers (`changesOf`, `textAt`, `movesOf`, `moveOf`, `edgeMove`, `pairedOf`,
 `bestOf`, `withoutValues`, `lockfileAbove`, ...) and local constants (`ANSWER_BYTES`, `RAW_MEDIA`,
 `REQUIRED`, ...) are local names; the person did not see them, and no reviewer judged each word.
@@ -1491,29 +1692,52 @@ The review points of package 2b that go to the person (its review of 2026-12-11)
   - Fix it under TODO #9 before the rollout, so a first attempt shows the change, not the clock.
   - Leave it; a failed first attempt is re-run.
 
-Asked of the person on 2026-12-11, not yet answered:
+From the review of package 11b (M2), for the person:
 
-- D38. Does a direct dependency's move with a prerelease on one side wait? Today a move between two
-  prereleases of the same three numbers, as `1.2.3-rc.1 → 1.2.3-rc.2`, lies inside `^from` (2.2,
-  `isInCaret`) and reads as a patch, so it merges as an importer edge. The second case of the same
-  cause: the old version is the prerelease, as `4.0.0-beta.0 → 4.1.1`, which reads as a minor. In
-  the 105 the second case stands in 4 pull requests of the private repository of section 4, each
-  waiting for another reason; no direct move between two prereleases is among them, so neither
-  variant changes a verdict of the 105.
-  - It waits, with the person's rule for a direct dependency's major: a prerelease promises no
-    compatibility, and a build does not catch a version that only renders differently. Per the
-    coordinator, another session's plan for adx recommends this, as 9 of 20 alpha steps of
-    VitePress named breaking changes (not verified here). Cost: a direct dependency on a
-    prerelease line waits at each step, and the person merges it.
-  - It merges as today, when the caret rule calls it a patch or minor.
+- D40. Does step 3 compare the source also when only the consumer's version has provenance? It
+  changes 2.6 step 3, "same maintainers and source", decided with "B" (D13 narrowed). The gap: the
+  source repositories are compared only when the registry marks the new version with
+  `dist.attestations`, so the publisher decides whether the source is compared; a new version
+  without provenance passes on maintainers alone, also under a consumer whose version has it. A
+  second case of the same cause: a new version that has provenance but whose packument entry lacks
+  the marker; the reader then never asks for its statement, and step 3 passes on maintainers. The
+  review's context: who holds a maintainer's account can already publish a patch of the consumer,
+  which merges without any registry fact, so the gap opens no path for an account takeover that
+  the patch does not open; it loses the "same source" scope for a maintainer of many projects.
+  - When the consumer's version has provenance, the new version needs it too, from the same
+    repository; else the new name falls to step 6 (14 days). When neither has it, maintainers
+    alone decide, as today. Measured over the 105 with the saved registry data and each pull
+    request's own clock: step 3 lets one such name through today, `@isaacs/nonrecursive-glob-match`
+    1.1.0 (no provenance) under `minimatch` 11.0.8 to 11.0.11 (provenance), in 11 pull requests.
+    Under this variant its version passes step 6 in 10 of them (16.5 to 34.9 days public at
+    Dependabot's commit); one, in a private repository, had it 11.7 days public and turns from
+    merge to wait: 42 of 105 and 26 of 89 wait (decided: 41, 25). The second case cannot be
+    measured from the saved data: it holds a statement only where the marker is, as the reader
+    does. Tests it needs: a consumer with provenance and a new name without it (refused), both
+    without it (allowed), a new version without the marker under a consumer with provenance
+    (refused).
+  - As built: the source is compared only when the new version carries the marker.
+
+Not verified after 11b, for the trials of 7.6 rather than for a decision:
+
+- What the real registry serves beyond the saved data of 2026-12-11: the maintainers and
+  packuments of each pull request's own day; a registry that drops an idle socket while the check
+  parses a large packument (it would end as kind `retry`, the fail-closed direction).
+- That `NODE_USE_ENV_PROXY`, set in the tests' bin runs, keeps every test off the network on
+  another Node version or machine; it was probed with Node 24.21.0 locally.
+- The trials on GitHub: `npm_config_registry` in a real job (measured for pnpm 12 locally only);
+  the time bounds through the bin on a runner; a real Dependabot pull request that reads the
+  registry.
 
 To confirm at the end: the coordinator's decisions of 2026-12-11 in 9.1, D20 (D10's own workflow
 and its names), D21 (the names of 2.6 and 2.7), D22 (A; the person can still take B, a job of its
 own without any token, which keeps the registry's text away from every token, at the cost of two
 more jobs per repository and runner minutes in the private repositories), D23 (the narrower
 readings), D26 (the statement as served; the person can still take its Sigstore verification,
-at the cost of a new dependency of the check), and D29 to D33 (decided while 11a was built). Nothing
-waits for them.
+at the cost of a new dependency of the check), D29 to D33 (decided while 11a was built), D39
+(the bullet of honeyglass/actions' SECURITY.md on what the merge app may merge), D41 (the reader's
+inputs and words, after 11b's review), D42 (the nine answers to 11b) and D43 (the outcome of its
+review). Nothing waits for them.
 
 ## 10. Work packages
 
@@ -1536,17 +1760,20 @@ minutes; a package in a private repository waits until jobs run there again (3.7
 | 9 | The private repository's CI covers every lockfile and runs the supply check, then auto-merge | a private repository | waits for jobs to run there again (3.7) |
 | 10 | Trials 3 to 7 | utils, a public test repository if the person agrees | waits for package 5; trial 4 for package 4; trial 5 can start, 2b is done |
 | 11a | The rule of 2.6 in the core: `core/lockfile.ts`, `core/verdict.ts`, `types.ts`, `index.ts`, the merge line, the README's paragraphs on what merges and its WARNING; the tests of 2.8 with the registry's facts passed in | honeyglass/actions | done: b62da88, after its review; all six steps, D29 to D33; 41 waits over the 105, equal to the planner's judge |
-| 11b | The registry reads of 2.7 and the two passes: `ci/registry.ts`, its schemas, `ci/check.ts`, `check/action.yml`; the tests of 2.8 for the reads | honeyglass/actions | building; in the `check` job (D22, A), the statement as served (D26); its reader fills `RegistryFacts` (2.7) |
+| 11b | The registry reads of 2.7 and the two passes: `ci/registry.ts`, its schemas, `ci/check.ts`, `check/action.yml`; the tests of 2.8 for the reads | honeyglass/actions | done: f4adf17, on 5f57c22; review 0 high, 2 medium, 8 low; 857 tests; the 105 unchanged at 41 waits |
 | 11c | D15: `advanced_security` sent as `disabled` and checked in the read-back: `organization/ci/configuration.ts`, `organization/README.md`, `tests/api/organization.api.spec.ts`, SECURITY.md (the organization's settings) | honeyglass/actions | done: a4e320a, CI green (run 48735317209) |
 | 11d | D16: a 409 is kind `retry` for every caller: `statusRefusal` in `dependabot-auto-merge/ci/github.ts`; a test through the configuration's update in `tests/api/organization.api.spec.ts` (no test pins a 409's kind today) | honeyglass/actions | done: ae59712, with 2b; its tests also pin a 409 on the contents GET and the ruleset POST |
+| 11e | D38: a direct dependency's move waits when the old or the new version is a prerelease (`isReleaseMove`, `isRelease` in `core/lockfile.ts`, the reason of 2.6, the README); D39: honeyglass/actions' SECURITY.md bullet on what the merge app may merge; the tests of 2.8 | honeyglass/actions | done: 5f57c22, on f1ed5b7; review 0 high, 1 medium, 4 low; 804 tests; the 105 unchanged at 41 waits |
 | 12 | The first page of rulesets in `organization/ci/setup.ts:44`, refused when full as the configuration list is; TODO #11's progress; the copy of this plan in `plannings/`; `automation.md` stays outside the repository, as it names private repositories | honeyglass/actions | at the end, after the decisions |
 
-The state on 2026-12-11: 11c, 11d, 2b and 11a are done (11a on main as b62da88, CI green); 11b
-is building on 11a's core. Each package rebuilds `dist/` for its own sources; after a rebase,
-`dist/` is rebuilt, as `pnpm test` compares it with a fresh build.
+The state on 2026-12-11: 11c, 11d, 2b, 11a, 11e and 11b are done (11a on main as b62da88, CI green;
+11e as 5f57c22; 11b as f4adf17). The next step is the rollout (packages 6 to 8). Each package
+rebuilds `dist/` for its own sources; after a rebase, `dist/` is rebuilt, as `pnpm test` compares it
+with a fresh build.
 
 The rollout: once 2b, 11a, 11b and 11d are on main with green CI, one commit X of
-honeyglass/actions, and each repository moves its pins to X once, in one commit with its
+honeyglass/actions for all pins, f4adf17 unless a later commit changes the actions, and each
+repository moves its pins to X once, in one commit with its
 SECURITY.md: the pins of `check`, `merge`, `find-reruns` and `rerun`; the new file
 `.github/workflows/dependabot-rerun-state.yml` with the pin of `rerun-state`; the merge bullet (2.6
 and the registry reads of 2.7); the `permissions` bullet (the `rerun-state` job and its
