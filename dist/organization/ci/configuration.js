@@ -27,9 +27,10 @@ const NAME = 'dependabot: alerts and security updates';
 const NOT_SET = 'not_set';
 /**
  * Dependabot alerts and security updates, with the dependency graph they read, enabled and
- * enforced; GitHub Advanced Security disabled; every other feature not set. GitHub's docs do not say
- * what an update does with a field it leaves out, so the body names every feature, and a run
- * restores one changed by hand.
+ * enforced; GitHub Advanced Security disabled; every other feature not set, but Code Security and
+ * Secret Protection, which GitHub takes only without Advanced Security and which the body does not
+ * name. GitHub's docs do not say what an update does with a field it leaves out, so the body names
+ * every other feature, and a run restores one changed by hand; it restores neither of the two.
  */
 const CONFIGURATION = {
     name: NAME,
@@ -37,16 +38,17 @@ const CONFIGURATION = {
     dependency_graph: 'enabled',
     dependabot_alerts: 'enabled',
     dependabot_security_updates: 'enabled',
-    // It knows no not set; disabled is the value GitHub creates it with. GitHub's docs do not say
-    // how it combines with code_security and secret_protection, sent as not set below.
+    // It knows no not set; disabled is the value GitHub creates it with. GitHub takes it or the
+    // fields code_security and secret_protection, never both: "If code_security or secret_protection
+    // are specified, then advanced_security should not be.", GitHub's 400 to one run. GitHub's
+    // description calls the two fields the preferred way, but setup sends this one, as GitHub's
+    // answer holds it and the read-back sees it; GitHub's answer holds neither of the two.
     advanced_security: 'disabled',
     dependency_graph_autosubmit_action: NOT_SET,
     dependabot_reachability: NOT_SET,
     dependabot_delegated_alert_dismissal: NOT_SET,
-    code_security: NOT_SET,
     code_scanning_default_setup: NOT_SET,
     code_scanning_delegated_alert_dismissal: NOT_SET,
-    secret_protection: NOT_SET,
     secret_scanning: NOT_SET,
     secret_scanning_push_protection: NOT_SET,
     secret_scanning_delegated_bypass: NOT_SET,
@@ -81,15 +83,6 @@ const REQUIRED = new Set([
 // with such a sentence (https://docs.github.com/en/rest/code-security/configurations).
 const ONLY_WITH_ACCESS = new Set([
     'dependabot_reachability',
-]);
-// The fields GitHub takes in a configuration's request body but returns for no organization:
-// a definition, the fields of the request bodies that the answer schema code-security-configuration
-// of GitHub's OpenAPI description lacks (https://docs.github.com/en/rest/code-security/configurations).
-// Whether GitHub shows them cannot decide, so setup always sends them, and the read-back compares
-// nothing of them.
-const WRITE_ONLY = new Set([
-    'code_security',
-    'secret_protection',
 ]);
 // What to do when GitHub refuses the configuration's request: its answer in the cause names the
 // reason, such as a feature the organization does not have, as one run's 422 named reachability.
@@ -144,7 +137,7 @@ export const setUpConfiguration = async (api, organization, written) => {
     const [recommended] = globals;
     if (globals.length !== 1 || recommended === undefined)
         return { ...recommendedRefusal(api.step, globals), state: stateOf(written) };
-    const hidden = Object.keys(CONFIGURATION).filter(field => !WRITE_ONLY.has(field) && !Object.hasOwn(recommended, field));
+    const hidden = Object.keys(CONFIGURATION).filter(field => !Object.hasOwn(recommended, field));
     // A hidden field passes only when GitHub returns it only with access; setup then leaves it out.
     const refused = hidden.filter(field => !ONLY_WITH_ACCESS.has(field));
     if (refused.length > 0)
@@ -162,8 +155,7 @@ export const setUpConfiguration = async (api, organization, written) => {
     const held = await requested(api, 'GET', `${path}/${id}`, HeldSchema.extend({ id: z.literal(id) }));
     if (isRefusal(held))
         return { ...held, state: stateOf([...written, line]) };
-    // GitHub returns no write-only field, so the read-back compares none of them.
-    const sent = Object.entries(body).filter(([field]) => !WRITE_ONLY.has(field));
+    const sent = Object.entries(body);
     const missing = sent
         .filter(([field]) => held[field] === undefined && !REQUIRED.has(field))
         .map(([field]) => field);

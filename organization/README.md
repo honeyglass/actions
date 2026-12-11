@@ -78,7 +78,7 @@ Dependabot opens a pull request with the fixed version.
 | Dependabot alerts | enabled | GitHub reports a known vulnerability in a dependency. |
 | Dependabot security updates | enabled | Dependabot opens the pull request with the fix at once, outside the weekly schedule. |
 | GitHub Advanced Security (`advanced_security`) | disabled | It takes no not set; disabled is the value GitHub creates it with, so a run restores it as it restores the rows above. |
-| Every other feature that takes not set | not set | Each stays as GitHub sets it in a new repository. |
+| Every other feature that takes not set, Code Security and Secret Protection aside (below) | not set | Each stays as GitHub sets it in a new repository. |
 | Enforcement | enforced | A repository's owner cannot switch off the first three; an organization admin or security manager changes the configuration. |
 
 `setup` sends every feature of the table but one: reachability analysis (`dependabot_reachability`),
@@ -95,13 +95,14 @@ the configuration's request, its answer stands in the refusal's `Cause`, and the
 sends the reader there: a feature GitHub names is decided in `CONFIGURATION`, a missing right is the
 token's.
 
-`setup` sends Code Security (`code_security`) and Secret Protection (`secret_protection`), GitHub's
-paid products, as not set beside Advanced Security disabled. GitHub's answers hold neither field
-for any organization, so the read-back compares neither. GitHub's REST docs do not say how GitHub
-combines the three, and enforcement covers only features the configuration enables or disables. So
-whether a new repository's owner can turn on Code Security or Secret Protection is not verified; a
-repository created after a run of `setup` shows it. Where the owner cannot, the person detaches the
-configuration from that repository first.
+`setup` sends neither Code Security (`code_security`) nor Secret Protection (`secret_protection`),
+GitHub's paid products: GitHub takes them or Advanced Security, never both ("If code_security or
+secret_protection are specified, then advanced_security should not be.", GitHub's 400 to one run).
+GitHub's REST docs say Advanced Security `enabled` "will enable both" and call the two fields the
+preferred way; `setup` keeps Advanced Security, as GitHub's answer holds it and the read-back sees
+it, while it holds neither of the two. What a new repository then holds for the two products, and
+whether its owner can turn either on, is not verified; a repository created after a run of `setup`
+shows it. Where the owner cannot, the person detaches the configuration from that repository first.
 
 `setup` attaches the configuration to no repository. GitHub attaches it to each repository created
 after it became the default, and a run's update reaches every repository attached to it. GitHub's
@@ -111,8 +112,7 @@ own configuration "GitHub recommended" stays as it is. The browser shows both un
 `setup` reads back the configuration GitHub holds after its write: a field with another value than
 it sent, or one of the first four rows or the enforcement left out, stops it before the
 configuration becomes the default. "GitHub answers no …" at the end of its line names fields it
-sent as not set that GitHub's answer leaves out, so their value is unchecked; Code Security and
-Secret Protection, which no answer holds, it does not name.
+sent as not set that GitHub's answer leaves out, so their value is unchecked.
 
 > [!WARNING]
 > The configuration is enforced: a new repository that should run without alerts or security

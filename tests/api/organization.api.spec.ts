@@ -178,10 +178,8 @@ const CONFIGURATION = {
   dependency_graph_autosubmit_action: 'not_set',
   dependabot_reachability: 'not_set',
   dependabot_delegated_alert_dismissal: 'not_set',
-  code_security: 'not_set',
   code_scanning_default_setup: 'not_set',
   code_scanning_delegated_alert_dismissal: 'not_set',
-  secret_protection: 'not_set',
   secret_scanning: 'not_set',
   secret_scanning_push_protection: 'not_set',
   secret_scanning_delegated_bypass: 'not_set',
@@ -195,16 +193,13 @@ const CONFIGURATION = {
   enforcement: 'enforced',
 };
 
-// The body setup sends to this organization: every field but dependabot_reachability, which GitHub
-// returns only to an organization with access to reachability analysis.
+// The body setup sends to this organization, and the fields GitHub's answer holds of it: every
+// field but dependabot_reachability, which GitHub returns only to an organization with access to
+// reachability analysis.
 const { dependabot_reachability: _reachability, ...SENT } = CONFIGURATION;
 
-// The fields GitHub's answer holds of the configuration: its schema has no code_security and no
-// secret_protection, and dependabot_reachability only with access.
-const { code_security: _code, secret_protection: _secret, ...ANSWERED } = SENT;
-
 // GitHub recommended, GitHub's configuration, which every organization lists, as the organization's
-// list held it on 2026-12-11: without the three fields.
+// list held it on 2026-12-11: without dependabot_reachability, code_security and secret_protection.
 const RECOMMENDED = {
   id: 17,
   target_type: 'global',
@@ -237,7 +232,7 @@ const RECOMMENDED = {
 // The organization's own configuration of the name, as GitHub answers it, with the fields setup
 // sends that its answer holds.
 const listed = (id: number, fields: Record<string, unknown> = {}) => ({
-  ...ANSWERED,
+  ...SENT,
   id,
   target_type: 'organization',
   url: `https://api.github.com${CONFIGURATIONS}/${id}`,
@@ -1157,9 +1152,20 @@ describe('setup', () => {
     );
   });
 
-  // GitHub's refusals of the configuration's write: a field it does not take, and a token that may
-  // read the list but not write.
+  // GitHub's refusals of the configuration's write: a field it does not take, two fields it does not
+  // take together, and a token that may read the list but not write.
   const writeRefusals: [string, Answer][] = [
+    [
+      'two fields of the configuration together',
+      {
+        status: 400,
+        body: {
+          message:
+            'If code_security or secret_protection are specified, then advanced_security should not be.',
+          status: '400',
+        },
+      },
+    ],
     [
       'a field of the configuration',
       {
