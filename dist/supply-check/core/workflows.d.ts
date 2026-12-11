@@ -10,6 +10,19 @@ export declare const WORKFLOWS: {
     readonly private: readonly ["dependabot-auto-merge.yml", "dependabot-rerun.yml"];
 };
 /**
+ * The workflow template that alone may run each action of dependabot-auto-merge, by the action's
+ * folder: the file in .github/workflows/ of the repository the job runs in. An allow-list, which
+ * the program and the three scripts each hold to; a test keeps each file the workflow template
+ * that uses the action.
+ */
+export declare const ACTION_WORKFLOWS: {
+    readonly check: "dependabot-auto-merge.yml";
+    readonly merge: "dependabot-auto-merge.yml";
+    readonly 'find-reruns': "dependabot-rerun.yml";
+    readonly rerun: "dependabot-rerun.yml";
+    readonly 'rerun-active': "dependabot-rerun-active.yml";
+};
+/**
  * Whether GitHub runs the path as a workflow, as far as the check reads it: a file directly in
  * .github/workflows/ whose name, lower-cased, ends in .yml or .yaml, as GitHub runs both.
  *

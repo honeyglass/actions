@@ -37,10 +37,13 @@ runs:
       run: |
         corepack enable
         pnpm install --frozen-lockfile --prod --ignore-scripts --ignore-pnpmfile
+    # WORKFLOW_REF comes from the context here, so no caller sets it; the program refuses any
+    # workflow but .github/workflows/dependabot-auto-merge.yml of this repository.
     - id: verdict
       shell: bash
       env:
         GITHUB_TOKEN: ${{ github.token }}
+        WORKFLOW_REF: ${{ github.workflow_ref }}
       run: node "$GITHUB_ACTION_PATH/../../dist/dependabot-auto-merge/ci/index.js" check
     # Reads the head commit's check runs, which the caller grants as checks: read.
     - id: checks
@@ -48,4 +51,5 @@ runs:
       shell: bash
       env:
         GITHUB_TOKEN: ${{ github.token }}
+        WORKFLOW_REF: ${{ github.workflow_ref }}
       run: node "$GITHUB_ACTION_PATH/../../dist/dependabot-auto-merge/ci/index.js" wait

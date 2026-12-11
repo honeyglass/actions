@@ -20,6 +20,9 @@
  * writes the ruleset 'main: required checks', one line. The organization's rulesets come from the
  * program organization.
  *
+ * `check`, `wait` and `find-reruns` run only from the workflow template of their action, as
+ * WORKFLOW_REF, which each action passes from github.workflow_ref, names it.
+ *
  * Any other argument list, a repository that is no owner/name and an API URL that is neither
  * GitHub's nor this machine's are refused. A registry that is neither registry.npmjs.org nor this
  * machine's is refused when `check` reads the registry, which it does only for a pull request
@@ -33,6 +36,7 @@ import { $try, isRefusal, parseJson, quoted } from '@honeyglass/utils/ts';
 import { setUp } from "../../organization/ci/setup.js";
 import { fenced } from "../../supply-check/ci/fence.js";
 import { OWNER_NAME } from "../../supply-check/core/grammar.js";
+import { ACTION_WORKFLOWS } from "../../supply-check/core/workflows.js";
 import { rulesetsOf } from "../core/rulesets.js";
 import { checked } from "./check.js";
 import { found } from "./find.js";
@@ -124,6 +128,9 @@ const findLines = async (api, env) => {
     const outputPath = env['GITHUB_OUTPUT'] ?? '';
     if (OWNER_NAME.test(repository) === false || outputPath === '')
         return scheduleRefusal();
+    const refused = workflowRefRefusal('find-reruns', repository, env);
+    if (refused !== undefined)
+        return refused;
     const reruns = await found(api, repository, Date.now());
     if (isRefusal(reruns))
         return reruns;
@@ -149,6 +156,9 @@ const jobOf = async (env) => {
     const isJob = OWNER_NAME.test(repository) && eventPath !== '' && outputPath !== '';
     if (isJob === false)
         return jobRefusal();
+    const refused = workflowRefRefusal('check', repository, env);
+    if (refused !== undefined)
+        return refused;
     const { data: text, error } = await $try(readFile(eventPath, 'utf8'));
     if (error !== null)
         return eventRefusal(eventPath, error);
@@ -198,6 +208,22 @@ const usageRefusal = (args) => ({
     reason: `the arguments [${args.map(quoted).join(',')}] name no command`,
     next: `run ${USAGE}`,
 });
+// The caller's to fix, or undefined: WORKFLOW_REF, which the action passes from
+// github.workflow_ref, must name the workflow template that alone may run `action`, in the
+// repository the job runs in, at any ref; another file, another repository or none is refused.
+const workflowRefRefusal = (action, repository, env) => {
+    const file = ACTION_WORKFLOWS[action];
+    const workflowRef = env['WORKFLOW_REF'] ?? '';
+    if (workflowRef.startsWith(`${repository}/.github/workflows/${file}@`))
+        return undefined;
+    const named = workflowRef === '' ? 'no workflow' : `the workflow ${quoted(workflowRef)}`;
+    return {
+        kind: 'fix',
+        step: STEP,
+        reason: `${named} runs the action dependabot-auto-merge/${action}, which only .github/workflows/${file} of ${repository} may run`,
+        next: `run dependabot-auto-merge/${action} from .github/workflows/${file} alone, the workflow template of dependabot-auto-merge's README`,
+    };
+};
 const jobRefusal = () => ({
     kind: 'fix',
     step: STEP,

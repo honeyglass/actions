@@ -26,11 +26,13 @@ runs:
   steps:
     # The values reach the script as variables, never as text inside it, so no value runs as code.
     # The job's token re-runs, which the caller grants as actions: write, and lists the open pull
-    # requests, which it grants as pull-requests: read.
+    # requests, which it grants as pull-requests: read. WORKFLOW_REF comes from the context here, so
+    # no caller sets it; the script refuses any workflow but .github/workflows/dependabot-rerun.yml.
     - shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
         REPOSITORY: ${{ github.repository }}
+        WORKFLOW_REF: ${{ github.workflow_ref }}
         RERUN: ${{ inputs.rerun }}
         RERUN_FAILED_JOBS: ${{ inputs.rerun-failed-jobs }}
       run: bash "$GITHUB_ACTION_PATH/rerun.sh"

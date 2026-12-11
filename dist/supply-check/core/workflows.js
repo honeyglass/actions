@@ -3,6 +3,7 @@
  * visibility, at the one commit they pin.
  *
  * WORKFLOWS: the file names of the workflow templates of each visibility.
+ * ACTION_WORKFLOWS: the workflow template that alone may run each action of dependabot-auto-merge.
  * isWorkflowFile: whether GitHub runs a path as a workflow, as far as the check reads it.
  * workflowHits: the hits of the workflow files, or why GitHub left them unchecked.
  *
@@ -12,7 +13,8 @@
  * or .../private/ of honeyglass/actions, by the visibility GitHub names for the repository, byte
  * for byte, with every pin one commit that GitHub places on honeyglass/actions' main, at which the
  * workflow templates are read. A file that runs the actions without naming them, through an action
- * of the repository or a reusable workflow, is not seen here.
+ * of the repository or a reusable workflow, is not seen here; the actions themselves refuse to run
+ * from any workflow but the one ACTION_WORKFLOWS names, which this check holds to its template.
  *
  * @example const hits = await workflowHits(files, process.env.GITHUB_REPOSITORY, github);
  */
@@ -30,6 +32,19 @@ import { isList, isMap } from "./values.js";
 export const WORKFLOWS = {
     public: ['dependabot-auto-merge.yml', 'dependabot-rerun-active.yml', 'dependabot-rerun.yml'],
     private: ['dependabot-auto-merge.yml', 'dependabot-rerun.yml'],
+};
+/**
+ * The workflow template that alone may run each action of dependabot-auto-merge, by the action's
+ * folder: the file in .github/workflows/ of the repository the job runs in. An allow-list, which
+ * the program and the three scripts each hold to; a test keeps each file the workflow template
+ * that uses the action.
+ */
+export const ACTION_WORKFLOWS = {
+    check: 'dependabot-auto-merge.yml',
+    merge: 'dependabot-auto-merge.yml',
+    'find-reruns': 'dependabot-rerun.yml',
+    rerun: 'dependabot-rerun.yml',
+    'rerun-active': 'dependabot-rerun-active.yml',
 };
 const STEP = 'supply check';
 // The folder GitHub runs workflows from; a file in a folder below it is never run.

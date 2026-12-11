@@ -122,6 +122,22 @@ A workflow Dependabot starts sees only Dependabot secrets, so the merge app's cl
 `DEPENDABOT_AUTO_MERGE_CLIENT_ID` and `DEPENDABOT_AUTO_MERGE_PRIVATE_KEY`, are Dependabot secrets
 of the organization.
 
+Each action runs only from its workflow template in the repository the job runs in, as
+`github.workflow_ref` names the workflow: `check` and `merge` from
+`.github/workflows/dependabot-auto-merge.yml`, `find-reruns` and `rerun` from
+`dependabot-rerun.yml`, `rerun-active` from `dependabot-rerun-active.yml`. Its `action.yml`
+passes the value from the context, which no caller sets, and its program or script refuses any
+other workflow before any request. A workflow that runs an action through an action of the
+repository or a reusable workflow names another file and is refused, and the supply check holds a
+file under a workflow template's name to that workflow template, so only a workflow template runs
+these actions. In `merge` the app's token is made before the script refuses; it stays inside the
+action and is revoked when the job ends.
+
+> [!WARNING]
+> The merge app's key is a Dependabot secret of the organization. Any workflow file that a
+> Dependabot event starts can read it and use it without any action of honeyglass/actions, and
+> neither the supply check nor the actions see such a use.
+
 ## The rerun workflow
 
 A security update comes at once, with the first version that fixes the alert, however young. CI's

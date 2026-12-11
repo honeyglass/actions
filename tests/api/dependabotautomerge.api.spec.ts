@@ -41,6 +41,9 @@ const scratch = mkdtempSync(join(tmpdir(), 'dependabot-auto-merge.'));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
 const REPOSITORY = 'honeyglass/oriko';
+// The workflow template that runs the check and the merge, as github.workflow_ref names it on a
+// pull request.
+const CHECK_WORKFLOW_REF = `${REPOSITORY}/.github/workflows/dependabot-auto-merge.yml@refs/pull/10/merge`;
 const HEAD = 'a'.repeat(40);
 const PARENT = 'c'.repeat(40);
 const BRANCH = 'dependabot/npm_and_yarn/all-dependencies-66caca9684';
@@ -313,6 +316,7 @@ const run = async (args: string[], env: Record<string, string | undefined> = {})
       GITHUB_API_URL: apiUrl,
       GITHUB_TOKEN: 'test-token',
       GITHUB_REPOSITORY: REPOSITORY,
+      WORKFLOW_REF: CHECK_WORKFLOW_REF,
       GITHUB_OUTPUT: outputPath,
       npm_config_registry: registryUrl,
       ...env,
@@ -660,6 +664,46 @@ describe('check', () => {
     assert.equal(result.status, 2);
     assert.deepEqual(refusalOf(result.stderr), { kind: 'fix', step: STEP });
   });
+
+  // The workflow that runs check or wait, as github.workflow_ref names it: only the workflow
+  // template dependabot-auto-merge.yml of this repository passes, at any ref.
+  const otherWorkflows: [string, string | undefined][] = [
+    [
+      'a CI workflow, which runs the action through an action of the repository',
+      `${REPOSITORY}/.github/workflows/ci.yml@refs/pull/10/merge`,
+    ],
+    [
+      'a .yaml twin of the workflow template',
+      `${REPOSITORY}/.github/workflows/dependabot-auto-merge.yaml@refs/pull/10/merge`,
+    ],
+    [
+      "a workflow whose name starts with the workflow template's",
+      `${REPOSITORY}/.github/workflows/dependabot-auto-merge.yml.yml@refs/pull/10/merge`,
+    ],
+    [
+      "the workflow template's name in other letter case",
+      `${REPOSITORY}/.github/workflows/Dependabot-Auto-Merge.yml@refs/pull/10/merge`,
+    ],
+    [
+      'the workflow template of the rerun workflow',
+      `${REPOSITORY}/.github/workflows/dependabot-rerun.yml@refs/heads/main`,
+    ],
+    [
+      'the workflow template of another repository, which calls a reusable workflow here',
+      `octo-org/oriko/.github/workflows/dependabot-auto-merge.yml@refs/heads/main`,
+    ],
+    ['no workflow', undefined],
+  ];
+  for (const [name, workflowRef] of otherWorkflows)
+    for (const command of ['check', 'wait'])
+      test(`refuses ${command} from ${name}, before any request`, async () => {
+        const env = { GITHUB_EVENT_PATH: eventFile(), WORKFLOW_REF: workflowRef };
+        const result = await run([command], env);
+        assert.equal(result.status, 2);
+        assert.deepEqual(refusalOf(result.stderr), { kind: 'fix', step: STEP });
+        assert.match(result.stderr, /only \.github\/workflows\/dependabot-auto-merge\.yml of/);
+        assert.deepEqual(requests, []);
+      });
 
   for (const repository of ['honeyglass/..', 'honeyglass/.'])
     test(`refuses a job whose repository is named ${repository.slice(11)}, before any request`, async () => {
@@ -4259,6 +4303,7 @@ describe('merge.sh', () => {
         GH_LOG: log,
         GH_TOKEN: 'app-token',
         REPOSITORY,
+        WORKFLOW_REF: CHECK_WORKFLOW_REF,
         NUMBER: '10',
         HEAD,
         BRANCH,
@@ -4315,6 +4360,23 @@ describe('merge.sh', () => {
     ['a repository that is no owner/name', { REPOSITORY: 'oriko' }],
     ['a repository named ..', { REPOSITORY: 'honeyglass/..' }],
     ['a repository named .', { REPOSITORY: 'honeyglass/.' }],
+    [
+      'a CI workflow that runs the action',
+      { WORKFLOW_REF: `${REPOSITORY}/.github/workflows/ci.yml@refs/pull/10/merge` },
+    ],
+    [
+      'the workflow template of another repository',
+      {
+        WORKFLOW_REF: `octo-org/oriko/.github/workflows/dependabot-auto-merge.yml@refs/heads/main`,
+      },
+    ],
+    [
+      "a workflow whose name starts with the workflow template's",
+      {
+        WORKFLOW_REF: `${REPOSITORY}/.github/workflows/dependabot-auto-merge.yml.yml@refs/pull/1/merge`,
+      },
+    ],
+    ['no workflow', { WORKFLOW_REF: '' }],
     ['a branch that climbs out of refs/heads', { BRANCH: 'dependabot/../main' }],
     ['a branch with a space', { BRANCH: 'dependabot/x y' }],
   ];

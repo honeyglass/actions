@@ -13,22 +13,33 @@
 #   Both stop before any request. Only the state active passes; every other state, an answer
 #   without one and a request GitHub refuses fail, naming what turns the workflow on again. The
 #   state is gh's output alone, its --jq keeping the one field, and gh's notices on stderr never
-#   join it. On a refused request gh's answer is only shown, never run or compared.
+#   join it. On a refused request gh's answer is only shown, never run or compared. Only the
+#   workflow template .github/workflows/dependabot-rerun-active.yml of the repository runs it, as
+#   WORKFLOW_REF names it.
 #
 #   Exit 0 when active, 1 in a private repository, for any other state or when GitHub refused, 2
-#   for a value of the wrong form.
+#   for a value of the wrong form or another workflow.
 set -euo pipefail
 
 # @description the state of the rerun workflow, which must be active, in a public repository
 # @stdout that the workflow is active
 # @stderr the state, or gh's answer when GitHub refused, with the steps that turn it on; in a
 #   private repository the file to delete
-# @exitcode 0 active, 1 private, any other state or refused, 2 a value of the wrong form
+# @exitcode 0 active, 1 private, any other state or refused, 2 a value of the wrong form or another
+#   workflow
 rerun_active__main() {
   # A repository's name holds a character beside dots, as a name of dots alone is a path step that
   # climbs in the request's path.
   if ! [[ "${REPOSITORY:-}" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]*[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]]; then
     printf 'dependabot auto-merge: REPOSITORY has the wrong form; no workflow was read\n' >&2
+    return 2
+  fi
+  # WORKFLOW_REF, which action.yml passes from github.workflow_ref, must name the workflow
+  # template that alone runs this action, in the repository the job runs in, at any ref.
+  local own='dependabot-rerun-active.yml'
+  if [[ "${WORKFLOW_REF:-}" != "$REPOSITORY/.github/workflows/$own@"* ]]; then
+    printf 'dependabot auto-merge: only .github/workflows/%s of %s runs the rerun-active action; no workflow was read\n' \
+      "$own" "$REPOSITORY" >&2
     return 2
   fi
   if [[ "${PRIVATE:-}" == true ]]; then

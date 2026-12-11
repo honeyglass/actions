@@ -124,6 +124,16 @@ and its README lists them with the steps only the person does in the browser.
   and gets no re-run until its files fit. GitHub can keep a record `active` for a file the default
   branch no longer holds, so `find` does not see a file deleted from the default branch; the
   supply check sees it at the next push.
+- **Only a workflow template runs an action of dependabot-auto-merge.** Each of the five actions
+  refuses to run, before any request, unless `github.workflow_ref`, which its `action.yml` passes
+  from the context so that no caller sets it, names the one workflow template that uses it, in the
+  repository the job runs in: `check` and `merge` `dependabot-auto-merge.yml`, `find-reruns` and
+  `rerun` `dependabot-rerun.yml`, `rerun-active` `dependabot-rerun-active.yml`. So a workflow
+  that runs an action through an action of the repository, a reusable workflow or under any other
+  name is refused, and the supply check holds a file under such a name to its workflow template.
+  This does not hold the merge app's key: the key is a Dependabot secret of the organization, and
+  any workflow file that a Dependabot event starts can read it and use it without any action of
+  honeyglass/actions; neither the supply check nor the actions see such a use.
 - **Dependabot moves the pins forward weekly, within their major version.** A pin nobody
   updates rots, and a rotten pin is an action that no longer gets its fixes. `ignore` in
   `.github/dependabot.yml` keeps the version updates of actions and packages from proposing a

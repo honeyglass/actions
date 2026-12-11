@@ -16,10 +16,13 @@ runs:
   steps:
     # The values reach the script as variables, never as text inside it, so no value runs as code.
     # The job's token reads a public repository's workflow holding Metadata: read alone. PRIVATE is
-    # the visibility the pull request event names; only false goes on to the request.
+    # the visibility the pull request event names; only false goes on to the request. WORKFLOW_REF
+    # comes from the context here, so no caller sets it; the script refuses any workflow but
+    # .github/workflows/dependabot-rerun-active.yml.
     - shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
         REPOSITORY: ${{ github.repository }}
+        WORKFLOW_REF: ${{ github.workflow_ref }}
         PRIVATE: ${{ github.event.repository.private }}
       run: bash "$GITHUB_ACTION_PATH/rerun-active.sh"

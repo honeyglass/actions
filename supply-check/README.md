@@ -39,7 +39,9 @@ passes without a read; one with them costs six reads of GitHub's API in a public
 in a private one, each read at most 10 MiB within 30 seconds.
 
 The check sees a file by its name and by what it names. A workflow that runs the actions without
-naming them, through an action of the repository or a reusable workflow, passes it.
+naming them, through an action of the repository or a reusable workflow, passes it; the actions
+themselves refuse to run from any workflow but their workflow template, as
+[dependabot-auto-merge's README](../dependabot-auto-merge/README.md#as-an-action) says.
 
 > [!WARNING]
 > GitHub reads YAML anchors and aliases in a workflow, and may read an explicit tag otherwise than

@@ -15,16 +15,20 @@
 #   One run that fails this leaves every run as it is. Once each run passed, a re-run GitHub
 #   refuses holds back no other: every one is asked for.
 #
+#   Only the workflow template .github/workflows/dependabot-rerun.yml of the repository runs it, as
+#   WORKFLOW_REF names it.
+#
 #   Exit 0 once re-run, 1 when GitHub refused a request or a run is not a Dependabot pull
-#   request's, 2 for a value of the wrong form.
+#   request's, 2 for a value of the wrong form or another workflow.
 set -euo pipefail
 
-# @description The checks of every run, then every re-run; a value of the wrong form stops before
-#   any request.
+# @description The checks of every run, then every re-run; a value of the wrong form or another
+#   workflow stops before any request.
 # @stderr the runs GitHub refused to re-run
-# @exitcode 0 re-run, 1 refused, 2 a value of the wrong form
+# @exitcode 0 re-run, 1 refused, 2 a value of the wrong form or another workflow
 rerun__main() {
   rerun__inputs_valid || return 2
+  rerun__workflow_allowed || return 2
   [[ -n "${RERUN:-}${RERUN_FAILED_JOBS:-}" ]] || return 0
   local id='' refused='' heads=''
   heads="$(rerun__heads)" || return 1
@@ -69,6 +73,18 @@ rerun__inputs_valid() {
       return 1
     fi
   done
+}
+
+# @description whether WORKFLOW_REF, which action.yml passes from github.workflow_ref, names the
+#   workflow template that alone runs this action, in the repository the job runs in, at any ref
+# @stderr the file that may run the action
+rerun__workflow_allowed() {
+  local file='dependabot-rerun.yml'
+  if [[ "${WORKFLOW_REF:-}" != "$REPOSITORY/.github/workflows/$file@"* ]]; then
+    printf 'dependabot auto-merge: only .github/workflows/%s of %s runs the rerun action; nothing was re-run\n' \
+      "$file" "$REPOSITORY" >&2
+    return 1
+  fi
 }
 
 # @description the head commit of each open pull request dependabot[bot] opened against the

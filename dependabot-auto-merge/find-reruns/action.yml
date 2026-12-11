@@ -46,9 +46,11 @@ runs:
         pnpm install --frozen-lockfile --prod --ignore-scripts --ignore-pnpmfile
     # Reads the visibility, the Dependabot workflows, the open pull requests and their runs: in a
     # public repository with Metadata: read alone, in a private one with pull-requests: read and
-    # actions: read, which the caller grants.
+    # actions: read, which the caller grants. WORKFLOW_REF comes from the context here, so no
+    # caller sets it; the program refuses any workflow but .github/workflows/dependabot-rerun.yml.
     - id: find
       shell: bash
       env:
         GITHUB_TOKEN: ${{ github.token }}
+        WORKFLOW_REF: ${{ github.workflow_ref }}
       run: node "$GITHUB_ACTION_PATH/../../dist/dependabot-auto-merge/ci/index.js" find-reruns

@@ -21,7 +21,8 @@ import { rerunsOf } from '@honeyglass/actions/dependabot-auto-merge';
 import type { PullRequest, WorkflowRun } from '@honeyglass/actions/dependabot-auto-merge';
 import { readRefusal } from '@honeyglass/utils/ts';
 import { z } from 'zod';
-import { WORKFLOWS } from '../../dist/supply-check/core/workflows.js';
+import { parse } from 'yaml';
+import { ACTION_WORKFLOWS, WORKFLOWS } from '../../dist/supply-check/core/workflows.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const MANIFEST = z
@@ -32,6 +33,10 @@ const scratch = mkdtempSync(join(tmpdir(), 'dependabot-rerun.'));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
 const REPOSITORY = 'honeyglass/oriko';
+// The workflow templates that run find-reruns and rerun, and rerun-active, as github.workflow_ref
+// names them on the scheduled event and on a pull request.
+const RERUN_WORKFLOW_REF = `${REPOSITORY}/.github/workflows/dependabot-rerun.yml@refs/heads/main`;
+const RERUN_ACTIVE_WORKFLOW_REF = `${REPOSITORY}/.github/workflows/dependabot-rerun-active.yml@refs/pull/10/merge`;
 const DEPENDABOT = 'dependabot[bot]';
 const HEAD = 'a'.repeat(40);
 const OTHER_HEAD = 'b'.repeat(40);
@@ -448,6 +453,7 @@ const findReruns = async (env: Record<string, string> = {}, args: string[] = [])
       GITHUB_API_URL: apiUrl,
       GITHUB_TOKEN: 'test-token',
       GITHUB_REPOSITORY: REPOSITORY,
+      WORKFLOW_REF: RERUN_WORKFLOW_REF,
       GITHUB_OUTPUT: outputPath,
       ...env,
     },
@@ -890,6 +896,22 @@ describe('find-reruns', () => {
     ['a repository named ..', { GITHUB_REPOSITORY: 'honeyglass/..' }, []],
     ['a repository named .', { GITHUB_REPOSITORY: 'honeyglass/.' }, []],
     ['an argument after the command', {}, ['--all']],
+    [
+      'a run from a CI workflow, which runs the action through an action of the repository',
+      { WORKFLOW_REF: `${REPOSITORY}/.github/workflows/ci.yml@refs/heads/main` },
+      [],
+    ],
+    [
+      'a run from the workflow template of the check',
+      { WORKFLOW_REF: `${REPOSITORY}/.github/workflows/dependabot-auto-merge.yml@refs/heads/main` },
+      [],
+    ],
+    [
+      'a run from the workflow template of another repository',
+      { WORKFLOW_REF: `octo-org/oriko/.github/workflows/dependabot-rerun.yml@refs/heads/main` },
+      [],
+    ],
+    ['a run from no workflow', { WORKFLOW_REF: '' }, []],
   ];
   for (const [name, env, args] of misplaced)
     test(`refuses ${name} before any request`, async () => {
@@ -986,6 +1008,7 @@ describe('rerun.sh', () => {
         GH_PULLS: pages([openPullRequest()]),
         GH_RUN: JSON.stringify(shownRun()),
         REPOSITORY,
+        WORKFLOW_REF: RERUN_WORKFLOW_REF,
         RERUN: '2',
         RERUN_FAILED_JOBS: '48622379369 5',
         ...env,
@@ -1057,6 +1080,15 @@ describe('rerun.sh', () => {
     ['a repository that is no owner/name', { REPOSITORY: 'oriko' }],
     ['a repository named ..', { REPOSITORY: 'honeyglass/..' }],
     ['a repository named .', { REPOSITORY: 'honeyglass/.' }],
+    [
+      'a CI workflow that runs the action',
+      { WORKFLOW_REF: `${REPOSITORY}/.github/workflows/ci.yml@refs/heads/main` },
+    ],
+    [
+      'the workflow template of the check',
+      { WORKFLOW_REF: `${REPOSITORY}/.github/workflows/dependabot-auto-merge.yml@refs/heads/main` },
+    ],
+    ['no workflow', { WORKFLOW_REF: '' }],
   ];
   for (const [name, env] of malformed)
     test(`stops before any request for ${name}`, () => {
@@ -1221,6 +1253,7 @@ describe('rerun-active.sh', () => {
         GH_WORKFLOW: JSON.stringify(shownWorkflow('active')),
         PRIVATE: 'false',
         REPOSITORY,
+        WORKFLOW_REF: RERUN_ACTIVE_WORKFLOW_REF,
         ...env,
       },
     });
@@ -1244,7 +1277,11 @@ describe('rerun-active.sh', () => {
   });
 
   test("reads the workflow of a repository whose name starts with a dot, as an organization's .github", () => {
-    const result = rerunActiveSh({ REPOSITORY: 'octo-org/.github' });
+    const result = rerunActiveSh({
+      REPOSITORY: 'octo-org/.github',
+      WORKFLOW_REF:
+        'octo-org/.github/.github/workflows/dependabot-rerun-active.yml@refs/pull/1/merge',
+    });
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(result.calls, [
       'api repos/octo-org/.github/actions/workflows/dependabot-rerun.yml',
@@ -1367,6 +1404,17 @@ describe('rerun-active.sh', () => {
     ['a repository named ..', { REPOSITORY: 'honeyglass/..' }],
     ['a repository named .', { REPOSITORY: 'honeyglass/.' }],
     ['no repository', { REPOSITORY: '' }],
+    [
+      'a CI workflow that runs the action',
+      { WORKFLOW_REF: `${REPOSITORY}/.github/workflows/ci.yml@refs/pull/10/merge` },
+    ],
+    [
+      'the workflow template of another repository',
+      {
+        WORKFLOW_REF: `octo-org/oriko/.github/workflows/dependabot-rerun-active.yml@refs/heads/main`,
+      },
+    ],
+    ['no workflow', { WORKFLOW_REF: '' }],
     ['no visibility', { PRIVATE: '' }],
     ['a visibility in another letter case', { PRIVATE: 'TRUE' }],
     ['a visibility of another word', { PRIVATE: 'public' }],
@@ -1428,5 +1476,44 @@ describe('the workflow templates', () => {
         .filter(path => readme.includes(`](${path})`) === false),
     );
     assert.deepEqual(unlinked, []);
+  });
+
+  test('are each the one workflow that may run the actions it uses, as ACTION_WORKFLOWS names it', () => {
+    const used = VISIBILITIES.flatMap(visibility =>
+      namesIn(visibility).flatMap(name =>
+        [
+          ...readFileSync(join(FOLDERS, visibility, name), 'utf8').matchAll(
+            /honeyglass\/actions\/dependabot-auto-merge\/([a-z-]+)@/g,
+          ),
+        ].map(([, action = '']) => [action, name] as const),
+      ),
+    );
+    assert.deepEqual(Object.fromEntries(used), ACTION_WORKFLOWS);
+  });
+
+  test("pass github.workflow_ref into each step of an action that runs the action's program or script", () => {
+    const unpassed = Object.keys(ACTION_WORKFLOWS).flatMap(action => {
+      const manifest = z
+        .object({
+          runs: z.object({
+            steps: z.array(
+              z.object({
+                run: z.string().optional(),
+                env: z.record(z.string(), z.string()).optional(),
+              }),
+            ),
+          }),
+        })
+        .parse(
+          parse(readFileSync(join(ROOT, 'dependabot-auto-merge', action, 'action.yml'), 'utf8')),
+        );
+      const running = manifest.runs.steps.filter(({ run }) => /index\.js|\.sh"/.test(run ?? ''));
+      return running.length === 0
+        ? [`${action}: no step`]
+        : running
+            .filter(({ env }) => env?.['WORKFLOW_REF'] !== '${{ github.workflow_ref }}')
+            .map(({ run }) => `${action}: ${run ?? ''}`);
+    });
+    assert.deepEqual(unpassed, []);
   });
 });
