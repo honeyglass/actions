@@ -527,6 +527,57 @@ const assertHits = (answer: SupplyHit[] | Refusal, expected: Partial<SupplyHit>[
   assert.deepEqual(named, expected);
 };
 
+/**
+ * Asserts that the check's time on the files of a size grows less than quadratically with the
+ * size: on n times the size it takes less than n to the power 1.5 times as long, where a cost that
+ * grows with the size takes n times and one that grows with its square n²; for n = 16 that is 64,
+ * between 16 and 256.
+ *
+ * The time is the CPU time of the main thread, which leaves out the time other processes held the
+ * core and the work of V8's helper threads, and a ratio of two such times does not depend on how
+ * fast the machine is. On Linux that clock moves in steps of about 1 ms, more than a small input
+ * takes, so each time repeats the call until the clock passed 50 ms and counts the time per call:
+ * a step then moves it by 2 % at most. A clock that does not get there in 100000 calls, as one
+ * that reads nothing, fails with its own message. Each round times both sizes in turn and keeps
+ * each size's least time, as a pause only adds time; the first round below the bound passes, and
+ * a growth above it fails after five rounds.
+ */
+const assertSubquadratic = async (
+  filesOf: (size: number) => Record<string, string>,
+  small: number,
+  large: number,
+) => {
+  const timeOf = async (files: Record<string, string>) => {
+    const before = process.threadCpuUsage();
+    let calls = 0;
+    let spent = 0;
+    while (spent < 50_000 && calls < 100_000) {
+      await localHitsOf(files);
+      calls += 1;
+      const { user, system } = process.threadCpuUsage(before);
+      spent = user + system;
+    }
+    assert.ok(
+      spent >= 50_000,
+      `the main thread's CPU clock read ${spent} µs in ${calls} calls, short of 50000 µs, so it cannot time the check`,
+    );
+    return spent / calls;
+  };
+  const smallFiles = filesOf(small);
+  const largeFiles = filesOf(large);
+  const bound = (large / small) ** 1.5;
+  let smallTime = Infinity;
+  let largeTime = Infinity;
+  for (let round = 0; round < 5; round++) {
+    smallTime = Math.min(smallTime, await timeOf(smallFiles));
+    largeTime = Math.min(largeTime, await timeOf(largeFiles));
+    if (largeTime / smallTime < bound) return;
+  }
+  assert.fail(
+    `${large} took ${(largeTime / smallTime).toFixed(1)} times as long as ${small}, more than ${bound.toFixed(1)}`,
+  );
+};
+
 const passing: Omit<Row, 'hits'>[] = [
   { what: "lean-code's own lockfile, both documents", files: { 'pnpm-lock.yaml': OWN_LOCKFILE } },
   { what: "blog's lockfile of ranges", files: { 'pnpm-lock.yaml': BLOG_LOCKFILE } },
@@ -1972,9 +2023,9 @@ describe("the supply check without GitHub's API, as the commit tool and make-rep
     assert.deepEqual(await localHitsOf(RECORDED), []);
   });
 
-  // Each input took the check seconds or never returned before its fix and takes milliseconds
-  // now, so a bound of one second fails only for the old forms.
-  test('refuses 32000 distinct commits of honeyglass/utils at their fields within a second', async () => {
+  // Each input took the check seconds or never returned before its fix, as its cost grew with
+  // the square of its size or faster, and assertSubquadratic fails for such a cost.
+  test('refuses 32000 distinct commits of honeyglass/utils at their fields in less than quadratic time', async () => {
     const shas = Array.from({ length: 32_000 }, (_, i) => i.toString(16).padStart(40, '0'));
     // utils under its own name in each of the five fields a manifest pins from, so every pin is
     // bound and each file holds five; a file of its own per pin would cost the test runner's
@@ -1986,24 +2037,24 @@ describe("the supply check without GitHub's API, as the commit tool and make-rep
       'peerDependencies',
       'resolutions',
     ];
-    const files = Object.fromEntries(
-      Array.from({ length: shas.length / FIELDS.length }, (_, i) => [
-        `p/${i}/package.json`,
-        JSON.stringify(
-          Object.fromEntries(
-            FIELDS.map((field, f) => [
-              field,
-              { '@honeyglass/utils': `github:honeyglass/utils#${shas[i * FIELDS.length + f]}` },
-            ]),
+    // the first `count` of the commits
+    const filesOf = (count: number) =>
+      Object.fromEntries(
+        Array.from({ length: count / FIELDS.length }, (_, i) => [
+          `p/${i}/package.json`,
+          JSON.stringify(
+            Object.fromEntries(
+              FIELDS.map((field, f) => [
+                field,
+                { '@honeyglass/utils': `github:honeyglass/utils#${shas[i * FIELDS.length + f]}` },
+              ]),
+            ),
           ),
-        ),
-      ]),
-    );
+        ]),
+      );
     const reason =
       'one of 32000 commits of honeyglass/utils pinned at once, and a check passes one per repository';
-    const started = Date.now();
-    const hits = await localHitsOf(files);
-    const took = Date.now() - started;
+    const hits = await localHitsOf(filesOf(shas.length));
     assertHits(
       hits,
       shas.map((sha, k) => ({
@@ -2015,27 +2066,31 @@ describe("the supply check without GitHub's API, as the commit tool and make-rep
     );
     // each line holds its own field, value and the count, so k fields print k short lines
     assert.ok(Array.isArray(hits) && hits.every(hit => hitLine(hit).length < 250));
-    assert.ok(took < 1000, `took ${took} ms`);
+    await assertSubquadratic(filesOf, 2_000, shas.length);
   });
 
-  test("masks a value of 100000 characters before a '://' with no '@' within a second", async () => {
-    const manifest = manifestWith(`${'a'.repeat(100_000)}://`);
-    const started = Date.now();
-    const hits = await localHitsOf({ 'package.json': manifest });
-    const took = Date.now() - started;
+  test("masks a value of 100000 characters before a '://' with no '@' in less than quadratic time", async () => {
+    const filesOf = (length: number) => ({
+      'package.json': manifestWith(`${'a'.repeat(length)}://`),
+    });
+    const hits = await localHitsOf(filesOf(100_000));
     assertHits(hits, [{ field: 'dependencies.x', value: `"${'a'.repeat(76)}...` }]);
-    assert.ok(took < 1000, `took ${took} ms`);
+    await assertSubquadratic(filesOf, 6_250, 100_000);
   });
 
-  test("refuses a peer range of 40 x's joined by || before a stray character within a second", async () => {
-    const lockfile = peerLockfile(`${'x||'.repeat(40)}!`);
-    const started = Date.now();
-    const hits = await localHitsOf({ 'pnpm-lock.yaml': lockfile });
-    const took = Date.now() - started;
+  // The form before the fix read a lone x as a range and as a dist-tag, and took about 1.8 times
+  // as long for each x more: at 24 x's it still ends, so the test fails in place of hanging as it
+  // did at 40. Up to about 3000 x's the call's fixed cost outweighs the work per x, so these
+  // sizes tell a cost that doubles with each x from a linear one, not a quadratic one.
+  test("refuses a peer range of 24 x's joined by || before a stray character in time that does not double with each x", async () => {
+    const filesOf = (count: number) => ({
+      'pnpm-lock.yaml': peerLockfile(`${'x||'.repeat(count)}!`),
+    });
+    const hits = await localHitsOf(filesOf(24));
     assertHits(hits, [
       { field: 'packages."foo@1.0.0".peerDependencies.react', reason: UNKNOWN_PEER },
     ]);
-    assert.ok(took < 1000, `took ${took} ms`);
+    await assertSubquadratic(filesOf, 3, 24);
   });
 
   test("passes this repository's own manifest and lockfile on their form alone", async () => {
