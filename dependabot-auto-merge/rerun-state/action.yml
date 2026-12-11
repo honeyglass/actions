@@ -1,0 +1,21 @@
+# The check of Dependabot auto-merge that the repository's rerun workflow is on, as a step: it
+# fails unless GitHub names the state of dependabot-rerun.yml active.
+#
+# In a public repository GitHub disables a scheduled workflow after 60 days without activity, and
+# the workflow cannot report that itself. So this step runs on each Dependabot pull request, the
+# moment a re-run may be needed. It installs nothing: gh, which GitHub's runner ships, reads the
+# workflow's state, from rerun-state.sh. gh's --jq keeps the state alone, the one value the script
+# compares; on a refused request gh's answer is only shown, never run or compared.
+name: dependabot-auto-merge-rerun-state
+description: Fails unless the repository's rerun workflow dependabot-rerun.yml is active.
+
+runs:
+  using: composite
+  steps:
+    # The repository reaches the script as a variable, never as text inside it, so no value runs
+    # as code. The job's token reads the workflow, which the caller grants as actions: read.
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPOSITORY: ${{ github.repository }}
+      run: bash "$GITHUB_ACTION_PATH/rerun-state.sh"
