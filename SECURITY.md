@@ -109,8 +109,14 @@ and its README lists them with the steps only the person does in the browser.
   GitHub's configuration does not show stops `setup` before the write. The configuration sends
   neither of GitHub's paid Code Security and Secret Protection, as GitHub takes them or Advanced
   Security, never both (its 400 to one run); `setup` keeps Advanced Security, which GitHub's answer
-  holds and the read-back sees. What a new repository then holds for the two products, and whether
-  its owner can turn either on, is not verified.
+  holds and the read-back sees. Beside Advanced Security disabled GitHub takes the features of both
+  products only disabled (its 422 to one run), so the configuration holds them disabled and
+  enforced, and by GitHub's docs on configuration enforcement "repository owners cannot change the
+  enablement status of features that are enabled or disabled by the configuration": a new
+  repository has secret scanning, push protection and code scanning default setup off, a public one
+  too, where GitHub offers them free, and its owner cannot switch them on. No repository created
+  after a run has shown it yet. The organization's repositories held the same on 2026-12-11;
+  switching one on is a change of the configuration in `setup`'s code.
 - **The package manager is pinned by hash.** `packageManager` in `package.json` names
   pnpm with the sha512 of its tarball, and Corepack, which ships with Node, refuses a
   download whose hash differs. No action installs pnpm: the one that would reads the

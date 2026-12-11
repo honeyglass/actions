@@ -170,25 +170,25 @@ const CREATED = 1325;
 const CONFIGURATION = {
   name: NAME,
   description:
-    'Dependabot alerts and security updates for every new repository; every other feature as GitHub sets it.',
+    'Dependabot alerts and security updates for every new repository; Advanced Security and the features of Code Security and Secret Protection disabled; every other feature as GitHub sets it.',
   dependency_graph: 'enabled',
   dependabot_alerts: 'enabled',
   dependabot_security_updates: 'enabled',
   advanced_security: 'disabled',
   dependency_graph_autosubmit_action: 'not_set',
   dependabot_reachability: 'not_set',
-  dependabot_delegated_alert_dismissal: 'not_set',
-  code_scanning_default_setup: 'not_set',
-  code_scanning_delegated_alert_dismissal: 'not_set',
-  secret_scanning: 'not_set',
-  secret_scanning_push_protection: 'not_set',
-  secret_scanning_delegated_bypass: 'not_set',
-  secret_scanning_validity_checks: 'not_set',
-  secret_scanning_non_provider_patterns: 'not_set',
-  secret_scanning_generic_secrets: 'not_set',
-  secret_scanning_generic_secrets_push_protection: 'not_set',
-  secret_scanning_delegated_alert_dismissal: 'not_set',
-  secret_scanning_extended_metadata: 'not_set',
+  dependabot_delegated_alert_dismissal: 'disabled',
+  code_scanning_default_setup: 'disabled',
+  code_scanning_delegated_alert_dismissal: 'disabled',
+  secret_scanning: 'disabled',
+  secret_scanning_push_protection: 'disabled',
+  secret_scanning_delegated_bypass: 'disabled',
+  secret_scanning_validity_checks: 'disabled',
+  secret_scanning_non_provider_patterns: 'disabled',
+  secret_scanning_generic_secrets: 'disabled',
+  secret_scanning_generic_secrets_push_protection: 'disabled',
+  secret_scanning_delegated_alert_dismissal: 'disabled',
+  secret_scanning_extended_metadata: 'disabled',
   private_vulnerability_reporting: 'not_set',
   enforcement: 'enforced',
 };
@@ -1153,8 +1153,20 @@ describe('setup', () => {
   });
 
   // GitHub's refusals of the configuration's write: a field it does not take, two fields it does not
-  // take together, and a token that may read the list but not write.
+  // take together, features it takes only disabled, and a token that may read the list but not
+  // write.
   const writeRefusals: [string, Answer][] = [
+    [
+      'features of the configuration not set beside Advanced Security disabled',
+      {
+        status: 422,
+        body: {
+          message:
+            'Invalid configuration: Code scanning, Code scanning delegated alert dismissal, Dependabot delegated alert dismissal must be disabled when Code Security is disabled, Secret scanning, Secret scanning push protection, Secret scanning delegated bypass, Secret scanning validity checks, Secret scanning extended metadata, Secret scanning non provider patterns, Secret scanning generic secrets, Secret scanning generic secrets push protection, Secret scanning delegated alert dismissal must be disabled when Secret Protection is disabled',
+          status: '422',
+        },
+      },
+    ],
     [
       'two fields of the configuration together',
       {
@@ -1213,8 +1225,24 @@ describe('setup', () => {
       'a created configuration with a feature enabled it leaves not set',
       [RECOMMENDED],
       undefined,
+      listed(CREATED, { private_vulnerability_reporting: 'enabled' }),
+      'private_vulnerability_reporting',
+      'created',
+    ],
+    [
+      'a created configuration with secret scanning enabled',
+      [RECOMMENDED],
+      undefined,
       listed(CREATED, { secret_scanning: 'enabled' }),
       'secret_scanning',
+      'created',
+    ],
+    [
+      'a created configuration with code scanning default setup enabled',
+      [RECOMMENDED],
+      undefined,
+      listed(CREATED, { code_scanning_default_setup: 'enabled' }),
+      'code_scanning_default_setup',
       'created',
     ],
     [
@@ -1258,7 +1286,7 @@ describe('setup', () => {
       'updated',
     ],
     [
-      'a configuration GitHub answers the update with 204 for, holding a feature enabled it leaves not set',
+      'a configuration GitHub answers the update with 204 for, holding secret scanning enabled',
       [RECOMMENDED, listed(CREATED)],
       NO_CONTENT,
       listed(CREATED, { secret_scanning: 'enabled' }),

@@ -27,14 +27,15 @@ const NAME = 'dependabot: alerts and security updates';
 const NOT_SET = 'not_set';
 /**
  * Dependabot alerts and security updates, with the dependency graph they read, enabled and
- * enforced; GitHub Advanced Security disabled; every other feature not set, but Code Security and
- * Secret Protection, which GitHub takes only without Advanced Security and which the body does not
- * name. GitHub's docs do not say what an update does with a field it leaves out, so the body names
- * every other feature, and a run restores one changed by hand; it restores neither of the two.
+ * enforced; GitHub Advanced Security disabled, and with it every feature of Code Security and of
+ * Secret Protection; every other feature not set. Code Security and Secret Protection themselves
+ * GitHub takes only without Advanced Security, so the body does not name them. GitHub's docs do not
+ * say what an update does with a field it leaves out, so the body names every other feature, and a
+ * run restores one changed by hand; it restores neither of the two.
  */
 const CONFIGURATION = {
     name: NAME,
-    description: 'Dependabot alerts and security updates for every new repository; every other feature as GitHub sets it.',
+    description: 'Dependabot alerts and security updates for every new repository; Advanced Security and the features of Code Security and Secret Protection disabled; every other feature as GitHub sets it.',
     dependency_graph: 'enabled',
     dependabot_alerts: 'enabled',
     dependabot_security_updates: 'enabled',
@@ -46,20 +47,28 @@ const CONFIGURATION = {
     advanced_security: 'disabled',
     dependency_graph_autosubmit_action: NOT_SET,
     dependabot_reachability: NOT_SET,
-    dependabot_delegated_alert_dismissal: NOT_SET,
-    code_scanning_default_setup: NOT_SET,
-    code_scanning_delegated_alert_dismissal: NOT_SET,
-    secret_scanning: NOT_SET,
-    secret_scanning_push_protection: NOT_SET,
-    secret_scanning_delegated_bypass: NOT_SET,
-    secret_scanning_validity_checks: NOT_SET,
-    secret_scanning_non_provider_patterns: NOT_SET,
-    secret_scanning_generic_secrets: NOT_SET,
-    secret_scanning_generic_secrets_push_protection: NOT_SET,
-    secret_scanning_delegated_alert_dismissal: NOT_SET,
-    secret_scanning_extended_metadata: NOT_SET,
+    // GitHub takes no not set for a feature of Code Security or Secret Protection beside Advanced
+    // Security disabled: "Code scanning, Code scanning delegated alert dismissal, Dependabot
+    // delegated alert dismissal must be disabled when Code Security is disabled, Secret scanning, …
+    // must be disabled when Secret Protection is disabled", GitHub's 422 to one run. Enforced, a new
+    // repository's owner cannot switch one on, a public repository's free secret scanning included;
+    // switching one on is a change here.
+    dependabot_delegated_alert_dismissal: 'disabled',
+    code_scanning_default_setup: 'disabled',
+    code_scanning_delegated_alert_dismissal: 'disabled',
+    secret_scanning: 'disabled',
+    secret_scanning_push_protection: 'disabled',
+    secret_scanning_delegated_bypass: 'disabled',
+    secret_scanning_validity_checks: 'disabled',
+    secret_scanning_non_provider_patterns: 'disabled',
+    secret_scanning_generic_secrets: 'disabled',
+    secret_scanning_generic_secrets_push_protection: 'disabled',
+    secret_scanning_delegated_alert_dismissal: 'disabled',
+    secret_scanning_extended_metadata: 'disabled',
     private_vulnerability_reporting: NOT_SET,
-    // A new repository's owner cannot switch off a feature the configuration enables.
+    // A new repository's owner can switch off no feature the configuration enables and switch on none
+    // it disables: "repository owners cannot change the enablement status of features that are
+    // enabled or disabled by the configuration", GitHub's docs on configuration enforcement.
     enforcement: 'enforced',
 };
 /**
