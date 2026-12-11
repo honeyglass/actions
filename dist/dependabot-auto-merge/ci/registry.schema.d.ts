@@ -9,7 +9,7 @@
  * PublisherSchema: the publisher of a version from the registry's `_npmUser`: its trusted publisher
  * configuration, or else its account, or none.
  * VersionManifestSchema: a version's version manifest, the entry the registry serves for one
- * version, with its name, version, publisher and integrity.
+ * version, with its name, version, publisher, integrity and attestations marker.
  * AttestationsSchema: the attestations of a version, each a statement in a DSSE envelope.
  * StatementSchema: a version's SLSA provenance statement, with its subject and the source
  * repository on GitHub, reduced to owner/name in lower case.
@@ -75,6 +75,7 @@ export declare const VersionManifestSchema: z.ZodObject<{
     }>>]>>>;
     dist: z.ZodCatch<z.ZodNullable<z.ZodObject<{
         integrity: z.ZodString;
+        attestations: z.ZodOptional<z.ZodObject<{}, z.core.$strip>>;
     }, z.core.$strip>>>;
 }, z.core.$strip>;
 export declare const AttestationsSchema: z.ZodObject<{

@@ -81,7 +81,9 @@ export type Update = {
  * read for its release age alone. `versionManifests`
  * holds, of each version whose version manifest was read, its publisher, `trusted:<id>:<uuid>`
  * for trusted publishing, else `account:<name>`, and its integrity, each null when the registry
- * names none the check reads. Maintainers and versions are empty for a name whose version
+ * names none the check reads, whether its `dist` marks attestations, as a version published with
+ * provenance has them, and the source repository its provenance names, as for `versions`: null
+ * without provenance, left out when its provenance was not read. Maintainers and versions are empty for a name whose version
  * manifests alone were read. A name the record lacks is one the registry does not serve, or one
  * not read.
  */
@@ -95,6 +97,8 @@ export type RegistryFacts = Record<string, {
     versionManifests: Record<string, {
         publisher: string | null;
         integrity: string | null;
+        isAttested: boolean;
+        repository?: string | null;
     }>;
 }>;
 /** Merge, with the updates that allow it; or no merge, with the reason the person reads. */

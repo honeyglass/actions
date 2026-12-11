@@ -515,10 +515,13 @@ const registryJudge = (registry, now) => (added, consumer, consumerIntegrity) =>
     return typeof releaseAge === 'number' ? { allowedBy: 'release-age', releaseAge } : releaseAge;
 };
 // The publisher rule by the registry's facts at the moment `now`: a version of a held name passes
-// when its publisher published one of the held versions, each version as the registry serves it
-// with the integrity its lockfile records; else once it has been public for 14 days and is still
-// served with the lockfile's integrity. A version whose publisher the facts do not name counts as
-// one of a publisher of none of them, and so does a held version whose publisher they do not name.
+// when its publisher published one of the held versions, and, when a held version has provenance
+// as its `dist` marks it, it has provenance of the same source repository as the nearest such held
+// version, each version as the registry serves it with the integrity its lockfile records; else
+// once it has been public for 14 days and is still served with the lockfile's integrity. A version
+// whose publisher the facts do not name counts as one of a publisher of none of them, and so does a
+// held version whose publisher they do not name; provenance the facts hold no source repository of
+// counts as none.
 const publisherJudge = (registry, now) => (added, held) => {
     const facts = own(registry, added.name);
     const versionManifests = facts?.versionManifests;
@@ -529,11 +532,23 @@ const publisherJudge = (registry, now) => (added, held) => {
             const theirs = own(versionManifests, other.version);
             return theirs?.publisher === publisher && isLocked(theirs.integrity, other.integrity);
         });
-    if (isHeld)
+    // The nearest held version with provenance, as its `dist` marks it.
+    const nearest = held.find(other => {
+        const theirs = own(versionManifests, other.version);
+        return theirs?.isAttested === true && isLocked(theirs.integrity, other.integrity);
+    });
+    const theirs = nearest === undefined ? undefined : own(versionManifests, nearest.version);
+    // Provenance the facts hold no source repository of, on either side, is no same source.
+    const isSourced = typeof theirs?.repository === 'string' &&
+        ours?.repository !== undefined &&
+        isSameSource(ours.repository, theirs.repository);
+    if (isHeld && (nearest === undefined || isSourced))
         return undefined;
-    const start = publisher === null
-        ? 'names no publisher the check can read'
-        : 'is from a publisher of none of the held versions as the lockfile holds them';
+    const start = isHeld === false
+        ? publisher === null
+            ? 'names no publisher the check can read'
+            : 'is from a publisher of none of the held versions as the lockfile holds them'
+        : sourceStartOf(ours, theirs?.repository, nearest?.version ?? '');
     const version = own(facts?.versions, added.version);
     if (version === undefined)
         return `${start}, and the check holds no registry facts of it`;
@@ -542,6 +557,21 @@ const publisherJudge = (registry, now) => (added, held) => {
     const releaseAge = releaseAgeOf(version.publishedAt, now, start);
     return typeof releaseAge === 'number' ? undefined : releaseAge;
 };
+// Why a version's provenance, as its version manifest's facts hold it, does not share its source
+// with that of the nearest held version with provenance, `version`: it has none, it names another
+// source repository, or the facts hold no source repository of one of the two.
+const sourceStartOf = (ours, theirs, version) => {
+    if (ours?.isAttested !== true || ours.repository === null)
+        return `has no provenance where its held version ${version} has it`;
+    if (typeof ours.repository === 'string' && typeof theirs === 'string')
+        return `is from another source repository, ${ours.repository}, than its held version ${version}`;
+    return `has provenance whose source the check cannot compare with that of its held version ${version}`;
+};
+// Whether two versions share their source as their provenance, read for both, shows: both without
+// provenance, or both with provenance of the same source repository, owner/name as the facts write
+// it. Step 3 compares a new name with its consumer's version so, the publisher rule a held name's
+// version with the nearest held version with provenance.
+const isSameSource = (ours, theirs) => ours === theirs;
 // The minutes a version has been public once they reach 14 days, by a clock and a publish time
 // that are both numbers; else why not, after `start`.
 const releaseAgeOf = (publishedAt, now, start) => {
@@ -583,15 +613,15 @@ const sameSourceOf = (registry, added, consumer, consumerIntegrity) => {
         return "a new name whose consumer's version the check holds no registry facts of";
     if (isLocked(consumerVersion.integrity, consumerIntegrity) === false)
         return "a new name whose consumer's version the registry serves with another integrity than the lockfile's";
-    if (version.repository === null && consumerVersion.repository === null)
-        return { allowedBy: 'same-maintainers' };
+    if (isSameSource(version.repository, consumerVersion.repository))
+        return version.repository === null
+            ? { allowedBy: 'same-maintainers' }
+            : { allowedBy: 'same-maintainers', repository: version.repository };
     if (version.repository === null)
         return "a new name without provenance where its consumer's version has it";
     if (consumerVersion.repository === null)
         return "a new name with provenance where its consumer's version has none";
-    if (consumerVersion.repository !== version.repository)
-        return `a new name of its consumer's maintainers from another source repository, ${version.repository}`;
-    return { allowedBy: 'same-maintainers', repository: version.repository };
+    return `a new name of its consumer's maintainers from another source repository, ${version.repository}`;
 };
 // Whether the registry serves a version with the integrity the lockfile records: two equal
 // strings, so a missing integrity on either side does not pass.

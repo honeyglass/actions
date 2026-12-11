@@ -1571,7 +1571,7 @@ describe('check, the npm registry', () => {
       'a 404 for the attestations its packument marks',
       () => registryAnswers.delete(TINYPS_ATTESTATIONS),
       'ask',
-      /the registry answered 404 to GET http:\/\/127\.0\.0\.1:\d+\/-\/npm\/v1\/attestations\/tinyps@0\.5\.1, whose packument marks attestations/,
+      /the registry answered 404 to GET http:\/\/127\.0\.0\.1:\d+\/-\/npm\/v1\/attestations\/tinyps@0\.5\.1, whose entry marks attestations/,
     ],
     [
       'an answer that is no UTF-8',
@@ -1594,6 +1594,16 @@ describe('check, the npm registry', () => {
         }),
       'ask',
       /answered more than 104857600 bytes/,
+    ],
+    [
+      'an attestations answer over 1 MiB',
+      () =>
+        registryAnswers.set(TINYPS_ATTESTATIONS, {
+          status: 200,
+          raw: Buffer.alloc(1024 * 1024 + 1, 0x20),
+        }),
+      'ask',
+      /attestations\/tinyps@0\.5\.1 answered more than 1048576 bytes/,
     ],
     [
       'a maintainer with an empty name',
@@ -1756,6 +1766,14 @@ describe('check, the npm registry', () => {
     });
   }
 
+  test('reads an attestations answer of exactly 1 MiB', async () => {
+    publishAstro();
+    const padded = Buffer.alloc(1024 * 1024, 0x20);
+    padded.write(JSON.stringify(attestationsOf(statementOf('tinyps', '0.5.1', TINYPS))));
+    registryAnswers.set(TINYPS_ATTESTATIONS, { status: 200, raw: padded });
+    await assertMergesLine(TINYPS_LINE);
+  });
+
   test('reads a packument of exactly 100 MiB', async () => {
     publishAstro(null);
     const padded = Buffer.alloc(100 * 1024 * 1024, 0x20);
@@ -1817,11 +1835,17 @@ describe('check, the publisher of a held package', () => {
     trustedPublisher,
   });
   // A version manifest of postcss with the integrity the lockfile records for it, or the one of
-  // `seed`.
-  const versionManifest = (key: string, user: Record<string, unknown> | string, seed?: string) => {
+  // `seed`, and the attestations marker when `isAttested`.
+  const versionManifest = (
+    key: string,
+    user: Record<string, unknown> | string,
+    seed?: string,
+    isAttested = false,
+  ) => {
     const [, version = ''] = key.split('/').slice(1);
     const npmUser = typeof user === 'string' ? account(user) : user;
-    const dist = packageOf(`postcss@${version}`, seed).resolution;
+    const attestations = isAttested ? { attestations: { url: 'https://example.com' } } : {};
+    const dist = { ...packageOf(`postcss@${version}`, seed).resolution, ...attestations };
     registryAnswers.set(key, {
       status: 200,
       body: { name: 'postcss', version, _npmUser: npmUser, dist },
@@ -1854,12 +1878,12 @@ describe('check, the publisher of a held package', () => {
     assert.deepEqual(keys(), [NEW, NEAREST, FARTHER]);
   });
 
-  test('stops at the first held version of the same publisher', async () => {
+  test('reads on past the held version of the same publisher while none has provenance', async () => {
     lockOnly(POSTCSS_BEFORE, POSTCSS_AFTER);
     versionManifest(NEW, RELEASE);
     versionManifest(NEAREST, RELEASE);
     await assertMerges('"postcss" 8.5.6 → 8.5.34 (patch)');
-    assert.deepEqual(keys(), [NEW, NEAREST]);
+    assert.deepEqual(keys(), [NEW, NEAREST, FARTHER]);
   });
 
   test('merges a version of a new publisher 14 days public, read from its packument', async () => {
@@ -1893,6 +1917,201 @@ describe('check, the publisher of a held package', () => {
     publish('postcss', ['postcss-owner'], { '8.5.34': [5, null, RELEASE] });
     await assertYoung(NONE, 5);
     assert.deepEqual(keys(), [NEW, 'GET /postcss']);
+  });
+
+  const attestationsKey = (key: string) =>
+    `GET /-/npm/v1/attestations/postcss@${key.split('/').at(-1) ?? ''}`;
+
+  test('merges a version with provenance of the source repository of its nearest held version with it', async () => {
+    lockOnly(POSTCSS_BEFORE, POSTCSS_AFTER);
+    versionManifest(NEW, RELEASE, undefined, true);
+    statement(NEW, 'postcss/postcss');
+    versionManifest(NEAREST, RELEASE, undefined, true);
+    statement(NEAREST, 'postcss/postcss');
+    await assertMerges('"postcss" 8.5.6 → 8.5.34 (patch)');
+    assert.deepEqual(keys(), [NEW, NEAREST, attestationsKey(NEW), attestationsKey(NEAREST)]);
+  });
+
+  test('merges a version with provenance where its held versions have none, every one read', async () => {
+    lockOnly(POSTCSS_BEFORE, POSTCSS_AFTER);
+    versionManifest(NEW, RELEASE, undefined, true);
+    versionManifest(NEAREST, RELEASE);
+    versionManifest(FARTHER, RELEASE);
+    await assertMerges('"postcss" 8.5.6 → 8.5.34 (patch)');
+    assert.deepEqual(keys(), [NEW, NEAREST, FARTHER]);
+  });
+
+  // A version with provenance beside a held version with it, each read as a marked version's
+  // attestations are: an answer that names no one source repository is the person's.
+  const unreadable: [string, () => void, RegExp][] = [
+    [
+      "a 404 for the held version's attestations",
+      () => statement(NEW, 'postcss/postcss'),
+      /the registry answered 404 to GET http:\/\/127\.0\.0\.1:\d+\/-\/npm\/v1\/attestations\/postcss@8\.5\.6, whose entry marks attestations/,
+    ],
+    [
+      "a 404 for the version's attestations",
+      () => statement(NEAREST, 'postcss/postcss'),
+      /attestations\/postcss@8\.5\.34, whose entry marks attestations/,
+    ],
+    [
+      "no provenance statement in the held version's attestations",
+      () => {
+        statement(NEW, 'postcss/postcss');
+        registryAnswers.set(attestationsKey(NEAREST), { status: 200, body: attestationsOf() });
+      },
+      /answered 0 SLSA provenance statements/,
+    ],
+    [
+      "two provenance statements in the held version's attestations",
+      () => {
+        statement(NEW, 'postcss/postcss');
+        const two = [1, 2].map(() =>
+          statementOf('postcss', '8.5.6', 'https://github.com/postcss/postcss'),
+        );
+        registryAnswers.set(attestationsKey(NEAREST), {
+          status: 200,
+          body: attestationsOf(...two),
+        });
+      },
+      /answered 2 SLSA provenance statements/,
+    ],
+  ];
+  for (const [name, arrange, reason] of unreadable)
+    test(`refuses ${name}, kind ask`, async () => {
+      lockOnly(POSTCSS_BEFORE, POSTCSS_AFTER);
+      versionManifest(NEW, RELEASE, undefined, true);
+      versionManifest(NEAREST, RELEASE, undefined, true);
+      arrange();
+      await assertRefused('ask', reason);
+    });
+
+  // The attestations of a version of postcss: one SLSA statement naming `repository`.
+  const statement = (key: string, repository: string) => {
+    const version = key.split('/').at(-1) ?? '';
+    registryAnswers.set(`GET /-/npm/v1/attestations/postcss@${version}`, {
+      status: 200,
+      body: attestationsOf(statementOf('postcss', version, `https://github.com/${repository}`)),
+    });
+  };
+  // Trusted publishing by GitHub, its configuration UUID; read when a test runs.
+  const trustedGithub = () => trusted({ id: 'github', oidcConfigId: UUID });
+
+  // A version without provenance from the account of a held version without it, beside a nearer
+  // held version with provenance from trusted publishing.
+  test('leaves a version without provenance beside a held version with it to the person, whatever its publisher', async () => {
+    lockOnly(POSTCSS_BEFORE, POSTCSS_AFTER);
+    versionManifest(NEW, RELEASE);
+    versionManifest(NEAREST, trustedGithub(), undefined, true);
+    versionManifest(FARTHER, RELEASE);
+    publish('postcss', ['postcss-owner'], { '8.5.34': [5, null, RELEASE] });
+    await assertYoung(
+      '"postcss@8.5.34" in "pnpm-lock.yaml" has no provenance where its held version 8.5.6 has it',
+      5,
+    );
+  });
+
+  // One publisher: a version without provenance whose nearest held version has none either, beside
+  // a held version above it with provenance.
+  test('leaves a version without provenance beside a held version above it with provenance to the person', async () => {
+    lockOnly(
+      lockDocument(['postcss@8.5.6', 'postcss@9.0.0']),
+      lockDocument(['postcss@8.5.7', 'postcss@9.0.0']),
+    );
+    versionManifest('GET /postcss/8.5.7', RELEASE);
+    versionManifest('GET /postcss/8.5.6', RELEASE);
+    versionManifest('GET /postcss/9.0.0', RELEASE, undefined, true);
+    publish('postcss', ['postcss-owner'], { '8.5.7': [5, null, RELEASE] });
+    await assertYoung(
+      '"postcss@8.5.7" in "pnpm-lock.yaml" has no provenance where its held version 9.0.0 has it',
+      5,
+    );
+  });
+
+  // The account of a held version without provenance publishes a version with provenance from
+  // another repository than that of a nearer held version from trusted publishing.
+  test('leaves a version with provenance from another repository than its nearest held version with it to the person', async () => {
+    lockOnly(POSTCSS_BEFORE, POSTCSS_AFTER);
+    versionManifest(NEW, RELEASE, undefined, true);
+    statement(NEW, 'attacker/postcss');
+    versionManifest(NEAREST, trustedGithub(), undefined, true);
+    statement(NEAREST, 'postcss/postcss');
+    versionManifest(FARTHER, RELEASE);
+    publish('postcss', ['postcss-owner'], {
+      '8.5.34': [5, 'https://github.com/attacker/postcss', RELEASE],
+    });
+    await assertYoung(
+      '"postcss@8.5.34" in "pnpm-lock.yaml" is from another source repository, attacker/postcss, than its held version 8.5.6',
+      5,
+    );
+  });
+
+  // Two held versions with provenance of two repositories: the nearer one, though of another
+  // publisher, decides; the farther one, of the version's publisher, does not.
+  test('compares a version with the nearer of two held versions with provenance of two repositories', async () => {
+    lockOnly(POSTCSS_BEFORE, POSTCSS_AFTER);
+    versionManifest(NEW, RELEASE, undefined, true);
+    statement(NEW, 'attacker/postcss');
+    versionManifest(NEAREST, trustedGithub(), undefined, true);
+    statement(NEAREST, 'postcss/postcss');
+    versionManifest(FARTHER, RELEASE, undefined, true);
+    statement(FARTHER, 'attacker/postcss');
+    publish('postcss', ['postcss-owner'], {
+      '8.5.34': [5, 'https://github.com/attacker/postcss', RELEASE],
+    });
+    await assertYoung(
+      '"postcss@8.5.34" in "pnpm-lock.yaml" is from another source repository, attacker/postcss, than its held version 8.5.6',
+      5,
+    );
+    assert.deepEqual(keys(), [
+      NEW,
+      NEAREST,
+      FARTHER,
+      attestationsKey(NEW),
+      attestationsKey(NEAREST),
+      'GET /postcss',
+    ]);
+  });
+
+  // A `dist` whose attestations marker is no object is none: no integrity, so no publisher.
+  const malformed = (key: string, version: string) =>
+    registryAnswers.set(key, {
+      status: 200,
+      body: {
+        name: 'postcss',
+        version,
+        _npmUser: account(RELEASE),
+        dist: { ...packageOf(`postcss@${version}`).resolution, attestations: null },
+      },
+    });
+
+  test('leaves a version whose attestations marker is no object to the person', async () => {
+    lockOnly(POSTCSS_BEFORE, POSTCSS_AFTER);
+    malformed(NEW, '8.5.34');
+    publish('postcss', ['postcss-owner'], { '8.5.34': [5, null, RELEASE] });
+    await assertYoung(NONE, 5);
+    assert.deepEqual(keys(), [NEW, 'GET /postcss']);
+  });
+
+  test('matches no held version whose attestations marker is no object', async () => {
+    lockOnly(POSTCSS_BEFORE, POSTCSS_AFTER);
+    versionManifest(NEW, RELEASE);
+    malformed(NEAREST, '8.5.6');
+    publish('postcss', ['postcss-owner'], { '8.5.34': [5, null, RELEASE] });
+    await assertYoung(NO_MATCH, 5);
+  });
+
+  test('reads the packument of a version without provenance where its nearest held version has it', async () => {
+    lockOnly(POSTCSS_BEFORE, POSTCSS_AFTER);
+    versionManifest(NEW, RELEASE);
+    versionManifest(NEAREST, RELEASE, undefined, true);
+    versionManifest(FARTHER, RELEASE);
+    publish('postcss', ['postcss-owner'], { '8.5.34': [5, null, RELEASE] });
+    await assertYoung(
+      '"postcss@8.5.34" in "pnpm-lock.yaml" has no provenance where its held version 8.5.6 has it',
+      5,
+    );
+    assert.deepEqual(keys(), [NEW, NEAREST, 'GET /postcss']);
   });
 
   // A version manifest whose `dist` names no integrity the supply check allows names none.
@@ -1932,7 +2151,7 @@ describe('check, the publisher of a held package', () => {
     versionManifest(NEW, trusted({ id: 'github', oidcConfigId: UUID }));
     versionManifest(NEAREST, trusted({ id: 'github', oidcConfigId: `oidc:${UUID}` }));
     await assertMerges('"postcss" 8.5.6 → 8.5.34 (patch)');
-    assert.deepEqual(keys(), [NEW, NEAREST]);
+    assert.deepEqual(keys(), [NEW, NEAREST, FARTHER]);
   });
 
   const others: [string, () => void, string][] = [
@@ -2193,6 +2412,37 @@ describe('check, the publisher of a held package', () => {
     });
   }
 
+  test("leaves a new name without provenance under a consumer's version that drops its provenance to the person", async () => {
+    hubWith([], []);
+    publish('hub', ['hub-owner'], { '1.0.0': [30, HUB], '1.0.1': [3, null] });
+    publish('dep-0', ['hub-owner'], { '1.0.0': [3, null] });
+    registryAnswers.delete('GET /-/npm/v1/attestations/dep-0@1.0.0');
+    answers.set(COMMITS, { status: 200, body: [commit()] });
+    const result = await check();
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(
+      result.stdout,
+      'no merge, left to the person: "hub@1.0.1" in "pnpm-lock.yaml" has no provenance where its held version 1.0.0 has it, public for 3 days; it merges from 14 days on, with a later pull request\n',
+    );
+  });
+
+  test("reads a consumer's attestations once, for step 3 and for the provenance of its held version", async () => {
+    hubWith([], []);
+    publish('hub', ['hub-owner'], { '1.0.0': [30, HUB], '1.0.1': [3, HUB] });
+    answers.set(COMMITS, { status: 200, body: [commit()] });
+    answers.set(RULES, { status: 200, body: REQUIRED_CHECKS });
+    const result = await check();
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.output, 'merge=true\n');
+    assert.deepEqual(keys(), [
+      'GET /dep-0',
+      'GET /-/npm/v1/attestations/dep-0@1.0.0',
+      'GET /hub',
+      'GET /-/npm/v1/attestations/hub@1.0.1',
+      'GET /-/npm/v1/attestations/hub@1.0.0',
+    ]);
+  });
+
   test('reads the attestations of a version only a publisher read names never', async () => {
     hubWith(['hub@2.0.0'], ['hub@2.0.1']);
     publish('hub', ['hub-owner'], {
@@ -2212,6 +2462,47 @@ describe('check, the publisher of a held package', () => {
       'GET /hub',
       'GET /-/npm/v1/attestations/hub@1.0.1',
     ]);
+  });
+
+  // `count` names move a patch, each version and its held version with provenance of one source
+  // repository, so each needs two attestations reads.
+  const provenanced = (count: number) => {
+    const names = Array.from({ length: count }, (_, at) => `dep-${at}`);
+    lockOnly(
+      lockDocument(names.map(name => `${name}@1.0.0`)),
+      lockDocument(names.map(name => `${name}@1.0.1`)),
+    );
+    for (const name of names)
+      for (const version of ['1.0.0', '1.0.1']) {
+        const dist = { ...packageOf(`${name}@${version}`).resolution, attestations: {} };
+        registryAnswers.set(`GET /${name}/${version}`, {
+          status: 200,
+          body: { name, version, _npmUser: account(RELEASE), dist },
+        });
+        registryAnswers.set(`GET /-/npm/v1/attestations/${name}@${version}`, {
+          status: 200,
+          body: attestationsOf(statementOf(name, version, 'https://github.com/owner/deps')),
+        });
+      }
+  };
+
+  test('reads 300 attestations', async () => {
+    provenanced(150);
+    answers.set(COMMITS, { status: 200, body: [commit()] });
+    answers.set(RULES, { status: 200, body: REQUIRED_CHECKS });
+    const result = await check();
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.output, 'merge=true\n');
+    assert.equal(keys().filter(key => key.startsWith('GET /-/npm/v1/attestations/')).length, 300);
+  });
+
+  test('refuses a 301st attestations read before its request, kind ask', async () => {
+    provenanced(151);
+    await assertRefused(
+      'ask',
+      /the pull request needs more attestations than the check reads, at most 300/,
+    );
+    assert.equal(keys().filter(key => key.startsWith('GET /-/npm/v1/attestations/')).length, 300);
   });
 
   test('refuses a packument for a new publisher past 50 in all, those of the reads counted', async () => {
@@ -2326,7 +2617,8 @@ describe('verdictOf, the steps that let a dependency through', () => {
   const LOCKFILE = [{ path: 'pnpm-lock.yaml', status: 'modified' }];
 
   // The facts with a version manifest for each version both lockfiles hold of a name the parent
-  // holds, of `PUBLISHER` and the integrity the lockfile records unless the facts name one, so a
+  // holds, of `PUBLISHER`, the integrity the lockfile records and no attestations marker unless the
+  // facts name one, so a
   // version of a held name passes the publisher rule unless a case says otherwise. A name the facts
   // lack gets an entry of its version manifests alone.
   const withVersionManifests = (parent: string, head: string, registry: RegistryFacts) => {
@@ -2343,6 +2635,7 @@ describe('verdictOf, the steps that let a dependency through', () => {
         entry.versionManifests[version] = {
           publisher: `account:${PUBLISHER}`,
           integrity: packageOf(key).resolution.integrity,
+          isAttested: false,
         };
     }
     return facts;
@@ -2395,9 +2688,11 @@ describe('verdictOf, the steps that let a dependency through', () => {
           ]),
         ),
         versionManifests: Object.fromEntries(
-          listed.flatMap(([version, [, , publisher]]) => {
+          listed.flatMap(([version, [, repository, publisher]]) => {
             const { integrity } = packageOf(`${name}@${version}`).resolution;
-            return publisher === undefined ? [] : [[version, { publisher, integrity }]];
+            const isAttested = repository !== null;
+            if (publisher === undefined) return [];
+            return [[version, { publisher, integrity, isAttested, repository }]];
           }),
         ),
       },
@@ -3362,8 +3657,45 @@ describe('verdictOf, the steps that let a dependency through', () => {
       return copy;
     };
 
+    // The facts with the attestations marker on the version manifests of `versions`.
+    // The facts with provenance on the version manifests of `sources`, by version: the source
+    // repository its statement names, or undefined when the facts hold none.
+    const attested = (facts: RegistryFacts, sources: Record<string, string | null | undefined>) => {
+      const copy = structuredClone(facts);
+      for (const [version, repository] of Object.entries(sources)) {
+        const entry = copy['postcss']?.versionManifests[version];
+        assert.ok(entry);
+        entry.isAttested = true;
+        if (repository === undefined) delete entry.repository;
+        else entry.repository = repository;
+      }
+      return copy;
+    };
+    const [SOURCE, OTHER] = ['postcss/postcss', 'attacker/postcss'];
+    const KEY = '"postcss@8.5.34" in "pnpm-lock.yaml"';
+
     const passing: [string, RegistryFacts][] = [
       ['whose publisher published the nearest held version', postcss(1, TRUSTED, TRUSTED, null)],
+      [
+        'with provenance of the source repository of its nearest held version with provenance',
+        attested(postcss(1, TRUSTED, TRUSTED, null), { '8.5.34': SOURCE, '8.5.6': SOURCE }),
+      ],
+      [
+        'with provenance of the source repository of the nearer of two held versions with it',
+        attested(postcss(1, TRUSTED, TRUSTED, TRUSTED), {
+          '8.5.34': SOURCE,
+          '8.5.6': SOURCE,
+          '8.4.31': OTHER,
+        }),
+      ],
+      [
+        'with provenance where its held versions have none',
+        attested(postcss(1, TRUSTED, TRUSTED, null), { '8.5.34': SOURCE }),
+      ],
+      [
+        'without provenance where a held version has it, 14 days public',
+        attested(postcss(14, TRUSTED, TRUSTED, null), { '8.5.6': SOURCE }),
+      ],
       [
         'whose publisher published a farther held version',
         postcss(1, TRUSTED, 'account:ai', TRUSTED),
@@ -3410,6 +3742,40 @@ describe('verdictOf, the steps that let a dependency through', () => {
         'of a new publisher, 14 days less 1 ms public',
         postcss(14 - 1 / DAY, TRUSTED, 'account:ai', 'account:ai'),
         `${NO_MATCH}, public for 13 days; it merges from 14 days on, with a later pull request`,
+      ],
+      [
+        'without provenance where its nearest held version has it',
+        attested(postcss(5, TRUSTED, TRUSTED, null), { '8.5.6': SOURCE }),
+        `${KEY} has no provenance where its held version 8.5.6 has it, public for 5 days; it merges from 14 days on, with a later pull request`,
+      ],
+      [
+        'with provenance of another source repository than its nearest held version with it',
+        attested(postcss(5, TRUSTED, TRUSTED, null), { '8.5.34': OTHER, '8.5.6': SOURCE }),
+        `${KEY} is from another source repository, attacker/postcss, than its held version 8.5.6, public for 5 days; it merges from 14 days on, with a later pull request`,
+      ],
+      [
+        'with provenance of the source repository of the farther of two held versions with it',
+        attested(postcss(5, TRUSTED, TRUSTED, TRUSTED), {
+          '8.5.34': OTHER,
+          '8.5.6': SOURCE,
+          '8.4.31': OTHER,
+        }),
+        `${KEY} is from another source repository, attacker/postcss, than its held version 8.5.6, public for 5 days; it merges from 14 days on, with a later pull request`,
+      ],
+      [
+        'with provenance beside a held version whose source the facts do not hold',
+        attested(postcss(5, TRUSTED, TRUSTED, null), { '8.5.34': SOURCE, '8.5.6': undefined }),
+        `${KEY} has provenance whose source the check cannot compare with that of its held version 8.5.6, public for 5 days; it merges from 14 days on, with a later pull request`,
+      ],
+      [
+        'without provenance beside a held version whose provenance the facts read as none',
+        attested(postcss(5, TRUSTED, TRUSTED, null), { '8.5.6': null }),
+        `${KEY} has no provenance where its held version 8.5.6 has it, public for 5 days; it merges from 14 days on, with a later pull request`,
+      ],
+      [
+        'with provenance whose source the facts do not hold',
+        attested(postcss(5, TRUSTED, TRUSTED, null), { '8.5.34': undefined, '8.5.6': SOURCE }),
+        `${KEY} has provenance whose source the check cannot compare with that of its held version 8.5.6, public for 5 days; it merges from 14 days on, with a later pull request`,
       ],
       [
         'whose publisher the registry does not name',

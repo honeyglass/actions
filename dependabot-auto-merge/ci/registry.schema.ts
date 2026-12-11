@@ -9,7 +9,7 @@
  * PublisherSchema: the publisher of a version from the registry's `_npmUser`: its trusted publisher
  * configuration, or else its account, or none.
  * VersionManifestSchema: a version's version manifest, the entry the registry serves for one
- * version, with its name, version, publisher and integrity.
+ * version, with its name, version, publisher, integrity and attestations marker.
  * AttestationsSchema: the attestations of a version, each a statement in a DSSE envelope.
  * StatementSchema: a version's SLSA provenance statement, with its subject and the source
  * repository on GitHub, reduced to owner/name in lower case.
@@ -86,13 +86,14 @@ export const PublisherSchema = z
   .catch(null);
 
 // A version's version manifest as `GET /{name}/{version}` serves it, or as the packument's entry of
-// that version holds it. An integrity the supply check does not allow, a sha512, is none.
+// that version holds it. A `dist` whose integrity the supply check does not allow, a sha512, or
+// whose attestations marker is no object, is none: no integrity, and no marker.
 export const VersionManifestSchema = z.object({
   name: z.string(),
   version: z.string(),
   _npmUser: PublisherSchema,
   dist: z
-    .object({ integrity: z.string().regex(INTEGRITY) })
+    .object({ integrity: z.string().regex(INTEGRITY), attestations: z.object({}).optional() })
     .nullable()
     .catch(null),
 });

@@ -2,8 +2,9 @@
  * What the npm registry serves of the package names a pull request adds, read without any token.
  *
  * registryFactsOf: the maintainers of each name read, of each version read its publish time, its
- * integrity and the source repository its provenance names, and the publisher and integrity of
- * each version whose publisher the verdict compares; or a refusal.
+ * integrity and the source repository its provenance names, and of each version the publisher rule
+ * compares its publisher, its integrity, whether it has provenance and, when the rule compares it,
+ * its provenance's source repository; or a refusal.
  *
  * Only https://registry.npmjs.org is read. The value of npm_config_registry, the variable npm and
  * pnpm read for the registry, may name it as npm writes it, with a trailing slash, or a server on
@@ -40,11 +41,17 @@ const READS = 50;
 // At most this many version manifests per pull request, counted before the first request as if
 // each added and each held version of the names they judge needed one; at most 558 were measured.
 const VERSION_MANIFESTS = 600;
-// 100 MiB per answer. The registry's bound is its own, as GitHub's comes from what its contents
+// At most this many attestations reads per pull request, step 3's and the publisher rule's, each
+// counted before its request: the largest of the 105 measured pull requests needed 252, 21 of them
+// for its new names and their consumers, the rest for the provenance of its held packages' versions.
+const ATTESTATIONS = 300;
+// 100 MiB per packument. The registry's bound is its own, as GitHub's comes from what its contents
 // API serves: this one lies above the largest packument measured, vite's of 39 MB.
-const ANSWER_BYTES = 100 * 1024 * 1024;
+const PACKUMENT_BYTES = 100 * 1024 * 1024;
 // 1 MiB per version manifest: of 1168 measured, the median held 2.3 KB and the largest 13 KB.
 const VERSION_MANIFEST_BYTES = 1024 * 1024;
+// 1 MiB per attestations answer: of 862 measured, the median held 14.8 KB and the largest 17.6 KB.
+const ATTESTATIONS_BYTES = 1024 * 1024;
 // The part of an answer outside 2xx a refusal keeps as its cause, in characters.
 const CAUSE_CHARACTERS = 1000;
 // A JSON answer, the media type of the registry's full packuments and of its attestations, and a
@@ -57,22 +64,33 @@ const ASK_NEXT = 'ask the person to look at the new names, which the check could
 type Signals = { timeoutMs: { request: number; reads: number }; deadline: AbortSignal };
 // A version the packument serves, reduced to its facts and whether it marks attestations.
 type Served = { version: string; publishedAt: number; integrity: string; isAttested: boolean };
-// A version manifest reduced to the publisher and the integrity it names, each null for none.
+// A version manifest reduced to the publisher and the integrity it names, each null for none,
+// whether it marks attestations, and the source repository of its provenance once read.
 type VersionManifest = RegistryFacts[string]['versionManifests'][string];
+// How the publisher rule reads a name: a version's manifest, and the source repository of a version
+// with provenance, by its integrity.
+type PublisherReads = {
+  versionManifestOf: (version: string) => Promise<VersionManifest | Refusal>;
+  sourceOf: (version: string, integrity: string) => Promise<string | null | Refusal>;
+};
 
 /**
  * What the registry serves of each name and version read: the account names of the name's
  * maintainers, of each version it serves the publish time, the integrity and the source repository
- * its SLSA provenance names, null without provenance, and the publisher and integrity of each
- * version whose publisher a publisher read compares. A name the registry answers 404 for is left
- * out, and so is a version its packument lacks; the verdict lets neither through.
+ * its SLSA provenance names, null without provenance, and of each version a publisher read compares
+ * its publisher, its integrity, whether it marks attestations, and the source repository of its
+ * provenance when the publisher rule compares it. A name the registry answers 404 for is left out,
+ * and so is a version its packument lacks; the verdict lets neither through.
  *
  * Requests go one at a time. First each name of the reads: its packument once, in the order of
- * the reads, which also answers the publishers its publisher reads ask for, then the attestations
- * of each version read, whether its entry marks them or not. Then each other name of the publisher
- * reads: the version manifest of each version, then those of its held versions, nearest first,
- * until one has the same publisher, each version with the integrity its lockfile records; the
- * packument only when none has, for the version's publish time and integrity.
+ * the reads, which also answers the version manifests its publisher reads ask for, then the
+ * attestations of each version read, whether its entry marks them or not. Then each other name of
+ * the publisher reads: the version manifest of each version, then those of its held versions,
+ * nearest first, until one has the same publisher and the nearest with provenance is known, each
+ * version with the integrity its lockfile records. For either kind of name, the attestations of a
+ * version and of the nearest held version with provenance, when both have provenance; then, for a
+ * name of the second kind, the packument of a version the publisher rule holds back, for its publish
+ * time and integrity.
  * Nothing is read for no reads, and the registry's value is checked only then, where it is used.
  *
  * @param registry - the value of npm_config_registry, undefined when it is unset
@@ -121,6 +139,18 @@ export const registryFactsOf = async (
     .reduce((sum, count) => sum + count, 0);
   if (versionManifests > VERSION_MANIFESTS) return versionManifestBoundRefusal(versionManifests);
   const signals = { timeoutMs, deadline: AbortSignal.timeout(timeoutMs.reads) };
+  // Every attestations read, step 3's and the publisher rule's, counted before its request.
+  let attestations = 0;
+  const provenanceRead = async (
+    name: string,
+    version: string,
+    integrity: string,
+    isAttested: boolean,
+  ) => {
+    attestations += 1;
+    if (attestations > ATTESTATIONS) return attestationsBoundRefusal();
+    return provenanceOf(base, name, version, integrity, isAttested, signals);
+  };
   const facts: [string, RegistryFacts[string]][] = [];
   for (const [name, read] of versions) {
     const checked = judged.get(name) ?? [];
@@ -130,25 +160,43 @@ export const registryFactsOf = async (
     if (isRefusal(packument)) return packument;
     if (packument === undefined) continue;
     const served: [string, RegistryFacts[string]['versions'][string]][] = [];
+    const sources = new Map<string, string | null>();
     for (const { version, publishedAt, integrity, isAttested } of packument.served) {
-      // Only a version a read names is read for its provenance, whether its entry marks
-      // attestations or not; one only a publisher read names is read for its release age alone,
-      // and its facts hold no repository.
+      // Only a version a read names is read for its provenance here, whether its entry marks
+      // attestations or not; one only a publisher read names is read for its release age, and its
+      // facts hold no repository.
       if (read.includes(version) === false) {
         served.push([version, { publishedAt, integrity }]);
         continue;
       }
-      const repository = await provenanceOf(base, name, version, integrity, isAttested, signals);
+      const repository = await provenanceRead(name, version, integrity, isAttested);
       if (isRefusal(repository)) return repository;
+      sources.set(version, repository);
       served.push([version, { publishedAt, integrity, repository }]);
     }
-    const { maintainers, versionManifests } = packument;
+    const found = await publishersOf(checked, {
+      versionManifestOf: async version =>
+        own(packument.versionManifests, version) ?? { ...NO_VERSION_MANIFEST },
+      sourceOf: async (version, integrity) =>
+        sources.has(version)
+          ? (sources.get(version) ?? null)
+          : provenanceRead(name, version, integrity, true),
+    });
+    if (isRefusal(found)) return found;
+    const versionManifests = {
+      ...packument.versionManifests,
+      ...Object.fromEntries(found.versionManifests),
+    };
+    const { maintainers } = packument;
     facts.push([name, { maintainers, versions: Object.fromEntries(served), versionManifests }]);
   }
   let packuments = versions.size;
   for (const [name, checked] of judged) {
     if (versions.has(name)) continue;
-    const found = await publishersOf(base, name, checked, signals);
+    const found = await publishersOf(checked, {
+      versionManifestOf: version => versionManifestOf(base, name, version, signals),
+      sourceOf: (version, integrity) => provenanceRead(name, version, integrity, true),
+    });
     if (isRefusal(found)) return found;
     const versionManifests = Object.fromEntries(found.versionManifests);
     if (found.unmatched.length === 0) {
@@ -170,23 +218,32 @@ export const registryFactsOf = async (
   return Object.fromEntries(facts);
 };
 
-// The version manifests of a name's versions: each version's, then those of its held versions,
-// nearest first, until one has the same publisher, each version as the registry serves it with the
-// integrity its lockfile records; each version manifest read once. `unmatched` holds the versions
-// whose publisher published none of the held versions, or that name no publisher so served.
+// What the publisher rule reads of a name's versions, each version as the registry serves it with
+// the integrity its lockfile records: each version's manifest, then those of its held versions,
+// nearest first, until one has the same publisher and the nearest with provenance, as its `dist`
+// marks it, is known; then, when the version has provenance too, the source repository of both.
+// Each read once. `unmatched` holds the versions the rule holds back: of a publisher of none of the
+// held versions, or naming none, or without provenance of the same source repository as the
+// nearest held version with provenance.
 const publishersOf = async (
-  base: string,
-  name: string,
   checked: PublisherRead[],
-  signals: Signals,
+  reads: PublisherReads,
 ): Promise<{ versionManifests: Map<string, VersionManifest>; unmatched: string[] } | Refusal> => {
   const versionManifests = new Map<string, VersionManifest>();
   const readOf = async (version: string) => {
     const known = versionManifests.get(version);
     if (known !== undefined) return known;
-    const found = await versionManifestOf(base, name, version, signals);
+    const found = await reads.versionManifestOf(version);
     if (isRefusal(found) === false) versionManifests.set(version, found);
     return found;
+  };
+  const sourceOf = async (version: string, integrity: string) => {
+    const known = versionManifests.get(version);
+    if (known?.repository !== undefined) return known.repository;
+    const repository = await reads.sourceOf(version, integrity);
+    if (known !== undefined && isRefusal(repository) === false)
+      versionManifests.set(version, { ...known, repository });
+    return repository;
   };
   const unmatched: string[] = [];
   for (const { version, integrity, held } of checked) {
@@ -194,19 +251,32 @@ const publishersOf = async (
     if (isRefusal(ours)) return ours;
     const publisher = ours.integrity === integrity ? ours.publisher : null;
     let isHeld = false;
+    let nearest: { version: string; integrity: string } | undefined;
     for (const other of publisher === null ? [] : held) {
+      if (isHeld && nearest !== undefined) break;
       const theirs = await readOf(other.version);
       if (isRefusal(theirs)) return theirs;
-      isHeld = theirs.publisher === publisher && theirs.integrity === other.integrity;
-      if (isHeld) break;
+      if (theirs.integrity === null || theirs.integrity !== other.integrity) continue;
+      isHeld ||= theirs.publisher === publisher;
+      if (nearest === undefined && theirs.isAttested)
+        nearest = { version: other.version, integrity: theirs.integrity };
     }
-    if (isHeld === false) unmatched.push(version);
+    let isSourced = nearest === undefined;
+    if (isHeld && nearest !== undefined && ours.isAttested) {
+      const repository = await sourceOf(version, integrity);
+      if (isRefusal(repository)) return repository;
+      const theirs = await sourceOf(nearest.version, nearest.integrity);
+      if (isRefusal(theirs)) return theirs;
+      isSourced = repository === theirs;
+    }
+    if (isHeld === false || isSourced === false) unmatched.push(version);
   }
   return { versionManifests, unmatched };
 };
 
-// The publisher and the integrity of a version, as its version manifest names them; each null when
-// the registry serves no such version or names none the check reads.
+// The publisher and the integrity of a version, as its version manifest names them, each null when
+// the registry serves no such version or names none the check reads, and whether its `dist` marks
+// attestations, as a version with provenance has them.
 const versionManifestOf = async (
   base: string,
   name: string,
@@ -216,7 +286,7 @@ const versionManifestOf = async (
   const url = `${base}/${pathOf(name)}/${version}`;
   const answered = await answerOf(url, signals, VERSION_MANIFEST_BYTES);
   if (isRefusal(answered)) return answered;
-  if (answered.status === 404) return { publisher: null, integrity: null };
+  if (answered.status === 404) return { ...NO_VERSION_MANIFEST };
   const source = `the answer to GET ${url}`;
   const found = await parsedOf(source, answered.bytes, VersionManifestSchema);
   if (isRefusal(found)) return found;
@@ -224,7 +294,19 @@ const versionManifestOf = async (
     return askRefusal(
       `GET ${url} answered the version manifest of ${quoted(`${found.name}@${found.version}`)}`,
     );
-  return { publisher: found._npmUser, integrity: found.dist?.integrity ?? null };
+  const { _npmUser: publisher, dist } = found;
+  return {
+    publisher,
+    integrity: dist?.integrity ?? null,
+    isAttested: dist?.attestations !== undefined,
+  };
+};
+
+// The version manifest of a version the registry does not serve.
+const NO_VERSION_MANIFEST: VersionManifest = {
+  publisher: null,
+  integrity: null,
+  isAttested: false,
 };
 
 // The versions a publisher read names: the one it judges and its held versions.
@@ -234,8 +316,9 @@ const versionsOfRead = ({ version, held }: PublisherRead) => [
 ];
 
 // The packument of a name reduced to its maintainers, the versions read that it serves, and the
-// publisher and integrity of each version `asks` names, so the rest is not held during the next
-// request; undefined when the registry answers 404.
+// version manifest of each version `asks` names, its publisher, its integrity and whether it marks
+// attestations, so the rest is not held during the next request; undefined when the registry
+// answers 404.
 const packumentOf = async (
   base: string,
   name: string,
@@ -252,7 +335,7 @@ const packumentOf = async (
   | Refusal
 > => {
   const url = `${base}/${pathOf(name)}`;
-  const answered = await answerOf(url, signals, ANSWER_BYTES);
+  const answered = await answerOf(url, signals, PACKUMENT_BYTES);
   if (isRefusal(answered)) return answered;
   if (answered.status === 404) return undefined;
   const packument = await parsedOf(`the answer to GET ${url}`, answered.bytes, PackumentSchema);
@@ -280,7 +363,15 @@ const packumentOf = async (
         own(packument.versions, version),
       );
       const publisher = parsed.success ? parsed.data._npmUser : null;
-      return [version, { publisher, integrity: parsed.data?.dist?.integrity ?? null }];
+      const dist = parsed.data?.dist;
+      return [
+        version,
+        {
+          publisher,
+          integrity: dist?.integrity ?? null,
+          isAttested: dist?.attestations !== undefined,
+        },
+      ];
     }),
   );
   const maintainers = packument.maintainers.map(maintainer => maintainer.name);
@@ -301,13 +392,11 @@ const provenanceOf = async (
   signals: Signals,
 ): Promise<string | null | Refusal> => {
   const url = `${base}/-/npm/v1/attestations/${pathOf(name)}@${version}`;
-  const answered = await answerOf(url, signals, ANSWER_BYTES);
+  const answered = await answerOf(url, signals, ATTESTATIONS_BYTES);
   if (isRefusal(answered)) return answered;
   if (answered.status === 404 && isAttested === false) return null;
   if (answered.status === 404)
-    return askRefusal(
-      `the registry answered 404 to GET ${url}, whose packument marks attestations`,
-    );
+    return askRefusal(`the registry answered 404 to GET ${url}, whose entry marks attestations`);
   const found = await parsedOf(`the answer to GET ${url}`, answered.bytes, AttestationsSchema);
   if (isRefusal(found)) return found;
   const statements = found.attestations.filter(
@@ -406,6 +495,13 @@ const packumentBoundRefusal = (): Refusal => ({
   kind: 'ask',
   step: STEP,
   reason: `the pull request needs more packuments than the check reads, at most ${READS}`,
+  next: ASK_NEXT,
+});
+
+const attestationsBoundRefusal = (): Refusal => ({
+  kind: 'ask',
+  step: STEP,
+  reason: `the pull request needs more attestations than the check reads, at most ${ATTESTATIONS}`,
   next: ASK_NEXT,
 });
 

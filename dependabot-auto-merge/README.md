@@ -40,7 +40,11 @@ of a new publisher; else the account that published it, by a name npm allows an 
 npm-user-validate 4.0.0 defines it. The registry serves a
 configuration's id as a lower-case UUID, with or without a leading `oidc:`, both read as the same
 configuration; npm documents neither form, and any other form, like a version whose publisher the
-registry does not name, counts as one of a new publisher.
+registry does not name, counts as one of a new publisher. When a held version has provenance, as
+its `dist.attestations` marks it, a version passes only with an SLSA provenance statement naming
+the same source repository as that of the nearest held version with provenance, else it waits 14
+days too: a stolen account token publishes without provenance, or with provenance from another
+repository.
 
 For these facts the check reads the npm registry, registry.npmjs.org. For a new package and the
 package that depends on it, it reads the packument, npm's word for what the registry serves of a
@@ -48,8 +52,10 @@ package, and the attestations of each version it reads of them, whether its entr
 not: a 404 or an answer without an SLSA provenance statement reads as no provenance only for a
 version whose entry marks none. For every other version of a held package, it reads its version
 manifest, what the registry serves of one version, then those of the held versions, nearest
-first, until one has the same publisher, and the packument only for a version whose publisher is
-new. It reads at most 50 packuments, 50 attestations and 600 version manifests per pull request.
+first, until one has the same publisher and it knows the nearest held version with provenance;
+then the attestations of the version and of that held version, when both have provenance, and
+the packument only for a version the publisher rule holds back. It reads at most 50 packuments,
+300 attestations and 600 version manifests per pull request.
 It reads only when nothing else makes the pull request wait, sends no token, no cookie and no
 authorization header, and follows no redirect. A provenance statement counts as the registry
 serves it, bound to its version by its subject and sha512; its signature is not verified.
@@ -67,7 +73,8 @@ re-runs it, or Dependabot's next pull request on the same line is judged anew.
 > registry does not know it, does not serve its version, or serves it with another integrity than
 > the lockfile's, and while it is younger than 14 days when the registry does not show the
 > maintainers and source of the package that depends on it. A version of a held package from a
-> publisher of none of its held versions waits while it is younger than 14 days, as a new package
+> publisher of none of its held versions, or without provenance of the source repository of the
+> nearest held version with provenance, waits while it is younger than 14 days, as a new package
 > does, also a security fix's. A direct dependency merges only between two releases: a move from or
 > to a prerelease waits, also `1.2.3-rc.1` to `1.2.3-rc.2`. Nothing re-runs the check when such a
 > version turns 14 days old: only a re-run of the auto-merge run by the rerun workflow, or

@@ -93,12 +93,15 @@ and its README lists them with the steps only the person does in the browser.
   14 days and the registry still serves it with the lockfile's integrity, as code of a party the
   lockfile never trusted. The publisher is the account, by a name npm allows an account, or for
   trusted publishing the provider and the id of its configuration, so a release from another
-  configuration waits as well. Those reads go to registry.npmjs.org alone, as GET requests
-  without a token that follow no redirect, at most 50 packuments, 50 attestations and 600
-  version manifests, 100 MiB a packument or attestations answer, 1 MiB a version manifest and 10
-  minutes in all: the job holds a token that reads the repository, which must reach no other
-  server, and an answer of the registry decides a merge, so no other server may give it and none
-  may stall the job. The steps and what waits stand in
+  configuration waits as well. When a held version has provenance, a held package's new version
+  waits 14 days too unless its SLSA provenance statement names the same source repository as that
+  of the nearest held version with provenance: a stolen account token publishes without
+  provenance, or with provenance from another repository. Those reads go to registry.npmjs.org
+  alone, as GET requests without a token that follow no redirect, at most 50 packuments, 300
+  attestations and 600 version manifests, 100 MiB a packument, 1 MiB an attestations answer or a
+  version manifest and 10 minutes in all: the job holds a token that reads the repository, which
+  must reach no other server, and an answer of the registry decides a merge, so no other server
+  may give it and none may stall the job. The steps and what waits stand in
   [dependabot-auto-merge/README.md](dependabot-auto-merge/README.md).
 - **Dependabot moves the pins forward weekly, within their major version.** A pin nobody
   updates rots, and a rotten pin is an action that no longer gets its fixes. `ignore` in
