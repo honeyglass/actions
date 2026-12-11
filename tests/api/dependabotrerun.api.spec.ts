@@ -667,7 +667,6 @@ describe('find-reruns', () => {
   const refusedLists: [string, Answer, () => void, 'public' | 'private', boolean][] = [
     ['403 to the pull requests of a private repository', FORBIDDEN, () => {}, 'private', true],
     ['403 to the runs of a private repository', FORBIDDEN, runsRefused, 'private', true],
-    ['429 to the pull requests of a private repository', LIMITED, () => {}, 'private', true],
     ['422 to the pull requests of a private repository', UNPROCESSABLE, () => {}, 'private', true],
     ['403 to the pull requests of a public repository', FORBIDDEN, () => {}, 'public', false],
     ['403 to the runs of a public repository', FORBIDDEN, runsRefused, 'public', false],
@@ -716,20 +715,26 @@ describe('find-reruns', () => {
       );
     });
 
-  test('keeps a failure of GitHub for a re-run, and adds no right', async () => {
-    answers.clear();
-    fitting('private');
-    answers.set(pullsKey(), { status: 502, body: { message: 'Bad Gateway' } });
-    const result = await findReruns();
-    assert.equal(result.status, 2);
-    assert.deepEqual(refusalOf(result.stderr), { kind: 'retry', step: STEP });
-    const next = readRefusal(result.stderr.split('\n').slice(1, -2).join('\n'))?.next ?? '';
-    assert.equal(next, 're-run the job in a few minutes');
-    assert.deepEqual(
-      requests.map(({ key }) => key),
-      [...CHECKED, pullsKey()],
-    );
-  });
+  // A failure of GitHub, and its rate limit, which names no time to wait here.
+  const retried: [string, Answer, string][] = [
+    ['a failure of GitHub', { status: 502, body: { message: 'Bad Gateway' } }, 'in a few minutes'],
+    ["GitHub's rate limit", LIMITED, 'in an hour'],
+  ];
+  for (const [name, answer, when] of retried)
+    test(`keeps ${name} for a re-run, and adds no right`, async () => {
+      answers.clear();
+      fitting('private');
+      answers.set(pullsKey(), answer);
+      const result = await findReruns();
+      assert.equal(result.status, 2);
+      assert.deepEqual(refusalOf(result.stderr), { kind: 'retry', step: STEP });
+      const next = readRefusal(result.stderr.split('\n').slice(1, -2).join('\n'))?.next ?? '';
+      assert.equal(next, `re-run the job ${when}`);
+      assert.deepEqual(
+        requests.map(({ key }) => key),
+        [...CHECKED, pullsKey()],
+      );
+    });
 
   test('passes a private repository with its two workflows, GitHub knowing no dependabot-rerun-active.yml', async () => {
     answers.clear();

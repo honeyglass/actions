@@ -53,3 +53,20 @@ export declare const contentsOf: (repository: string, path: string, sha: string,
  * The repository, the path and the sha come from the caller's constants and grammars alone.
  */
 export declare const rawTextOf: (repository: string, path: string, sha: string, github: GitHub) => Promise<string | Refusal>;
+/**
+ * Whether GitHub refused a request by its rate limit: 429, or 403 with no request left or a time
+ * to wait, as GitHub's docs on rate limits name the answer.
+ *
+ * @param status - the answer's status
+ * @param headers - the answer's headers, their names in lower case
+ * @returns true for an answer of the rate limit
+ */
+export declare const isLimited: (status: number, headers: Record<string, string>) => boolean;
+/**
+ * When GitHub lets the next request through, as its headers name it: after a time, in a number of
+ * seconds, or in an hour when they name neither.
+ *
+ * @param headers - the answer's headers, their names in lower case
+ * @returns the words that follow "re-run the job"
+ */
+export declare const resetOf: (headers: Record<string, string>) => string;

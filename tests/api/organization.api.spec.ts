@@ -40,9 +40,10 @@ const DEPENDABOT_APP = {
   owner: { login: 'github', type: 'Organization' },
 };
 
-// What the fake answers a request, by method and path, and every request it got. An answer may be
-// a list, given in turn with the last one kept, or computed from the request's body.
-type Answer = { status: number; body: unknown };
+// What the fake answers a request, by method and path, with the headers it names, and every request
+// it got. An answer may be a list, given in turn with the last one kept, or computed from the
+// request's body.
+type Answer = { status: number; body: unknown; headers?: Record<string, string> };
 type Request = { key: string; body: unknown };
 type Answering = Answer | ((body: unknown) => Answer);
 const answers = new Map<string, Answering | Answering[]>();
@@ -105,7 +106,7 @@ const server = createServer((request, response) => {
         status: 404,
         body: { message: 'Not Found' },
       };
-    response.writeHead(answer.status, { 'content-type': 'application/json' });
+    response.writeHead(answer.status, { 'content-type': 'application/json', ...answer.headers });
     response.end(JSON.stringify(answer.body));
   });
 });
@@ -1245,6 +1246,37 @@ describe('setup', () => {
       false,
     );
   });
+
+  // GitHub's rate limit answers 403 or 429 with no request left or a time to wait; the plain 403 of
+  // a token without the right stays the person's, as the stops above show.
+  const limited: [string, Answer, RegExp][] = [
+    [
+      'a 403 with no request left',
+      {
+        status: 403,
+        body: { message: 'API rate limit exceeded' },
+        headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1797000000' },
+      },
+      /re-run the job after 2026-12-11T14:40:00\.000Z/,
+    ],
+    [
+      'a 429 with a time to wait',
+      { status: 429, body: { message: 'secondary rate limit' }, headers: { 'retry-after': '60' } },
+      /re-run the job in 60 seconds/,
+    ],
+  ];
+  for (const [name, answer, next] of limited) {
+    test(`asks for a later run when GitHub's rate limit answers the list with ${name}`, async () => {
+      answerEarlier();
+      answerConfiguration();
+      answers.set(CONFIGURATION_LIST, answer);
+      const result = await setup();
+      assert.equal(result.status, 2);
+      assert.deepEqual(refusalOf(result.stderr), { kind: 'retry', step: STEP });
+      assert.match(reasonOf(result.stderr) ?? '', /, as its limit of requests is used up$/);
+      assert.match(result.stderr, next);
+    });
+  }
 
   test('asks for a later run when GitHub answers 409 to the update of the configuration', async () => {
     answerEarlier();

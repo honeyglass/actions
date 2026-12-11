@@ -148,7 +148,7 @@ const pagesOf = async (api, visibility, path, schema, entriesOf) => {
 };
 // The refusal of a read GitHub refused for the person, a list or a workflow's record, its own next
 // kept: only in a private repository does it gain the two rights, as a condition, so no text sends
-// a public repository to a right its job does not need, and an answer such as a rate limit loses
+// a public repository to a right its job does not need, and an answer such as a 422 loses
 // nothing.
 const rightsRefusal = (visibility, refusal) => {
     if (visibility === 'public')

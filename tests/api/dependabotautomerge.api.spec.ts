@@ -59,9 +59,15 @@ const contents = (path: string, sha: string) =>
 
 // What a fake answers a request, by method and path, and every request it got. A list answers
 // one entry per request, its last entry from then on, as a check run that finishes. An answer with
-// raw is a file's text as the raw media type serves it; one with location is a redirect; one that
-// hangs never answers.
-type Answer = { status: number; body?: unknown; raw?: string | Buffer; location?: string };
+// raw is a file's text as the raw media type serves it; one with location is a redirect; one with
+// headers sends them too; one that hangs never answers.
+type Answer = {
+  status: number;
+  body?: unknown;
+  raw?: string | Buffer;
+  location?: string;
+  headers?: Record<string, string>;
+};
 type Request = {
   key: string;
   authorization: string | undefined;
@@ -99,7 +105,7 @@ const fakeOf = (
         : listed;
       if (answer === HANGS) return;
       if (answer?.raw !== undefined) {
-        response.writeHead(answer.status, { 'content-type': 'text/plain' });
+        response.writeHead(answer.status, { 'content-type': 'text/plain', ...answer.headers });
         response.end(answer.raw);
         return;
       }
@@ -107,6 +113,7 @@ const fakeOf = (
       response.writeHead(answer?.status ?? 500, {
         'content-type': 'application/json',
         ...location,
+        ...answer?.headers,
       });
       response.end(JSON.stringify(answer?.body));
     });
@@ -583,6 +590,47 @@ describe('check', () => {
     assert.equal(result.output, '');
     assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
   });
+
+  // GitHub's rate limit answers 403 or 429 with no request left or a time to wait; a 403 without
+  // either is the token's or the settings', the person's to look at.
+  const limited: [string, Answer, string, RegExp][] = [
+    [
+      'asks for a re-run after the reset when the limit of requests is used up',
+      {
+        status: 403,
+        body: { message: 'API rate limit exceeded' },
+        headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1797000000' },
+      },
+      'retry',
+      /as its limit of requests is used up[\s\S]*re-run the job after 2026-12-11T14:40:00\.000Z/,
+    ],
+    [
+      'asks for a re-run in the seconds a secondary limit names',
+      { status: 429, body: { message: 'secondary rate limit' }, headers: { 'retry-after': '60' } },
+      'retry',
+      /re-run the job in 60 seconds/,
+    ],
+    [
+      'leaves a 403 without a used-up limit to the person',
+      {
+        status: 403,
+        body: { message: 'Resource not accessible by integration' },
+        headers: { 'x-ratelimit-remaining': '4999' },
+      },
+      'ask',
+      /check the token's permissions/,
+    ],
+  ];
+  for (const [name, answer, kind, reason] of limited) {
+    test(name, async () => {
+      answers.set(COMMITS, answer);
+      const result = await check();
+      assert.equal(result.status, 2);
+      assert.equal(result.output, '');
+      assert.deepEqual(refusalOf(result.stderr), { kind, step: STEP });
+      assert.match(result.stderr, reason);
+    });
+  }
 
   // Each answer made only when its case runs, as one holds more than 100 MiB.
   const unreadable: [string, () => Answer, string, RegExp][] = [

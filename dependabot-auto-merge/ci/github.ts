@@ -19,6 +19,7 @@
 import { $try, isRefusal, parseJson, quoted, trySync$ } from '@honeyglass/utils/ts';
 import type { Refusal } from '@honeyglass/utils/ts';
 import type { z } from 'zod';
+import { isLimited, resetOf } from '../../supply-check/core/github.ts';
 
 export const STEP = 'dependabot auto-merge';
 
@@ -41,6 +42,9 @@ const ANSWER_BYTES = 100 * 1024 * 1024;
 /** Where the API answers, the token that authorizes the requests, and the step a refusal names. */
 export type Api = { url: string; token: string | undefined; step: string };
 
+// GitHub's answer to one request: its status, its headers by their names in lower case, its body.
+type Answer = { status: number; headers: Record<string, string>; bytes: Uint8Array };
+
 /**
  * The API's base URL and the token, or a refusal for a URL that would send the token elsewhere.
  *
@@ -62,9 +66,9 @@ export const apiOf = (env: NodeJS.ProcessEnv, step: string): Api | Refusal => {
 /**
  * The answer GitHub gives to `method` on `path`, checked by `schema`, or a refusal.
  *
- * A 5xx answer, a 409 and a request that does not reach GitHub are the agent's to retry; any other
- * answer outside 2xx says the token or the settings of the repository or organization are wrong,
- * which the person decides.
+ * A 5xx answer, a 409, an answer of GitHub's rate limit and a request that does not reach GitHub
+ * are the agent's to retry; any other answer outside 2xx says the token or the settings of the
+ * repository or organization are wrong, which the person decides.
  * An answer with no body, a 204 or the 202 GitHub may send to an attach, reads as null, so the
  * schema still decides whether the caller needed one.
  *
@@ -146,29 +150,33 @@ export const requestedText = async (api: Api, path: string): Promise<string | Re
     : answerRefusal(api.step, `GET ${url} answered no UTF-8 text`, error);
 };
 
-// GitHub's status and body for one request, or the refusal when no answer came or a larger one
-// than GitHub serves.
+// GitHub's status, headers and body for one request, or the refusal when no answer came or a
+// larger one than GitHub serves.
 const answerOf = async (
   api: Api,
   method: string,
   url: string,
   accept: string,
   body?: unknown,
-): Promise<{ status: number; bytes: Uint8Array } | Refusal> => {
-  const headers = headersOf(api.token, accept);
-  const init = { method, headers, signal: AbortSignal.timeout(FETCH_MS) };
+): Promise<Answer | Refusal> => {
+  const init = {
+    method,
+    headers: headersOf(api.token, accept),
+    signal: AbortSignal.timeout(FETCH_MS),
+  };
   const sent = body === undefined ? init : { ...init, body: JSON.stringify(body) };
   const { data, error } = await $try(async () => {
     const response = await fetch(url, sent);
-    return { status: response.status, bytes: await bytesOf(response, ANSWER_BYTES) };
+    const headers = Object.fromEntries(response.headers);
+    return { status: response.status, headers, bytes: await bytesOf(response, ANSWER_BYTES) };
   });
   if (error !== null) return unreached(api.step, method, url, error);
-  const { status, bytes } = data;
+  const { status, headers, bytes } = data;
   if (bytes === undefined) {
     const reason = `${method} ${url} answered more than ${ANSWER_BYTES} bytes`;
     return answerRefusal(api.step, reason, `status ${status}`);
   }
-  return { status, bytes };
+  return { status, headers, bytes };
 };
 
 /**
@@ -220,10 +228,18 @@ const statusRefusal = (
   step: string,
   method: string,
   url: string,
-  { status, bytes }: { status: number; bytes: Uint8Array },
+  { status, headers, bytes }: Answer,
 ): Refusal => {
   const text = new TextDecoder().decode(bytes);
   const reason = `GitHub answered ${status} to ${method} ${url}`;
+  if (isLimited(status, headers))
+    return {
+      kind: 'retry',
+      step,
+      reason: `${reason}, as its limit of requests is used up`,
+      next: `re-run the job ${resetOf(headers)}`,
+      cause: text,
+    };
   // GitHub answers 409 while other work on the resource is in progress, as its docs say for a code
   // security configuration, so a later run may pass.
   if (status >= 500 || status === 409)

@@ -8,6 +8,8 @@
  * mainAnswer: whether main holds a commit, or why GitHub did not say.
  * visibilityOf, contentsOf, rawTextOf: a repository's visibility, a folder's entries and a file's
  * text at a commit, or why GitHub did not answer them.
+ * isLimited, resetOf: whether GitHub refused a request by its rate limit, and when it lets the next
+ * one through, which dependabot-auto-merge's requests share.
  *
  * GitHub serves a fork's commit under the URL of the repository too, so only main's history
  * proves a pin. Every answer but "on main" or "unknown commit" refuses, so none passes unasked.
@@ -320,14 +322,27 @@ const statusRefusal = (url: string, { status, headers, text }: Answer, asked: As
   };
 };
 
-// GitHub's rate limit: 429, or 403 with no request left or a time to wait.
-const isLimited = (status: number, headers: Record<string, string>) => {
+/**
+ * Whether GitHub refused a request by its rate limit: 429, or 403 with no request left or a time
+ * to wait, as GitHub's docs on rate limits name the answer.
+ *
+ * @param status - the answer's status
+ * @param headers - the answer's headers, their names in lower case
+ * @returns true for an answer of the rate limit
+ */
+export const isLimited = (status: number, headers: Record<string, string>) => {
   const isUsedUp = headers['x-ratelimit-remaining'] === '0' || 'retry-after' in headers;
   return status === 429 || (status === 403 && isUsedUp);
 };
 
-// When GitHub lets the next request through, as its headers name it: a time or a wait in seconds.
-const resetOf = (headers: Record<string, string>) => {
+/**
+ * When GitHub lets the next request through, as its headers name it: after a time, in a number of
+ * seconds, or in an hour when they name neither.
+ *
+ * @param headers - the answer's headers, their names in lower case
+ * @returns the words that follow "re-run the job"
+ */
+export const resetOf = (headers: Record<string, string>) => {
   const reset = headers['x-ratelimit-reset'] ?? '';
   if (/^\d{1,12}$/.test(reset)) return `after ${new Date(Number(reset) * 1000).toISOString()}`;
   const wait = headers['retry-after'] ?? '';

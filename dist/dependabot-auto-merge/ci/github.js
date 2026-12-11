@@ -17,6 +17,7 @@
  * @example const commits = await requested(api, 'GET', `/repos/${repository}/pulls/7/commits`, CommitsSchema)
  */
 import { $try, isRefusal, parseJson, quoted, trySync$ } from '@honeyglass/utils/ts';
+import { isLimited, resetOf } from "../../supply-check/core/github.js";
 export const STEP = 'dependabot auto-merge';
 /** Thirty seconds, so an API that hangs fails the job instead of holding it. */
 export const FETCH_MS = 30_000;
@@ -52,9 +53,9 @@ export const apiOf = (env, step) => {
 /**
  * The answer GitHub gives to `method` on `path`, checked by `schema`, or a refusal.
  *
- * A 5xx answer, a 409 and a request that does not reach GitHub are the agent's to retry; any other
- * answer outside 2xx says the token or the settings of the repository or organization are wrong,
- * which the person decides.
+ * A 5xx answer, a 409, an answer of GitHub's rate limit and a request that does not reach GitHub
+ * are the agent's to retry; any other answer outside 2xx says the token or the settings of the
+ * repository or organization are wrong, which the person decides.
  * An answer with no body, a 204 or the 202 GitHub may send to an attach, reads as null, so the
  * schema still decides whether the caller needed one.
  *
@@ -124,24 +125,28 @@ export const requestedText = async (api, path) => {
         ? text
         : answerRefusal(api.step, `GET ${url} answered no UTF-8 text`, error);
 };
-// GitHub's status and body for one request, or the refusal when no answer came or a larger one
-// than GitHub serves.
+// GitHub's status, headers and body for one request, or the refusal when no answer came or a
+// larger one than GitHub serves.
 const answerOf = async (api, method, url, accept, body) => {
-    const headers = headersOf(api.token, accept);
-    const init = { method, headers, signal: AbortSignal.timeout(FETCH_MS) };
+    const init = {
+        method,
+        headers: headersOf(api.token, accept),
+        signal: AbortSignal.timeout(FETCH_MS),
+    };
     const sent = body === undefined ? init : { ...init, body: JSON.stringify(body) };
     const { data, error } = await $try(async () => {
         const response = await fetch(url, sent);
-        return { status: response.status, bytes: await bytesOf(response, ANSWER_BYTES) };
+        const headers = Object.fromEntries(response.headers);
+        return { status: response.status, headers, bytes: await bytesOf(response, ANSWER_BYTES) };
     });
     if (error !== null)
         return unreached(api.step, method, url, error);
-    const { status, bytes } = data;
+    const { status, headers, bytes } = data;
     if (bytes === undefined) {
         const reason = `${method} ${url} answered more than ${ANSWER_BYTES} bytes`;
         return answerRefusal(api.step, reason, `status ${status}`);
     }
-    return { status, bytes };
+    return { status, headers, bytes };
 };
 /**
  * The body's bytes, or undefined once they pass `limit`, as the rest is then not read.
@@ -185,9 +190,17 @@ const answerRefusal = (step, reason, cause) => ({
     next: 'ask the person to look at the pull request, which the check could not read whole',
     cause,
 });
-const statusRefusal = (step, method, url, { status, bytes }) => {
+const statusRefusal = (step, method, url, { status, headers, bytes }) => {
     const text = new TextDecoder().decode(bytes);
     const reason = `GitHub answered ${status} to ${method} ${url}`;
+    if (isLimited(status, headers))
+        return {
+            kind: 'retry',
+            step,
+            reason: `${reason}, as its limit of requests is used up`,
+            next: `re-run the job ${resetOf(headers)}`,
+            cause: text,
+        };
     // GitHub answers 409 while other work on the resource is in progress, as its docs say for a code
     // security configuration, so a later run may pass.
     if (status >= 500 || status === 409)
