@@ -157,8 +157,8 @@ and "Use of Advanced Security features in all other repositories requires a lice
 custom configuration's Secret Protection is "a paid feature for private and internal repositories".
 The docs do not state validity checks, extended metadata, non provider patterns or delegated alert
 dismissal as free in a public repository, so they stay disabled. GitHub's answer holds neither
-product field; what it holds for `advanced_security` in this configuration is not documented, and
-the read-back does not compare it.
+product field. For `advanced_security` in this configuration it holds `secret_protection`, which
+its docs do not document and the run of 2026-12-11 showed; the read-back does not compare it.
 
 After both configurations, `setup` reads the defaults GitHub holds, makes the first the default for
 new private and internal repositories, then this one the default for new public repositories, and
@@ -205,11 +205,14 @@ configuration from the next run's attachment.
 > of a public repository to private and don't pay for Advanced Security, Advanced Security features
 > will be disabled for that repository". Run `setup` after a repository's visibility changes.
 
-Not shown by a run yet: that GitHub takes Secret Protection enabled with Code Security disabled in
-this organization, what it then holds for `advanced_security`, that it takes a `public` default
-beside `private_and_internal` (its REST docs name a 422 "a public default is not supported in the
-current environment"), how long the attachment takes, that each public repository then shows both
-features enabled, and the move of a repository that is no longer public.
+The run of 2026-12-11 showed that GitHub takes Secret Protection enabled with Code Security
+disabled on this organization's plan, holds `advanced_security: secret_protection` for this
+configuration, takes a `public` default beside `private_and_internal`, answers the attachment, and
+holds this configuration `enforced` in each public repository, with both features enabled, within
+the default timeout. Not shown by a run yet: the move of a repository that is no longer public, a
+409 while GitHub applies a configuration, a refused public default (GitHub's REST docs name a 422
+"a public default is not supported in the current environment") and the first set back after it,
+a repository created after a run, and the alerts of the history scan.
 
 > [!WARNING]
 > Both configurations are enforced: a new repository that should run without alerts or security

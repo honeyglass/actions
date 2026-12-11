@@ -158,9 +158,12 @@ and its README lists them with the steps only the person does in the browser.
   Protection does not stay enabled where it is paid; between two runs it does, and a repository
   made public keeps secret scanning off until the next run. `setup` sends an update or an
   attachment only while GitHub applies neither configuration, as GitHub refuses one during its
-  work. Private repositories stay without secret scanning. Not shown by a run yet: that GitHub
-  takes this configuration and the public default in the organization's plan, and what it then
-  holds.
+  work. Private repositories stay without secret scanning. The run of 2026-12-11 showed GitHub
+  taking this configuration and the public default on the organization's plan, holding
+  `advanced_security: secret_protection` for it, and every public repository enforced with both
+  features enabled. Not shown by a run yet: the move of a repository that is no longer public, a
+  refused public default and the first set back after it, a 409 while GitHub applies a
+  configuration, and the alerts of the history scan.
 - **The package manager is pinned by hash.** `packageManager` in `package.json` names
   pnpm with the sha512 of its tarball, and Corepack, which ships with Node, refuses a
   download whose hash differs. No action installs pnpm: the one that would reads the

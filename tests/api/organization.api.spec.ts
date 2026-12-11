@@ -250,7 +250,7 @@ const PUBLIC_CONFIGURATION = {
 const { dependabot_reachability: _publicReachability, ...PUBLIC_SENT } = PUBLIC_CONFIGURATION;
 
 // What GitHub's answer holds of the public configuration: no product field, as its schema has
-// none, and advanced_security as GitHub derives it, not documented.
+// none.
 const { code_security: _code, secret_protection: _secret, ...PUBLIC_ANSWERED } = PUBLIC_SENT;
 
 // The six public repositories of the organization, as GitHub lists them.
@@ -317,7 +317,8 @@ const listed = (id: number, fields: Record<string, unknown> = {}) => ({
   ...fields,
 });
 
-// The organization's public configuration, as GitHub answers it.
+// The organization's public configuration, as GitHub answers it, with the advanced_security it
+// held for it on 2026-12-11, which its docs do not document.
 const listedPublic = (id: number, fields: Record<string, unknown> = {}) => ({
   ...PUBLIC_ANSWERED,
   advanced_security: 'secret_protection',
