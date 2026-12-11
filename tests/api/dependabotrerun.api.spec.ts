@@ -887,6 +887,8 @@ describe('find-reruns', () => {
   const misplaced: [string, Record<string, string>, string[]][] = [
     ['a job without an output file', { GITHUB_OUTPUT: '' }, []],
     ['a repository that is no owner/name', { GITHUB_REPOSITORY: 'oriko' }, []],
+    ['a repository named ..', { GITHUB_REPOSITORY: 'honeyglass/..' }, []],
+    ['a repository named .', { GITHUB_REPOSITORY: 'honeyglass/.' }, []],
     ['an argument after the command', {}, ['--all']],
   ];
   for (const [name, env, args] of misplaced)
@@ -1053,6 +1055,8 @@ describe('rerun.sh', () => {
     ['a space before the first id', { RERUN: ' 2' }],
     ['101 ids in one list', { RERUN: Array.from({ length: 101 }, () => '7').join(' ') }],
     ['a repository that is no owner/name', { REPOSITORY: 'oriko' }],
+    ['a repository named ..', { REPOSITORY: 'honeyglass/..' }],
+    ['a repository named .', { REPOSITORY: 'honeyglass/.' }],
   ];
   for (const [name, env] of malformed)
     test(`stops before any request for ${name}`, () => {
@@ -1239,6 +1243,14 @@ describe('rerun-active.sh', () => {
     }
   });
 
+  test("reads the workflow of a repository whose name starts with a dot, as an organization's .github", () => {
+    const result = rerunActiveSh({ REPOSITORY: 'octo-org/.github' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(result.calls, [
+      'api repos/octo-org/.github/actions/workflows/dependabot-rerun.yml',
+    ]);
+  });
+
   // GitHub's documented states beside active, then a state it does not document, the same word
   // in another letter case, a state beside gh's notice, an answer without a state, an empty one.
   const off: [string, Record<string, string>, string][] = [
@@ -1352,6 +1364,8 @@ describe('rerun-active.sh', () => {
   const malformed: [string, Record<string, string>][] = [
     ['a repository that is no owner/name', { REPOSITORY: 'oriko' }],
     ['a repository with a path in it', { REPOSITORY: 'honeyglass/../oriko/x' }],
+    ['a repository named ..', { REPOSITORY: 'honeyglass/..' }],
+    ['a repository named .', { REPOSITORY: 'honeyglass/.' }],
     ['no repository', { REPOSITORY: '' }],
     ['no visibility', { PRIVATE: '' }],
     ['a visibility in another letter case', { PRIVATE: 'TRUE' }],

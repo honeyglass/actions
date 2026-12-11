@@ -54,8 +54,10 @@ rerun__main() {
 # @stderr the first value of the wrong form
 rerun__inputs_valid() {
   local ids='^([1-9][0-9]{0,19}( [1-9][0-9]{0,19}){0,99})?$'
+  # A repository's name holds a character beside dots, as a name of dots alone is a path step that
+  # climbs in the request's path.
   local -a checks=(
-    "REPOSITORY:^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"
+    "REPOSITORY:^[A-Za-z0-9-]+/[A-Za-z0-9._-]*[A-Za-z0-9_-][A-Za-z0-9._-]*$"
     "RERUN:$ids"
     "RERUN_FAILED_JOBS:$ids"
   )

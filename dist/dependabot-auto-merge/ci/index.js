@@ -32,6 +32,7 @@ import { appendFile, readFile } from 'node:fs/promises';
 import { $try, isRefusal, parseJson, quoted } from '@honeyglass/utils/ts';
 import { setUp } from "../../organization/ci/setup.js";
 import { fenced } from "../../supply-check/ci/fence.js";
+import { OWNER_NAME } from "../../supply-check/core/grammar.js";
 import { rulesetsOf } from "../core/rulesets.js";
 import { checked } from "./check.js";
 import { found } from "./find.js";
@@ -41,7 +42,6 @@ import { timingOf, waited } from "./wait.js";
 const USAGE = "'dependabot-auto-merge check|wait [--interval-ms <ms>] [--timeout-ms <ms>]' in a pull request's job, 'dependabot-auto-merge find-reruns' in the rerun workflow's job, or 'dependabot-auto-merge setup <owner/name> -- <check>...'";
 // The exit code of a refusal; every other answer exits 0.
 const REFUSED = 2;
-const REPOSITORY = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 // Thirty seconds between two looks, a few requests a minute; thirty minutes in all, longer than
 // the slowest CI of the repositories that run the action.
 const TIMING = { intervalMs: 30_000, timeoutMs: 1_800_000 };
@@ -122,7 +122,7 @@ const waitLines = async (api, env, timing) => {
 const findLines = async (api, env) => {
     const repository = env['GITHUB_REPOSITORY'] ?? '';
     const outputPath = env['GITHUB_OUTPUT'] ?? '';
-    if (REPOSITORY.test(repository) === false || outputPath === '')
+    if (OWNER_NAME.test(repository) === false || outputPath === '')
         return scheduleRefusal();
     const reruns = await found(api, repository, Date.now());
     if (isRefusal(reruns))
@@ -136,7 +136,7 @@ const findLines = async (api, env) => {
 };
 const setupLines = async (api, args) => {
     const [, repository = '', end, ...checks] = args;
-    const isValid = REPOSITORY.test(repository) && end === '--' && checks.length > 0;
+    const isValid = OWNER_NAME.test(repository) && end === '--' && checks.length > 0;
     if (isValid === false || checks.includes(''))
         return usageRefusal(args);
     return setUp(api, `/repos/${repository}/rulesets`, repository, rulesetsOf(checks), []);
@@ -146,7 +146,7 @@ const jobOf = async (env) => {
     const repository = env['GITHUB_REPOSITORY'] ?? '';
     const eventPath = env['GITHUB_EVENT_PATH'] ?? '';
     const outputPath = env['GITHUB_OUTPUT'] ?? '';
-    const isJob = REPOSITORY.test(repository) && eventPath !== '' && outputPath !== '';
+    const isJob = OWNER_NAME.test(repository) && eventPath !== '' && outputPath !== '';
     if (isJob === false)
         return jobRefusal();
     const { data: text, error } = await $try(readFile(eventPath, 'utf8'));

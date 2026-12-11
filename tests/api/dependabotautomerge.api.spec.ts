@@ -660,6 +660,15 @@ describe('check', () => {
     assert.equal(result.status, 2);
     assert.deepEqual(refusalOf(result.stderr), { kind: 'fix', step: STEP });
   });
+
+  for (const repository of ['honeyglass/..', 'honeyglass/.'])
+    test(`refuses a job whose repository is named ${repository.slice(11)}, before any request`, async () => {
+      const env = { GITHUB_REPOSITORY: repository, GITHUB_EVENT_PATH: eventFile() };
+      const result = await run(['check'], env);
+      assert.equal(result.status, 2);
+      assert.deepEqual(refusalOf(result.stderr), { kind: 'fix', step: STEP });
+      assert.deepEqual(requests, []);
+    });
 });
 
 describe('check, the versions a lockfile moves', () => {
@@ -4304,6 +4313,8 @@ describe('merge.sh', () => {
     ['a head that is no commit id', { HEAD: 'main' }],
     ['a number with a path in it', { NUMBER: '10/../11' }],
     ['a repository that is no owner/name', { REPOSITORY: 'oriko' }],
+    ['a repository named ..', { REPOSITORY: 'honeyglass/..' }],
+    ['a repository named .', { REPOSITORY: 'honeyglass/.' }],
     ['a branch that climbs out of refs/heads', { BRANCH: 'dependabot/../main' }],
     ['a branch with a space', { BRANCH: 'dependabot/x y' }],
   ];
@@ -4509,6 +4520,8 @@ describe('setup', () => {
     ['no check', ['setup', REPOSITORY, '--']],
     ['an app id before the checks', ['setup', REPOSITORY, '1234567', '--', 'checks']],
     ['a repository that is no owner/name', ['setup', 'oriko', '--', 'checks']],
+    ['a repository named ..', ['setup', 'honeyglass/..', '--', 'checks']],
+    ['a repository named .', ['setup', 'honeyglass/.', '--', 'checks']],
     ['an unknown command', ['merge']],
   ];
   for (const [name, args] of refused) {

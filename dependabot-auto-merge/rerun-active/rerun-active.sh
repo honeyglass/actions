@@ -25,7 +25,9 @@ set -euo pipefail
 #   private repository the file to delete
 # @exitcode 0 active, 1 private, any other state or refused, 2 a value of the wrong form
 rerun_active__main() {
-  if ! [[ "${REPOSITORY:-}" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]]; then
+  # A repository's name holds a character beside dots, as a name of dots alone is a path step that
+  # climbs in the request's path.
+  if ! [[ "${REPOSITORY:-}" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]*[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]]; then
     printf 'dependabot auto-merge: REPOSITORY has the wrong form; no workflow was read\n' >&2
     return 2
   fi

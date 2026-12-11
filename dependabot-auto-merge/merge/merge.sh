@@ -23,8 +23,10 @@ merge__main() {
 # @description whether REPOSITORY, NUMBER, HEAD and BRANCH have the form GitHub gives them
 # @stderr the first value of the wrong form
 merge__inputs_valid() {
+  # A repository's name holds a character beside dots, as a name of dots alone is a path step that
+  # climbs in the request's path.
   local -a checks=(
-    "REPOSITORY:^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"
+    "REPOSITORY:^[A-Za-z0-9-]+/[A-Za-z0-9._-]*[A-Za-z0-9_-][A-Za-z0-9._-]*$"
     "NUMBER:^[1-9][0-9]{0,9}$"
     "HEAD:^[0-9a-f]{40}$"
     "BRANCH:^[A-Za-z0-9._/@+-]+$"
