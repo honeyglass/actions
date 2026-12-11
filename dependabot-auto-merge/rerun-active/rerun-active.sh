@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# @file rerun-state.sh
+# @file rerun-active.sh
 # @brief The check that the repository's rerun workflow is on, as GitHub names its state.
 # @description
-#   The rerun-state job runs it on each Dependabot pull request with the job's token, which may
+#   The rerun-active job runs it on each Dependabot pull request with the job's token, which may
 #   read the repository's workflows, and no npm code: gh does the one request. In a public
 #   repository GitHub disables a scheduled workflow after 60 days without activity, and the
 #   workflow cannot report that itself. Only the state active passes; every other state, an
@@ -18,7 +18,7 @@ set -euo pipefail
 # @stdout that the workflow is active
 # @stderr the state, or gh's answer when GitHub refused, with the steps that turn it on
 # @exitcode 0 active, 1 any other state or refused, 2 a repository of the wrong form
-rerun_state__main() {
+rerun_active__main() {
   if ! [[ "${REPOSITORY:-}" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]]; then
     printf 'dependabot auto-merge: REPOSITORY has the wrong form; no workflow was read\n' >&2
     return 2
@@ -46,4 +46,4 @@ rerun_state__main() {
   printf 'the workflow %s is active\n' "$workflow"
 }
 
-rerun_state__main
+rerun_active__main

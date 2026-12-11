@@ -182,9 +182,9 @@ and fails the job at the end, naming the refused runs.
 > never re-run after CI passed.
 
 > [!WARNING]
-> A run someone already re-ran by hand, CI, [`rerun-state`](rerun-state/action.yml) or the
+> A run someone already re-ran by hand, CI, [`rerun-active`](rerun-active/action.yml) or the
 > auto-merge run, is never re-run by the workflow: it waits for the person, who re-runs it again.
-> A `rerun-state` run re-run before `gh workflow enable` fails again, and holds the auto-merge run
+> A `rerun-active` run re-run before `gh workflow enable` fails again, and holds the auto-merge run
 > back until the person re-runs it once more.
 
 > [!WARNING]
@@ -260,12 +260,12 @@ jobs:
 
 In a public repository GitHub disables a scheduled workflow after 60 days without activity, and
 then no re-run comes; the workflow cannot report that itself. So a third workflow runs on each
-Dependabot pull request: [`rerun-state`](rerun-state/action.yml) reads the state GitHub names for
+Dependabot pull request: [`rerun-active`](rerun-active/action.yml) reads the state GitHub names for
 `dependabot-rerun.yml` and fails unless it is `active`, naming
 `gh workflow enable dependabot-rerun.yml -R <repo>`, which turns it on again. Its failed run is
 one more run of the pull request: once the rerun workflow is on again and the age has passed, it
 is re-run with CI's failed runs, and the auto-merge run follows. So the person turns the workflow
-on first. A `rerun-state` run that failed again after a re-run, by hand while the workflow was
+on first. A `rerun-active` run that failed again after a re-run, by hand while the workflow was
 still off or on a second error of GitHub's, needs one more re-run by hand once the workflow is on,
 as the workflow re-runs a run once.
 
@@ -274,13 +274,13 @@ gives the same right more: it reads every workflow, run and job of the repositor
 logs, artifacts and caches, its concurrency groups, its environments with their branch policies
 and protection rules, and the OIDC subject claim customization. So the right stands in a workflow
 of its own, the job runs on a machine where no npm code ran and runs `gh` alone, from
-[`rerun-state.sh`](rerun-state/rerun-state.sh), and `gh`'s `--jq` keeps the state alone. The
+[`rerun-active.sh`](rerun-active/rerun-active.sh), and `gh`'s `--jq` keeps the state alone. The
 check job does not get the right.
 
-`.github/workflows/dependabot-rerun-state.yml` in each repository with the rerun workflow:
+`.github/workflows/dependabot-rerun-active.yml` in each repository with the rerun workflow:
 
 ```yaml
-name: dependabot-rerun-state
+name: dependabot-rerun-active
 
 on:
   pull_request:
@@ -291,14 +291,14 @@ permissions:
 jobs:
   # Fails while GitHub has turned the rerun workflow off; runs gh alone, with no npm code.
   # github.actor is who pushed, as GitHub names it; the pull request's author alone proves nothing.
-  rerun-state:
+  rerun-active:
     if: github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     permissions:
       actions: read
     steps:
       # Pinned to the same commit of honeyglass/actions as the auto-merge workflow.
-      - uses: honeyglass/actions/dependabot-auto-merge/rerun-state@<commit>
+      - uses: honeyglass/actions/dependabot-auto-merge/rerun-active@<commit>
 ```
 
 ## The repository's settings

@@ -1,7 +1,7 @@
 /**
  * The rerun workflow of Dependabot auto-merge: the finding rerunsOf at the package's subpath
  * './dependabot-auto-merge', the command find-reruns of the bin dependabot-auto-merge against a
- * fake GitHub API on this machine, and rerun.sh and rerun-state.sh, each with a fake gh on PATH.
+ * fake GitHub API on this machine, and rerun.sh and rerun-active.sh, each with a fake gh on PATH.
  *
  * The finding's cases pass an exact clock; the command's cases run on this machine's clock, their
  * runs a margin of an hour away from each boundary. Run with `pnpm test`, which runs the committed
@@ -35,7 +35,7 @@ const HEAD = 'a'.repeat(40);
 const OTHER_HEAD = 'b'.repeat(40);
 const CI = '.github/workflows/ci.yml';
 const AUTO_MERGE = '.github/workflows/dependabot-auto-merge.yml';
-const RERUN_STATE = '.github/workflows/dependabot-rerun-state.yml';
+const RERUN_ACTIVE = '.github/workflows/dependabot-rerun-active.yml';
 const STEP = 'dependabot auto-merge';
 const HOUR = 3_600_000;
 // How long after its first attempt GitHub still re-runs a run: 30 days.
@@ -177,15 +177,21 @@ describe('rerunsOf', () => {
     });
   });
 
-  test('re-runs a failed rerun-state run with CI, then the auto-merge run once both passed', () => {
-    const failed = [...FAILED, run({ id: 3, path: RERUN_STATE })];
+  test('re-runs a failed rerun-active run with CI, then the auto-merge run once both passed', () => {
+    const failed = [...FAILED, run({ id: 3, path: RERUN_ACTIVE })];
     assert.deepEqual(rerunsOf([pullRequest()], failed, READY, AGE), {
       rerun: [],
       rerunFailedJobs: [1, 3],
     });
     const passed = [
       ...PASSED,
-      run({ id: 3, path: RERUN_STATE, attempt: 2, startedAt: READY + HOUR, conclusion: 'success' }),
+      run({
+        id: 3,
+        path: RERUN_ACTIVE,
+        attempt: 2,
+        startedAt: READY + HOUR,
+        conclusion: 'success',
+      }),
     ];
     assert.deepEqual(rerunsOf([pullRequest()], passed, READY + 2 * HOUR, AGE), {
       rerun: [2],
@@ -193,10 +199,10 @@ describe('rerunsOf', () => {
     });
   });
 
-  test('re-runs the auto-merge run after a rerun-state run someone re-ran by hand', () => {
+  test('re-runs the auto-merge run after a rerun-active run someone re-ran by hand', () => {
     const byHand = run({
       id: 3,
-      path: RERUN_STATE,
+      path: RERUN_ACTIVE,
       attempt: 2,
       startedAt: PUSHED + HOUR,
       conclusion: 'success',
@@ -211,25 +217,25 @@ describe('rerunsOf', () => {
     });
   });
 
-  // A rerun-state run that failed on its second attempt: re-run by hand while the rerun workflow
+  // A rerun-active run that failed on its second attempt: re-run by hand while the rerun workflow
   // was still off, or re-run by pass 1 into a second error of GitHub's; and what pass 1 names at
   // the age beside it. The person's re-run of it after that lets pass 2 follow.
   const failedAgain: [string, WorkflowRun[], WorkflowRun, number[]][] = [
     [
       'by hand before the workflow was on again',
       FAILED,
-      run({ id: 3, path: RERUN_STATE, attempt: 2, startedAt: PUSHED + HOUR }),
+      run({ id: 3, path: RERUN_ACTIVE, attempt: 2, startedAt: PUSHED + HOUR }),
       [1],
     ],
     [
       'by pass 1, with CI',
       PASSED,
-      run({ id: 3, path: RERUN_STATE, attempt: 2, startedAt: READY + HOUR }),
+      run({ id: 3, path: RERUN_ACTIVE, attempt: 2, startedAt: READY + HOUR }),
       [],
     ],
   ];
   for (const [name, runs, sign, pass1] of failedAgain)
-    test(`holds the auto-merge run back after a rerun-state run failed again ${name}`, () => {
+    test(`holds the auto-merge run back after a rerun-active run failed again ${name}`, () => {
       assert.deepEqual(rerunsOf([pullRequest()], [...runs, sign], READY, AGE), {
         rerun: [],
         rerunFailedJobs: pass1,
@@ -900,8 +906,8 @@ describe('rerun.sh', () => {
   });
 });
 
-describe('rerun-state.sh', () => {
-  const RERUN_STATE_SH = join(ROOT, 'dependabot-auto-merge/rerun-state/rerun-state.sh');
+describe('rerun-active.sh', () => {
+  const RERUN_ACTIVE_SH = join(ROOT, 'dependabot-auto-merge/rerun-active/rerun-active.sh');
   // A gh on PATH that logs each call without its --jq filter, writes GH_NOTICE to stderr as gh
   // writes its notices, and applies the filter with jq to GH_WORKFLOW, the answer GitHub would
   // give; where jq prints null, gh prints an empty line. It refuses as gh does: GitHub's body
@@ -936,10 +942,10 @@ describe('rerun-state.sh', () => {
   });
 
   // The script with the job's variables and the fake gh, and the gh calls it made.
-  const rerunStateSh = (env: Record<string, string> = {}) => {
+  const rerunActiveSh = (env: Record<string, string> = {}) => {
     const log = join(mkdtempSync(join(scratch, 'gh.')), 'calls');
     writeFileSync(log, '');
-    const result = spawnSync('bash', [RERUN_STATE_SH], {
+    const result = spawnSync('bash', [RERUN_ACTIVE_SH], {
       encoding: 'utf8',
       env: {
         PATH: `${bin}:${process.env['PATH'] ?? ''}`,
@@ -962,7 +968,7 @@ describe('rerun-state.sh', () => {
   test('passes when GitHub names the rerun workflow active', () => {
     const envs: Record<string, string>[] = [{}, { GH_NOTICE: NOTICE }];
     for (const env of envs) {
-      const result = rerunStateSh(env);
+      const result = rerunActiveSh(env);
       assert.equal(result.status, 0, result.stderr);
       assert.equal(result.stdout, 'the workflow dependabot-rerun.yml is active\n');
       assert.deepEqual(result.calls, [SHOW]);
@@ -1004,7 +1010,7 @@ describe('rerun-state.sh', () => {
   ];
   for (const [name, env, state] of off)
     test(`fails with the steps that turn it on when the workflow is ${name}`, () => {
-      const result = rerunStateSh(env);
+      const result = rerunActiveSh(env);
       assert.equal(result.status, 1);
       assert.equal(result.stdout, '');
       assert.ok(result.stderr.includes(`has the state '${state}', not active`), result.stderr);
@@ -1034,7 +1040,7 @@ describe('rerun-state.sh', () => {
   ];
   for (const [name, env, step] of refused)
     test(`fails with gh's answer and the step to take when GitHub ${name}`, () => {
-      const result = rerunStateSh(env);
+      const result = rerunActiveSh(env);
       assert.equal(result.status, 1);
       assert.equal(result.stdout, '');
       assert.ok(result.stderr.includes(step), result.stderr);
@@ -1044,7 +1050,7 @@ describe('rerun-state.sh', () => {
     });
 
   test('fails with the steps that turn it on when the answer is no JSON', () => {
-    const result = rerunStateSh({ GH_WORKFLOW: '<html>Unicorn!</html>' });
+    const result = rerunActiveSh({ GH_WORKFLOW: '<html>Unicorn!</html>' });
     assert.equal(result.status, 1);
     assert.equal(result.stdout, '');
     assert.ok(result.stderr.includes(ENABLE), result.stderr);
@@ -1058,7 +1064,7 @@ describe('rerun-state.sh', () => {
   ];
   for (const [name, repository] of malformed)
     test(`stops before any request for ${name}`, () => {
-      const result = rerunStateSh({ REPOSITORY: repository });
+      const result = rerunActiveSh({ REPOSITORY: repository });
       assert.equal(result.status, 2);
       assert.deepEqual(result.calls, []);
     });
