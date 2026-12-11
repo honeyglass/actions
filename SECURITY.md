@@ -7,7 +7,8 @@ workflow, of `supply-check/action.yml`, of `claude/plugin-validate/action.yml`, 
 `pnpm-workspace.yaml` or of `.github/dependabot.yml` also stands there as a comment.
 The settings of the organization honeyglass act on GitHub, not in a file of this repository:
 the three rulesets, the workflow token's default, the pinning by commit id, pull requests by
-GitHub Actions, and Dependabot alerts and security updates for new repositories. The program
+GitHub Actions, Dependabot alerts and security updates for new repositories, and secret scanning
+with push protection for public repositories. The program
 `organization` of
 [honeyglass/actions](https://github.com/honeyglass/actions/tree/main/organization) writes them,
 and its README lists them with the steps only the person does in the browser.
@@ -116,9 +117,10 @@ and its README lists them with the steps only the person does in the browser.
   three days a version update waits, so the fix does not wait for the week. CI's frozen
   install still refuses a version younger than three days, so a fix that young fails CI until
   it is three days old and CI runs again.
-  The organization's code security configuration turns both settings on in every new
-  repository, so none starts without them, and enforces them, so the repository's owner cannot
-  switch them off; only an organization admin or security manager changes the configuration.
+  The organization's code security configurations turn both settings on in every new
+  repository, the first in a private or internal one and the public one (below) in a public one,
+  so none starts without them, and enforce them, so the repository's owner cannot switch them off;
+  only an organization admin or security manager changes a configuration.
   The person turns on alerts and security updates in a repository made before the
   configuration, or transferred into the organization.
   The configuration also holds GitHub Advanced Security disabled, the value GitHub creates it
@@ -131,11 +133,34 @@ and its README lists them with the steps only the person does in the browser.
   holds and the read-back sees. Beside Advanced Security disabled GitHub takes the features of both
   products only disabled (its 422 to one run), so the configuration holds them disabled and
   enforced, and by GitHub's docs on configuration enforcement "repository owners cannot change the
-  enablement status of features that are enabled or disabled by the configuration": a new
-  repository has secret scanning, push protection and code scanning default setup off, a public one
-  too, where GitHub offers them free, and its owner cannot switch them on. No repository created
-  after a run has shown it yet. The organization's repositories held the same on 2026-12-11;
+  enablement status of features that are enabled or disabled by the configuration": a new private
+  or internal repository has secret scanning, push protection and code scanning default setup off,
+  and its owner cannot switch them on. No repository created after a run has shown it yet;
   switching one on is a change of the configuration in `setup`'s code.
+- **Secret scanning and push protection guard every public repository.** A second code security
+  configuration of the organization, `public: dependabot and secret scanning`, is the default for
+  new public repositories, and `setup` attaches it to every existing public one. It enables secret
+  scanning, which reports a credential found anywhere in a repository's history, and push
+  protection, which refuses a push that brings one, so a leaked token is found and a new leak is
+  stopped before it is public. Both are free in a public repository by GitHub's docs ("Public
+  repository without GitHub Secret Protection": secret scanning and push protection), and the
+  configuration enables Secret Protection, which secret scanning needs there and which GitHub bills
+  only in private and internal repositories. Every other feature of Secret Protection and all of
+  Code Security stay disabled, as they are paid or not stated as free. Enabling secret scanning
+  scans the whole history and may raise alerts for old secrets; push protection acts on new pushes
+  only. `setup` reads the configuration back, then the defaults (the first for private and
+  internal, this one for public repositories, nothing else), then waits until each public
+  repository holds it enforced and shows both features enabled. A refusal from the first default
+  on sets the first back to the default it held before the run when that covered public
+  repositories, so no refusal leaves a new public repository with less than it had. A repository
+  that holds it but is
+  no longer public gets the first configuration on the next run, before the attachment, so Secret
+  Protection does not stay enabled where it is paid; between two runs it does, and a repository
+  made public keeps secret scanning off until the next run. `setup` sends an update or an
+  attachment only while GitHub applies neither configuration, as GitHub refuses one during its
+  work. Private repositories stay without secret scanning. Not shown by a run yet: that GitHub
+  takes this configuration and the public default in the organization's plan, and what it then
+  holds.
 - **The package manager is pinned by hash.** `packageManager` in `package.json` names
   pnpm with the sha512 of its tarball, and Corepack, which ships with Node, refuses a
   download whose hash differs. No action installs pnpm: the one that would reads the

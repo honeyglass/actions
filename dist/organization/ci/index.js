@@ -2,11 +2,15 @@
 /**
  * The settings of the organization as a program, the package's bin organization.
  *
- * `setup <org> <app id>` runs once per organization, with the GITHUB_TOKEN of one of its admins:
- * it reads the id of Dependabot's GitHub App, writes the rulesets 'main: only the person' and
- * 'tags: only the person', replacing a ruleset of the same name, then the settings of GitHub
- * Actions, then the code security configuration 'dependabot: alerts and security updates', the
- * default for every new repository, one line each. Last it writes the ruleset
+ * `setup <org> <app id> [--interval-ms <ms>] [--timeout-ms <ms>]` runs once per organization, with
+ * the GITHUB_TOKEN of one of its admins: it reads the id of Dependabot's GitHub App, writes the
+ * rulesets 'main: only the person' and 'tags: only the person', replacing a ruleset of the same
+ * name, then the settings of GitHub Actions, then the code security configurations
+ * 'dependabot: alerts and security updates', the default for new private and internal repositories,
+ * and 'public: dependabot and secret scanning', the default for new public repositories and attached
+ * to every public one, one line each; while GitHub applies a configuration it reads the
+ * attachments every interval, until each public repository stands enforced, for at most the
+ * timeout each time (5 s and 300 s unless given). Last it writes the ruleset
  * 'dependabot: only Dependabot': whether GitHub takes Dependabot as its bypass shows only when
  * setup runs, so a refusal of it holds back no setting before it. The rulesets cover every
  * repository of the organization, a new one included, so no repository waits for its own setup.
@@ -21,17 +25,20 @@
 import { $try, isRefusal, quoted } from '@honeyglass/utils/ts';
 import { z } from 'zod';
 import { apiOf, requested } from "../../dependabot-auto-merge/ci/github.js";
+import { timingOf } from "../../dependabot-auto-merge/ci/wait.js";
 import { fenced } from "../../supply-check/ci/fence.js";
 import { rulesetsOf } from "../core/rulesets.js";
 import { setUpConfiguration } from "./configuration.js";
 import { setUpPermissions } from "./permissions.js";
 import { setUp, stateOf } from "./setup.js";
 const STEP = 'organization';
-const USAGE = "'organization setup <org> <app id>'";
+const USAGE = "'organization setup <org> <app id> [--interval-ms <ms>] [--timeout-ms <ms>]'";
 // The exit code of a refusal; every other answer exits 0.
 const REFUSED = 2;
 const ORGANIZATION = /^[A-Za-z0-9-]+$/;
 const APP_ID = /^[1-9]\d{0,11}$/;
+// How often setup reads the public configuration's attachments, and how long it waits for them.
+const TIMING = { intervalMs: 5000, timeoutMs: 300_000 };
 // Dependabot's GitHub App as GitHub answers it by its slug: GitHub's own app of that slug, whose id
 // the bypass of 'dependabot: only Dependabot' names.
 const DependabotSchema = z.object({
@@ -62,11 +69,12 @@ const main = async (args, env) => {
 // The lines the command answers, or its refusal.
 const linesOf = async (args, env) => {
     const [command, organization = '', appId = '', ...rest] = args;
+    const timing = timingOf(rest, TIMING);
     const isSetup = command === 'setup' &&
         ORGANIZATION.test(organization) &&
         APP_ID.test(appId) &&
-        rest.length === 0;
-    if (isSetup === false)
+        timing !== undefined;
+    if (isSetup === false || timing === undefined)
         return usageRefusal(args);
     const api = apiOf(env, STEP);
     if (isRefusal(api))
@@ -85,7 +93,7 @@ const linesOf = async (args, env) => {
     const permissions = await setUpPermissions(api, organization, rulesets);
     if (isRefusal(permissions))
         return permissions;
-    const configuration = await setUpConfiguration(api, organization, [...rulesets, ...permissions]);
+    const configuration = await setUpConfiguration(api, organization, [...rulesets, ...permissions], timing);
     if (isRefusal(configuration))
         return configuration;
     const written = [...rulesets, ...permissions, ...configuration];

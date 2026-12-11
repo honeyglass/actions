@@ -40,7 +40,7 @@ import { apiOf, STEP } from './github.ts';
 import type { Api } from './github.ts';
 import { EventSchema } from './github.schema.ts';
 import type { Event } from './github.schema.ts';
-import { waited } from './wait.ts';
+import { timingOf, waited } from './wait.ts';
 import type { Timing } from './wait.ts';
 
 const USAGE =
@@ -48,10 +48,9 @@ const USAGE =
 // The exit code of a refusal; every other answer exits 0.
 const REFUSED = 2;
 const REPOSITORY = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
-const MS = /^[1-9]\d{0,8}$/;
 // Thirty seconds between two looks, a few requests a minute; thirty minutes in all, longer than
 // the slowest CI of the repositories that run the action.
-const TIMING_OPTIONS = { '--interval-ms': '30000', '--timeout-ms': '1800000' };
+const TIMING: Timing = { intervalMs: 30_000, timeoutMs: 1_800_000 };
 // The minutes of a day, as the merge line names a release age in whole days.
 const DAY_MINUTES = 1440;
 
@@ -90,7 +89,7 @@ const linesOf = async (
     case 'check':
       return rest.length === 0 ? checkLines(api, env) : usageRefusal(args);
     case 'wait': {
-      const timing = timingOf(rest);
+      const timing = timingOf(rest, TIMING);
       return timing === undefined ? usageRefusal(args) : waitLines(api, env, timing);
     }
     case 'find-reruns':
@@ -152,23 +151,6 @@ const setupLines = async (api: Api, args: readonly string[]): Promise<string[] |
   const isValid = REPOSITORY.test(repository) && end === '--' && checks.length > 0;
   if (isValid === false || checks.includes('')) return usageRefusal(args);
   return setUp(api, `/repos/${repository}/rulesets`, repository, rulesetsOf(checks), []);
-};
-
-// The interval and the limit, each at most once and a whole number of milliseconds; undefined for
-// any other list.
-const timingOf = (args: readonly string[]): Timing | undefined => {
-  const named = new Map<string, string>();
-  for (let at = 0; at < args.length; at += 2) {
-    const [name = '', value = ''] = args.slice(at, at + 2);
-    if (Object.hasOwn(TIMING_OPTIONS, name) === false || named.has(name)) return undefined;
-    if (MS.test(value) === false) return undefined;
-    named.set(name, value);
-  }
-  const options = { ...TIMING_OPTIONS, ...Object.fromEntries(named) };
-  return {
-    intervalMs: Number(options['--interval-ms']),
-    timeoutMs: Number(options['--timeout-ms']),
-  };
 };
 
 // The repository, the parsed event and the output file of a pull request's job, or a refusal.

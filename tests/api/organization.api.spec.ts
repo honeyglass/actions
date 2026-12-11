@@ -40,10 +40,12 @@ const DEPENDABOT_APP = {
   owner: { login: 'github', type: 'Organization' },
 };
 
-// What the fake answers a request, by method and path, and every request it got.
+// What the fake answers a request, by method and path, and every request it got. An answer may be
+// a list, given in turn with the last one kept, or computed from the request's body.
 type Answer = { status: number; body: unknown };
 type Request = { key: string; body: unknown };
-const answers = new Map<string, Answer>();
+type Answering = Answer | ((body: unknown) => Answer);
+const answers = new Map<string, Answering | Answering[]>();
 const requests: Request[] = [];
 
 // A ruleset as GitHub holds it after a write of the body: with its id and source, and no id for
@@ -83,6 +85,10 @@ const rulesetAnswer = (method: string, url: string, body: unknown): Answer | und
   return undefined;
 };
 
+// The request for a configuration's repositories, which the fake answers with none unless a case
+// sets them.
+const REPOSITORIES = /^GET \/orgs\/honeyglass\/code-security\/configurations\/\d+\/repositories\?/;
+
 const server = createServer((request, response) => {
   let text = '';
   request.on('data', (chunk: Buffer) => (text += chunk.toString()));
@@ -90,8 +96,12 @@ const server = createServer((request, response) => {
     const key = `${request.method} ${request.url}`;
     const body: unknown = text === '' ? undefined : JSON.parse(text);
     requests.push({ key, body });
-    const answer = answers.get(key) ??
-      rulesetAnswer(request.method ?? '', request.url ?? '', body) ?? {
+    const set = answers.get(key);
+    const queued = Array.isArray(set) ? (set.length > 1 ? set.shift() : set[0]) : set;
+    const given = typeof queued === 'function' ? queued(body) : queued;
+    const answer = given ??
+      rulesetAnswer(request.method ?? '', request.url ?? '', body) ??
+      (REPOSITORIES.test(key) ? { status: 200, body: [] } : undefined) ?? {
         status: 404,
         body: { message: 'Not Found' },
       };
@@ -165,12 +175,20 @@ const CONFIGURATIONS = '/orgs/honeyglass/code-security/configurations';
 const CONFIGURATION_LIST = `GET ${CONFIGURATIONS}?per_page=100`;
 const NAME = 'dependabot: alerts and security updates';
 const CREATED = 1325;
+const PUBLIC_NAME = 'public: dependabot and secret scanning';
+const PUBLIC_CREATED = 1326;
+const DEFAULTS = `GET ${CONFIGURATIONS}/defaults`;
+const PUBLIC_REPOSITORIES = 'GET /orgs/honeyglass/repos?type=public&per_page=100';
+const ATTACH = `POST ${CONFIGURATIONS}/${PUBLIC_CREATED}/attach`;
+const ATTACHED = `GET ${CONFIGURATIONS}/${PUBLIC_CREATED}/repositories?status=all&per_page=100`;
+const FIRST_ATTACH = `POST ${CONFIGURATIONS}/${CREATED}/attach`;
+const FIRST_ATTACHED = `GET ${CONFIGURATIONS}/${CREATED}/repositories?status=all&per_page=100`;
 
 // The body setup sends to create the configuration or to update it, every field by its value.
 const CONFIGURATION = {
   name: NAME,
   description:
-    'Dependabot alerts and security updates for every new repository; Advanced Security and the features of Code Security and Secret Protection disabled; every other feature as GitHub sets it.',
+    'Dependabot alerts and security updates for new private and internal repositories; Advanced Security and the features of Code Security and Secret Protection disabled; every other feature as GitHub sets it.',
   dependency_graph: 'enabled',
   dependabot_alerts: 'enabled',
   dependabot_security_updates: 'enabled',
@@ -197,6 +215,66 @@ const CONFIGURATION = {
 // field but dependabot_reachability, which GitHub returns only to an organization with access to
 // reachability analysis.
 const { dependabot_reachability: _reachability, ...SENT } = CONFIGURATION;
+
+// The public configuration's body: the product fields instead of advanced_security, Code Security
+// and its features disabled, Secret Protection enabled with secret scanning and push protection
+// alone.
+const PUBLIC_CONFIGURATION = {
+  name: PUBLIC_NAME,
+  description:
+    'Dependabot alerts and security updates, secret scanning and push protection for every public repository; Code Security and the other features of Secret Protection disabled; every other feature as GitHub sets it.',
+  dependency_graph: 'enabled',
+  dependabot_alerts: 'enabled',
+  dependabot_security_updates: 'enabled',
+  code_security: 'disabled',
+  secret_protection: 'enabled',
+  dependabot_delegated_alert_dismissal: 'disabled',
+  code_scanning_default_setup: 'disabled',
+  code_scanning_delegated_alert_dismissal: 'disabled',
+  secret_scanning: 'enabled',
+  secret_scanning_push_protection: 'enabled',
+  secret_scanning_delegated_bypass: 'disabled',
+  secret_scanning_validity_checks: 'disabled',
+  secret_scanning_non_provider_patterns: 'disabled',
+  secret_scanning_generic_secrets: 'disabled',
+  secret_scanning_generic_secrets_push_protection: 'disabled',
+  secret_scanning_delegated_alert_dismissal: 'disabled',
+  secret_scanning_extended_metadata: 'disabled',
+  dependency_graph_autosubmit_action: 'not_set',
+  dependabot_reachability: 'not_set',
+  private_vulnerability_reporting: 'not_set',
+  enforcement: 'enforced',
+};
+
+// The public body setup sends to this organization, without reachability analysis.
+const { dependabot_reachability: _publicReachability, ...PUBLIC_SENT } = PUBLIC_CONFIGURATION;
+
+// What GitHub's answer holds of the public configuration: no product field, as its schema has
+// none, and advanced_security as GitHub derives it, not documented.
+const { code_security: _code, secret_protection: _secret, ...PUBLIC_ANSWERED } = PUBLIC_SENT;
+
+// The six public repositories of the organization, as GitHub lists them.
+const PUBLIC_NAMES = ['blog', 'utils', 'actions', 'oriko', 'skills', 'adx'];
+const publicRepository = (name: string, at: number) => ({
+  id: 500 + at,
+  name,
+  full_name: `honeyglass/${name}`,
+  private: false,
+  visibility: 'public',
+});
+const PUBLICS = PUBLIC_NAMES.map(publicRepository);
+
+// A repository's attachment to a configuration, as GitHub lists it.
+const attachment = (repository: unknown, status: string) => ({ status, repository });
+
+// A repository's secret scanning settings as GitHub shows them to an admin.
+const security = (scanning = 'enabled', pushProtection = 'enabled') => ({
+  security_and_analysis: {
+    dependabot_security_updates: { status: 'enabled' },
+    secret_scanning: { status: scanning },
+    secret_scanning_push_protection: { status: pushProtection },
+  },
+});
 
 // GitHub recommended, GitHub's configuration, which every organization lists, as the organization's
 // list held it on 2026-12-11: without dependabot_reachability, code_security and secret_protection.
@@ -239,24 +317,76 @@ const listed = (id: number, fields: Record<string, unknown> = {}) => ({
   ...fields,
 });
 
-// GitHub's answers to the configuration, with the configurations the organization lists.
+// The organization's public configuration, as GitHub answers it.
+const listedPublic = (id: number, fields: Record<string, unknown> = {}) => ({
+  ...PUBLIC_ANSWERED,
+  advanced_security: 'secret_protection',
+  id,
+  target_type: 'organization',
+  url: `https://api.github.com${CONFIGURATIONS}/${id}`,
+  ...fields,
+});
+
+// GitHub's answers to the configurations, their defaults and the attachments, with the
+// configurations the organization lists: each creation gets the id of its name, and every public
+// repository stands enforced with secret scanning and push protection enabled.
 const answerConfiguration = (configurations: unknown[] = [RECOMMENDED]) => {
   answers.set(CONFIGURATION_LIST, { status: 200, body: configurations });
-  answers.set(`POST ${CONFIGURATIONS}`, { status: 201, body: listed(CREATED) });
+  answers.set(`POST ${CONFIGURATIONS}`, (body: unknown) =>
+    z.object({ name: z.string() }).parse(body).name === PUBLIC_NAME
+      ? { status: 201, body: listedPublic(PUBLIC_CREATED) }
+      : { status: 201, body: listed(CREATED) },
+  );
   answers.set(`GET ${CONFIGURATIONS}/${CREATED}`, { status: 200, body: listed(CREATED) });
-  answers.set(`PUT ${CONFIGURATIONS}/${CREATED}/defaults`, {
+  answers.set(`GET ${CONFIGURATIONS}/${PUBLIC_CREATED}`, {
     status: 200,
-    body: { default_for_new_repos: 'all', configuration: listed(CREATED) },
+    body: listedPublic(PUBLIC_CREATED),
   });
+  answerDefaults(CREATED, PUBLIC_CREATED);
+  answers.set(PUBLIC_REPOSITORIES, { status: 200, body: PUBLICS });
+  answers.set(ATTACH, { status: 202, body: null });
+  answers.set(ATTACHED, {
+    status: 200,
+    body: PUBLICS.map(repository => attachment(repository, 'enforced')),
+  });
+  for (const name of PUBLIC_NAMES)
+    answers.set(`GET /repos/honeyglass/${name}`, { status: 200, body: security() });
 };
+
+// GitHub's answers to the two defaults, and the defaults it then holds.
+const answerDefaults = (first: number, second: number) => {
+  answers.set(`PUT ${CONFIGURATIONS}/${first}/defaults`, {
+    status: 200,
+    body: { default_for_new_repos: 'private_and_internal', configuration: listed(first) },
+  });
+  answers.set(`PUT ${CONFIGURATIONS}/${second}/defaults`, {
+    status: 200,
+    body: { default_for_new_repos: 'public', configuration: listedPublic(second) },
+  });
+  answers.set(DEFAULTS, { status: 200, body: bothDefaults(first, second) });
+};
+
+// The defaults GitHub holds once setup set both.
+const bothDefaults = (first: number, second: number) => [
+  { default_for_new_repos: 'private_and_internal', configuration: listed(first) },
+  { default_for_new_repos: 'public', configuration: listedPublic(second) },
+];
 
 // The field setup leaves out for this organization, as its line names it.
 const LEFT_OUT =
   'setup leaves out dependabot_reachability, which GitHub returns only to an organization with access and does not return to honeyglass';
 
-const CONFIGURATION_LINES = [
+// The lines of the two configurations' writes, and the lines after them.
+const WRITTEN_LINES = [
   `honeyglass: code security configuration "${NAME}" created; ${LEFT_OUT}`,
-  `honeyglass: code security configuration "${NAME}" default for new repositories`,
+  `honeyglass: code security configuration "${PUBLIC_NAME}" created; ${LEFT_OUT}`,
+];
+const CONFIGURATION_LINES = [
+  ...WRITTEN_LINES,
+  `honeyglass: code security configuration "${NAME}" default for new private and internal repositories`,
+  `honeyglass: code security configuration "${PUBLIC_NAME}" default for new public repositories`,
+  `honeyglass: code security configuration "${PUBLIC_NAME}" attached to every public repository`,
+  'honeyglass: secret scanning and push protection enabled in blog, utils, actions, oriko, skills, adx',
 ];
 
 // The lines of the two rulesets setup writes first, as the state of a later refusal names them.
@@ -594,7 +724,18 @@ describe('setup', () => {
         CONFIGURATION_LIST,
         `POST ${CONFIGURATIONS}`,
         `GET ${CONFIGURATIONS}/${CREATED}`,
+        `POST ${CONFIGURATIONS}`,
+        `GET ${CONFIGURATIONS}/${PUBLIC_CREATED}`,
+        DEFAULTS,
         `PUT ${CONFIGURATIONS}/${CREATED}/defaults`,
+        `PUT ${CONFIGURATIONS}/${PUBLIC_CREATED}/defaults`,
+        DEFAULTS,
+        PUBLIC_REPOSITORIES,
+        FIRST_ATTACHED,
+        ATTACHED,
+        ATTACH,
+        ATTACHED,
+        ...PUBLIC_NAMES.map(name => `GET /repos/honeyglass/${name}`),
         LIST,
         `POST ${RULESETS}`,
         `GET ${RULESETS}/1002`,
@@ -690,6 +831,19 @@ describe('setup', () => {
       default_workflow_permissions: 'read',
       can_approve_pull_request_reviews: false,
     });
+  });
+
+  // GitHub documents 204 for both writes; setup reads neither back, so a 2xx with no body passes
+  // as well.
+  test('takes the Actions permissions answered 200 with no body', async () => {
+    answers.set(LIST, { status: 200, body: [] });
+    answerActions();
+    answers.set(`PUT ${WORKFLOW}`, { status: 200, body: undefined });
+    answers.set(`PUT ${PERMISSIONS}`, { status: 200, body: undefined });
+    answerConfiguration();
+    const result = await setup();
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(result.stdout.includes('honeyglass: actions pinned by commit sha required'));
   });
 
   // GitHub's docs do not say whether the PUT keeps a field it leaves out, so it sends back what
@@ -820,22 +974,70 @@ describe('setup', () => {
     answerActions();
   };
 
-  test('creates the code security configuration and makes it the default for every new repository', async () => {
+  test('creates both configurations, makes each the default for its repositories, and attaches the public one', async () => {
     answerEarlier();
     answerConfiguration();
     const result = await setup();
     assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(result.stdout.trim().split('\n').slice(-3, -1), CONFIGURATION_LINES);
-    assert.deepEqual(bodyOf(`POST ${CONFIGURATIONS}`), SENT);
-    assert.deepEqual(bodyOf(`PUT ${CONFIGURATIONS}/${CREATED}/defaults`), {
-      default_for_new_repos: 'all',
-    });
-    // GitHub's own configuration, the default until now or not, is neither changed nor attached.
+    assert.deepEqual(result.stdout.trim().split('\n').slice(-7, -1), CONFIGURATION_LINES);
     assert.deepEqual(
-      requests.filter(({ key }) => key.includes('/17') || key.includes('/attach')),
+      requests.filter(({ key }) => key === `POST ${CONFIGURATIONS}`).map(({ body }) => body),
+      [SENT, PUBLIC_SENT],
+    );
+    assert.deepEqual(bodyOf(`PUT ${CONFIGURATIONS}/${CREATED}/defaults`), {
+      default_for_new_repos: 'private_and_internal',
+    });
+    assert.deepEqual(bodyOf(`PUT ${CONFIGURATIONS}/${PUBLIC_CREATED}/defaults`), {
+      default_for_new_repos: 'public',
+    });
+    assert.deepEqual(bodyOf(ATTACH), { scope: 'public' });
+    // The defaults are read before the first narrows and the public one is set, and the
+    // attachment follows both once GitHub applies neither configuration.
+    assert.deepEqual(
+      requests
+        .map(({ key }) => key)
+        .filter(key => key.includes('code-security') || key.includes('/repos')),
+      [
+        CONFIGURATION_LIST,
+        `POST ${CONFIGURATIONS}`,
+        `GET ${CONFIGURATIONS}/${CREATED}`,
+        `POST ${CONFIGURATIONS}`,
+        `GET ${CONFIGURATIONS}/${PUBLIC_CREATED}`,
+        DEFAULTS,
+        `PUT ${CONFIGURATIONS}/${CREATED}/defaults`,
+        `PUT ${CONFIGURATIONS}/${PUBLIC_CREATED}/defaults`,
+        DEFAULTS,
+        PUBLIC_REPOSITORIES,
+        FIRST_ATTACHED,
+        ATTACHED,
+        ATTACH,
+        ATTACHED,
+        ...PUBLIC_NAMES.map(name => `GET /repos/honeyglass/${name}`),
+      ],
+    );
+    // GitHub's own configuration is neither changed nor attached.
+    assert.deepEqual(
+      requests.filter(({ key }) => key.includes('/17')),
       [],
     );
   });
+
+  // The bodies GitHub's 202 to the attachment may carry.
+  const accepted: [string, unknown][] = [
+    ['no body', undefined],
+    ['null', null],
+    ['an empty object', {}],
+  ];
+  for (const [name, body] of accepted) {
+    test(`takes the attachment answered with ${name}`, async () => {
+      answerEarlier();
+      answerConfiguration();
+      answers.set(ATTACH, { status: 202, body });
+      const result = await setup();
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(result.stdout.trim().split('\n').slice(-7, -1), CONFIGURATION_LINES);
+    });
+  }
 
   test('updates the configuration a run created on the next run, and creates no second one', async () => {
     answerEarlier();
@@ -843,23 +1045,23 @@ describe('setup', () => {
     const first = await setup();
     assert.equal(first.status, 0, first.stderr);
     requests.length = 0;
-    answers.set(CONFIGURATION_LIST, { status: 200, body: [RECOMMENDED, listed(CREATED)] });
+    answers.set(CONFIGURATION_LIST, {
+      status: 200,
+      body: [RECOMMENDED, listed(CREATED), listedPublic(PUBLIC_CREATED)],
+    });
     answers.set(`PATCH ${CONFIGURATIONS}/${CREATED}`, { status: 200, body: listed(CREATED) });
+    answers.set(`PATCH ${CONFIGURATIONS}/${PUBLIC_CREATED}`, {
+      status: 200,
+      body: listedPublic(PUBLIC_CREATED),
+    });
     const second = await setup();
     assert.equal(second.status, 0, second.stderr);
-    assert.deepEqual(second.stdout.trim().split('\n').slice(-3, -1), [
+    assert.deepEqual(second.stdout.trim().split('\n').slice(-7, -5), [
       `honeyglass: code security configuration "${NAME}" updated; ${LEFT_OUT}`,
-      `honeyglass: code security configuration "${NAME}" default for new repositories`,
+      `honeyglass: code security configuration "${PUBLIC_NAME}" updated; ${LEFT_OUT}`,
     ]);
-    assert.deepEqual(
-      requests.map(({ key }) => key).filter(key => key.includes('code-security')),
-      [
-        CONFIGURATION_LIST,
-        `PATCH ${CONFIGURATIONS}/${CREATED}`,
-        `GET ${CONFIGURATIONS}/${CREATED}`,
-        `PUT ${CONFIGURATIONS}/${CREATED}/defaults`,
-      ],
-    );
+    assert.deepEqual(bodyOf(`PATCH ${CONFIGURATIONS}/${PUBLIC_CREATED}`), PUBLIC_SENT);
+    assert.equal(bodyOf(`POST ${CONFIGURATIONS}`), undefined);
   });
 
   // The configuration of the name as GitHub lists it, and GitHub's answer to the update.
@@ -882,16 +1084,12 @@ describe('setup', () => {
       answerConfiguration([RECOMMENDED, configuration]);
       answers.set(`PATCH ${CONFIGURATIONS}/41`, answer);
       answers.set(`GET ${CONFIGURATIONS}/41`, { status: 200, body: listed(41) });
-      answers.set(`PUT ${CONFIGURATIONS}/41/defaults`, {
-        status: 200,
-        body: { default_for_new_repos: 'all', configuration: listed(41) },
-      });
+      answerDefaults(41, PUBLIC_CREATED);
       const result = await setup();
       assert.equal(result.status, 0, result.stderr);
       assert.deepEqual(bodyOf(`PATCH ${CONFIGURATIONS}/41`), SENT);
-      assert.equal(bodyOf(`POST ${CONFIGURATIONS}`), undefined);
       assert.deepEqual(bodyOf(`PUT ${CONFIGURATIONS}/41/defaults`), {
-        default_for_new_repos: 'all',
+        default_for_new_repos: 'private_and_internal',
       });
     });
   }
@@ -936,8 +1134,9 @@ describe('setup', () => {
     });
   }
 
-  // Each configuration request GitHub refuses, and the state the refusal names.
-  const configurationStops: [string, string, Answer, string][] = [
+  // Each configuration request GitHub refuses, and the state the refusal names; a list is answered
+  // in turn.
+  const configurationStops: [string, string, Answer | Answer[], string][] = [
     [
       'the list to a token without the right',
       CONFIGURATION_LIST,
@@ -963,10 +1162,49 @@ describe('setup', () => {
       `${EARLIER}; honeyglass: code security configuration "${NAME}" created`,
     ],
     [
-      'the default',
-      `PUT ${CONFIGURATIONS}/${CREATED}/defaults`,
+      'the read-back of the public configuration',
+      `GET ${CONFIGURATIONS}/${PUBLIC_CREATED}`,
+      { status: 404, body: { message: 'Not Found' } },
+      `${EARLIER}; ${WRITTEN_LINES[0]}; honeyglass: code security configuration "${PUBLIC_NAME}" created`,
+    ],
+    [
+      'the read of the defaults before it sets them',
+      DEFAULTS,
       { status: 403, body: { message: 'Must have admin rights' } },
-      `${EARLIER}; honeyglass: code security configuration "${NAME}" created; ${LEFT_OUT}`,
+      `${EARLIER}; ${WRITTEN_LINES.join('; ')}`,
+    ],
+    [
+      'the list of public repositories',
+      PUBLIC_REPOSITORIES,
+      { status: 403, body: { message: 'Resource not accessible by integration' } },
+      `${EARLIER}; ${CONFIGURATION_LINES.slice(0, 4).join('; ')}`,
+    ],
+    [
+      'the attachment',
+      ATTACH,
+      { status: 422, body: { message: 'Validation Failed' } },
+      `${EARLIER}; ${CONFIGURATION_LINES.slice(0, 4).join('; ')}`,
+    ],
+    [
+      'the list of attachments before the attachment',
+      ATTACHED,
+      { status: 403, body: { message: 'Resource not accessible by integration' } },
+      `${EARLIER}; ${CONFIGURATION_LINES.slice(0, 4).join('; ')}`,
+    ],
+    [
+      'the list of attachments after the attachment',
+      ATTACHED,
+      [
+        { status: 200, body: [] },
+        { status: 403, body: { message: 'Resource not accessible by integration' } },
+      ],
+      `${EARLIER}; ${CONFIGURATION_LINES.slice(0, 5).join('; ')}`,
+    ],
+    [
+      'the read of a public repository',
+      'GET /repos/honeyglass/blog',
+      { status: 404, body: { message: 'Not Found' } },
+      `${EARLIER}; ${CONFIGURATION_LINES.slice(0, 5).join('; ')}`,
     ],
   ];
   for (const [name, key, answer, written] of configurationStops) {
@@ -985,6 +1223,27 @@ describe('setup', () => {
       );
     });
   }
+
+  test('stops at a refused public configuration with the first written and no default changed', async () => {
+    answerEarlier();
+    answerConfiguration();
+    answers.set(`POST ${CONFIGURATIONS}`, [
+      { status: 201, body: listed(CREATED) },
+      { status: 400, body: { message: 'Bad Request' } },
+    ]);
+    const result = await setup();
+    assert.equal(result.status, 2);
+    assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+    assert.equal(requests.at(-1)?.key, `POST ${CONFIGURATIONS}`);
+    assert.equal(
+      stateOf(result.stderr),
+      `Written before the failure: ${EARLIER}; ${WRITTEN_LINES[0]}. A re-run of setup writes them all again.`,
+    );
+    assert.equal(
+      requests.some(({ key }) => key.endsWith('/defaults')),
+      false,
+    );
+  });
 
   test('asks for a later run when GitHub answers 409 to the update of the configuration', async () => {
     answerEarlier();
@@ -1028,17 +1287,37 @@ describe('setup', () => {
       { status: 200, body: listed(45) },
     ],
     [
-      'a default for private repositories only',
-      `PUT ${CONFIGURATIONS}/${CREATED}/defaults`,
+      'a read-back of a configuration with no body',
+      `GET ${CONFIGURATIONS}/${CREATED}`,
+      { status: 200, body: undefined },
+    ],
+    [
+      'defaults before setup sets them with a visibility GitHub does not document',
+      DEFAULTS,
       {
         status: 200,
-        body: { default_for_new_repos: 'private_and_internal', configuration: listed(CREATED) },
+        body: [{ default_for_new_repos: 'internal', configuration: listed(CREATED) }],
       },
     ],
     [
-      'a default that names another configuration',
-      `PUT ${CONFIGURATIONS}/${CREATED}/defaults`,
-      { status: 200, body: { default_for_new_repos: 'all', configuration: RECOMMENDED } },
+      'a list of public repositories with a private one',
+      PUBLIC_REPOSITORIES,
+      { status: 200, body: [...PUBLICS, { ...publicRepository('drafts', 6), private: true }] },
+    ],
+    [
+      'a public repository whose name could leave the path',
+      PUBLIC_REPOSITORIES,
+      { status: 200, body: [publicRepository('../members', 0)] },
+    ],
+    [
+      'a public repository whose name is dots alone',
+      PUBLIC_REPOSITORIES,
+      { status: 200, body: [publicRepository('..', 0)] },
+    ],
+    [
+      'an attachment without its repository',
+      ATTACHED,
+      { status: 200, body: [{ status: 'enforced' }] },
     ],
   ];
   for (const [name, key, answer] of unfit) {
@@ -1060,12 +1339,19 @@ describe('setup', () => {
       status: 200,
       body: listed(CREATED, { dependabot_reachability: 'not_set' }),
     });
+    answers.set(`GET ${CONFIGURATIONS}/${PUBLIC_CREATED}`, {
+      status: 200,
+      body: listedPublic(PUBLIC_CREATED, { dependabot_reachability: 'not_set' }),
+    });
     const result = await setup();
     assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(bodyOf(`POST ${CONFIGURATIONS}`), CONFIGURATION);
-    assert.deepEqual(result.stdout.trim().split('\n').slice(-3, -1), [
+    assert.deepEqual(
+      requests.filter(({ key }) => key === `POST ${CONFIGURATIONS}`).map(({ body }) => body),
+      [CONFIGURATION, PUBLIC_CONFIGURATION],
+    );
+    assert.deepEqual(result.stdout.trim().split('\n').slice(-7, -5), [
       `honeyglass: code security configuration "${NAME}" created`,
-      `honeyglass: code security configuration "${NAME}" default for new repositories`,
+      `honeyglass: code security configuration "${PUBLIC_NAME}" created`,
     ]);
   });
 
@@ -1082,10 +1368,7 @@ describe('setup', () => {
     ]);
     answers.set(`PATCH ${CONFIGURATIONS}/41`, { status: 200, body: listed(41) });
     answers.set(`GET ${CONFIGURATIONS}/41`, { status: 200, body: listed(41) });
-    answers.set(`PUT ${CONFIGURATIONS}/41/defaults`, {
-      status: 200,
-      body: { default_for_new_repos: 'all', configuration: listed(41) },
-    });
+    answerDefaults(41, PUBLIC_CREATED);
     const result = await setup();
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(bodyOf(`PATCH ${CONFIGURATIONS}/41`), SENT);
@@ -1095,7 +1378,7 @@ describe('setup', () => {
   // GitHub does not document as returned only with access, or GitHub lists no single configuration
   // of target type global. Nothing of the configuration is written, and the next names the way on.
   const DECIDE = (fields: string) =>
-    `ask the person to decide in CONFIGURATION of organization/ci/configuration.ts whether setup sends ${fields}, a change of the code and then a re-run of setup; setup wrote no configuration`;
+    `ask the person to decide in CONFIGURATION or PUBLIC_CONFIGURATION of organization/ci/configuration.ts whether setup sends ${fields}, a change of the code and then a re-run of setup; setup wrote no configuration`;
   const CHANGE =
     "ask the person to have setup's code in organization/ci/configuration.ts changed to read the configurations GitHub lists now, as nothing the person sets on GitHub clears this; setup wrote no configuration";
   const unknowable: [string, unknown[], string][] = [
@@ -1204,7 +1487,7 @@ describe('setup', () => {
       assert.equal(requests.at(-1)?.key, `POST ${CONFIGURATIONS}`);
       assert.equal(
         readRefusal(result.stderr.split('\n').slice(1, -2).join('\n'))?.next,
-        "ask the person to read GitHub's answer in the cause: a feature it names is decided in CONFIGURATION of organization/ci/configuration.ts, so a change there and a re-run of setup clear it; a missing right is the token's",
+        "ask the person to read GitHub's answer in the cause: a feature it names is decided in CONFIGURATION or PUBLIC_CONFIGURATION of organization/ci/configuration.ts, so a change there and a re-run of setup clear it; a missing right is the token's",
       );
     });
   }
@@ -1353,6 +1636,840 @@ describe('setup', () => {
     assert.equal(requests.at(-1)?.key, `PATCH ${CONFIGURATIONS}/41`);
   });
 
+  // The public configuration as GitHub holds it after the write, other than sent: the field the
+  // refusal names.
+  const publicOtherwise: [string, unknown, string][] = [
+    [
+      'secret scanning disabled',
+      listedPublic(PUBLIC_CREATED, { secret_scanning: 'disabled' }),
+      'secret_scanning',
+    ],
+    [
+      'push protection disabled',
+      listedPublic(PUBLIC_CREATED, { secret_scanning_push_protection: 'disabled' }),
+      'secret_scanning_push_protection',
+    ],
+    [
+      'no secret scanning',
+      listedPublic(PUBLIC_CREATED, { secret_scanning: undefined }),
+      'secret_scanning',
+    ],
+  ];
+  for (const [name, held, field] of publicOtherwise) {
+    test(`makes no default when GitHub holds the public configuration with ${name}`, async () => {
+      answerEarlier();
+      answerConfiguration();
+      answers.set(`GET ${CONFIGURATIONS}/${PUBLIC_CREATED}`, { status: 200, body: held });
+      const result = await setup();
+      assert.equal(result.status, 2);
+      assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+      assert.equal(requests.at(-1)?.key, `GET ${CONFIGURATIONS}/${PUBLIC_CREATED}`);
+      assert.match(reasonOf(result.stderr) ?? '', new RegExp(`"${PUBLIC_NAME}" with ${field} `));
+      assert.equal(
+        stateOf(result.stderr),
+        `Written before the failure: ${EARLIER}; ${WRITTEN_LINES.join('; ')}. A re-run of setup writes them all again.`,
+      );
+    });
+  }
+
+  // The defaults as an earlier run left them: the first configuration for every new repository.
+  const FIRST_FOR_ALL = { default_for_new_repos: 'all', configuration: listed(CREATED) };
+  const FIRST_DEFAULT = `PUT ${CONFIGURATIONS}/${CREATED}/defaults`;
+  const PUBLIC_DEFAULT = `PUT ${CONFIGURATIONS}/${PUBLIC_CREATED}/defaults`;
+  const FIRST_FOR_PRIVATE = { status: 200, body: bothDefaults(CREATED, PUBLIC_CREATED)[0] };
+  const FIRST_BACK = { status: 200, body: FIRST_FOR_ALL };
+  const NOT_SUPPORTED = {
+    status: 422,
+    body: {
+      message:
+        'Validation failed because a public default is not supported in the current environment.',
+    },
+  };
+
+  test('reads the defaults before it sets them, and sets none back once both read back', async () => {
+    answerEarlier();
+    answerConfiguration();
+    answers.set(DEFAULTS, [
+      { status: 200, body: [FIRST_FOR_ALL] },
+      { status: 200, body: bothDefaults(CREATED, PUBLIC_CREATED) },
+    ]);
+    const result = await setup();
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(
+      requests.map(({ key }) => key).filter(key => key.includes('defaults')),
+      [DEFAULTS, FIRST_DEFAULT, PUBLIC_DEFAULT, DEFAULTS],
+    );
+  });
+
+  // A refusal from the first default on, the answers that lead to it after the defaults read
+  // before (the first for every new repository), its kind, and how many configuration lines it
+  // names as written. GitHub then holds the first for every new repository again.
+  const narrowed: [string, Record<string, Answer | Answer[]>, string, number][] = [
+    [
+      'the first default',
+      {
+        [FIRST_DEFAULT]: [{ status: 403, body: { message: 'Must have admin rights' } }, FIRST_BACK],
+      },
+      'ask',
+      2,
+    ],
+    ['the first default answered for every repository', { [FIRST_DEFAULT]: FIRST_BACK }, 'bug', 2],
+    [
+      'the first default answered with another configuration',
+      {
+        [FIRST_DEFAULT]: [
+          {
+            status: 200,
+            body: { default_for_new_repos: 'private_and_internal', configuration: RECOMMENDED },
+          },
+          FIRST_BACK,
+        ],
+      },
+      'bug',
+      2,
+    ],
+    [
+      'the public default as not supported',
+      { [FIRST_DEFAULT]: [FIRST_FOR_PRIVATE, FIRST_BACK], [PUBLIC_DEFAULT]: NOT_SUPPORTED },
+      'ask',
+      3,
+    ],
+    [
+      'the public default answered for every repository',
+      {
+        [FIRST_DEFAULT]: [FIRST_FOR_PRIVATE, FIRST_BACK],
+        [PUBLIC_DEFAULT]: {
+          status: 200,
+          body: { default_for_new_repos: 'all', configuration: listedPublic(PUBLIC_CREATED) },
+        },
+      },
+      'bug',
+      3,
+    ],
+    [
+      'the read of both defaults',
+      {
+        [FIRST_DEFAULT]: [FIRST_FOR_PRIVATE, FIRST_BACK],
+        [DEFAULTS]: [
+          { status: 200, body: [FIRST_FOR_ALL] },
+          { status: 403, body: { message: 'Must have admin rights' } },
+          { status: 200, body: [FIRST_FOR_ALL] },
+        ],
+      },
+      'ask',
+      4,
+    ],
+    [
+      'both defaults read back with the first still for every repository',
+      {
+        [FIRST_DEFAULT]: [FIRST_FOR_PRIVATE, FIRST_BACK],
+        [DEFAULTS]: [
+          { status: 200, body: [FIRST_FOR_ALL] },
+          {
+            status: 200,
+            body: [FIRST_FOR_ALL, bothDefaults(CREATED, PUBLIC_CREATED)[1]],
+          },
+          { status: 200, body: [FIRST_FOR_ALL] },
+        ],
+      },
+      'ask',
+      4,
+    ],
+    [
+      'both defaults read back with a third beside them',
+      {
+        [FIRST_DEFAULT]: [FIRST_FOR_PRIVATE, FIRST_BACK],
+        [DEFAULTS]: [
+          { status: 200, body: [FIRST_FOR_ALL] },
+          {
+            status: 200,
+            body: [
+              ...bothDefaults(CREATED, PUBLIC_CREATED),
+              { default_for_new_repos: 'public', configuration: RECOMMENDED },
+            ],
+          },
+          { status: 200, body: [FIRST_FOR_ALL] },
+        ],
+      },
+      'ask',
+      4,
+    ],
+    [
+      'both defaults read back without the public one',
+      {
+        [FIRST_DEFAULT]: [FIRST_FOR_PRIVATE, FIRST_BACK],
+        [DEFAULTS]: [
+          { status: 200, body: [FIRST_FOR_ALL] },
+          { status: 200, body: [bothDefaults(CREATED, PUBLIC_CREATED)[0]] },
+          { status: 200, body: [FIRST_FOR_ALL] },
+        ],
+      },
+      'ask',
+      4,
+    ],
+  ];
+  for (const [name, set, kind, count] of narrowed) {
+    test(`makes the first the default for every repository again when setup stops at ${name}`, async () => {
+      answerEarlier();
+      answerConfiguration();
+      answers.set(DEFAULTS, [{ status: 200, body: [FIRST_FOR_ALL] }]);
+      for (const [key, answer] of Object.entries(set)) answers.set(key, answer);
+      const result = await setup();
+      assert.equal(result.status, 2);
+      assert.equal(result.stdout, '');
+      assert.deepEqual(refusalOf(result.stderr), { kind, step: STEP });
+      assert.deepEqual(
+        requests.slice(-2).map(({ key, body }) => [key, body]),
+        [
+          [FIRST_DEFAULT, { default_for_new_repos: 'all' }],
+          [DEFAULTS, undefined],
+        ],
+      );
+      assert.equal(requests.filter(({ key }) => key === ATTACH).length, 0);
+      assert.equal(
+        stateOf(result.stderr),
+        `Written before the failure: ${EARLIER}; ${CONFIGURATION_LINES.slice(0, count).join('; ')}. Setup made "${NAME}" the default for every new repository again, as it found it. GitHub holds the defaults for new repositories as ["all 1325"].`,
+      );
+    });
+  }
+
+  test('says a new public repository gets no configuration when GitHub refuses the first back', async () => {
+    answerEarlier();
+    answerConfiguration();
+    answers.set(DEFAULTS, [
+      { status: 200, body: [FIRST_FOR_ALL] },
+      { status: 200, body: [bothDefaults(CREATED, PUBLIC_CREATED)[0]] },
+    ]);
+    answers.set(FIRST_DEFAULT, [
+      FIRST_FOR_PRIVATE,
+      { status: 403, body: { message: 'Must have admin rights' } },
+    ]);
+    answers.set(PUBLIC_DEFAULT, NOT_SUPPORTED);
+    const result = await setup();
+    assert.equal(result.status, 2);
+    assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+    assert.equal(
+      stateOf(result.stderr),
+      `Written before the failure: ${EARLIER}; ${CONFIGURATION_LINES.slice(0, 3).join('; ')}. GitHub refused to make "${NAME}" the default for every new repository again, as setup found it. GitHub holds the defaults for new repositories as ["private_and_internal 1325"], so a new public repository gets no configuration.`,
+    );
+  });
+
+  test('names the defaults alone when GitHub then holds one for new public repositories', async () => {
+    answerEarlier();
+    answerConfiguration();
+    answers.set(DEFAULTS, [
+      { status: 200, body: [FIRST_FOR_ALL] },
+      {
+        status: 200,
+        body: [
+          ...bothDefaults(CREATED, PUBLIC_CREATED),
+          { default_for_new_repos: 'public', configuration: RECOMMENDED },
+        ],
+      },
+      { status: 200, body: bothDefaults(CREATED, PUBLIC_CREATED) },
+    ]);
+    answers.set(FIRST_DEFAULT, [
+      FIRST_FOR_PRIVATE,
+      { status: 403, body: { message: 'Must have admin rights' } },
+    ]);
+    const result = await setup();
+    assert.equal(result.status, 2);
+    assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+    assert.equal(
+      stateOf(result.stderr),
+      `Written before the failure: ${EARLIER}; ${CONFIGURATION_LINES.slice(0, 4).join('; ')}. GitHub refused to make "${NAME}" the default for every new repository again, as setup found it. GitHub holds the defaults for new repositories as ["private_and_internal 1325", "public 1326"].`,
+    );
+  });
+
+  // Defaults before setup that give a new public repository no configuration: none at all, or the
+  // first for private and internal repositories alone.
+  const uncovered: [string, unknown[]][] = [
+    ['no default', []],
+    ['the first for private and internal repositories', [bothDefaults(CREATED, PUBLIC_CREATED)[0]]],
+  ];
+  for (const [name, found] of uncovered) {
+    test(`sets nothing back, and says so, when the defaults held ${name} before setup`, async () => {
+      answerEarlier();
+      answerConfiguration();
+      answers.set(DEFAULTS, [
+        { status: 200, body: found },
+        { status: 200, body: [bothDefaults(CREATED, PUBLIC_CREATED)[0]] },
+      ]);
+      answers.set(PUBLIC_DEFAULT, NOT_SUPPORTED);
+      const result = await setup();
+      assert.equal(result.status, 2);
+      assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+      assert.equal(requests.filter(({ key }) => key === FIRST_DEFAULT).length, 1);
+      assert.equal(
+        stateOf(result.stderr),
+        `Written before the failure: ${EARLIER}; ${CONFIGURATION_LINES.slice(0, 3).join('; ')}. GitHub holds the defaults for new repositories as ["private_and_internal 1325"], so a new public repository gets no configuration, as before setup.`,
+      );
+    });
+  }
+
+  test('says so when it cannot read the defaults after a refused one', async () => {
+    answerEarlier();
+    answerConfiguration();
+    answers.set(DEFAULTS, [
+      { status: 200, body: [FIRST_FOR_ALL] },
+      { status: 403, body: { message: 'Must have admin rights' } },
+    ]);
+    answers.set(FIRST_DEFAULT, [FIRST_FOR_PRIVATE, FIRST_BACK]);
+    answers.set(PUBLIC_DEFAULT, NOT_SUPPORTED);
+    const result = await setup();
+    assert.equal(result.status, 2);
+    assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+    assert.equal(
+      stateOf(result.stderr),
+      `Written before the failure: ${EARLIER}; ${CONFIGURATION_LINES.slice(0, 3).join('; ')}. Setup made "${NAME}" the default for every new repository again, as it found it. Setup could not read the defaults GitHub holds after it; Settings → Advanced Security → Configurations shows them.`,
+    );
+  });
+
+  // The options that make each wait short.
+  const SHORT = ['--interval-ms', '10', '--timeout-ms', '200'];
+
+  // Every public repository as GitHub lists it under the public configuration, with one status.
+  const publicsWith = (status: string) => PUBLICS.map(repository => attachment(repository, status));
+
+  // A repository of the organization that is no longer public.
+  const DRAFTS = { ...publicRepository('drafts', 6), private: true, visibility: 'private' };
+
+  // The keys of the requests from the first of `from` to the first of `to` after it.
+  const keysBetween = (from: string, to: string) => {
+    const keys = requests.map(({ key }) => key);
+    const start = keys.indexOf(from);
+    return keys.slice(start, keys.indexOf(to, start) + 1);
+  };
+
+  test('sends the requests of a run against the settings GitHub holds today, in order', async () => {
+    answerEarlier();
+    // The first configuration with no repository and the default for every new one, no public
+    // configuration yet; its description changed, so GitHub answers the update with a body.
+    answerConfiguration([RECOMMENDED, listed(CREATED)]);
+    answers.set(`PATCH ${CONFIGURATIONS}/${CREATED}`, { status: 200, body: listed(CREATED) });
+    answers.set(DEFAULTS, [
+      { status: 200, body: [FIRST_FOR_ALL] },
+      { status: 200, body: bothDefaults(CREATED, PUBLIC_CREATED) },
+    ]);
+    answers.set(ATTACHED, [
+      { status: 200, body: [] },
+      { status: 200, body: publicsWith('enforced') },
+    ]);
+    const result = await setup();
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(
+      requests
+        .map(({ key }) => key)
+        .filter(key => key.includes('code-security') || key.includes('/repos')),
+      [
+        CONFIGURATION_LIST,
+        FIRST_ATTACHED,
+        `PATCH ${CONFIGURATIONS}/${CREATED}`,
+        `GET ${CONFIGURATIONS}/${CREATED}`,
+        FIRST_ATTACHED,
+        `POST ${CONFIGURATIONS}`,
+        `GET ${CONFIGURATIONS}/${PUBLIC_CREATED}`,
+        DEFAULTS,
+        FIRST_DEFAULT,
+        PUBLIC_DEFAULT,
+        DEFAULTS,
+        PUBLIC_REPOSITORIES,
+        FIRST_ATTACHED,
+        ATTACHED,
+        ATTACH,
+        ATTACHED,
+        ...PUBLIC_NAMES.map(name => `GET /repos/honeyglass/${name}`),
+      ],
+    );
+  });
+
+  test('waits for the work of an earlier run before its first update', async () => {
+    answerEarlier();
+    answerConfiguration([RECOMMENDED, listed(CREATED), listedPublic(PUBLIC_CREATED)]);
+    answers.set(`PATCH ${CONFIGURATIONS}/${CREATED}`, NO_CONTENT);
+    answers.set(`PATCH ${CONFIGURATIONS}/${PUBLIC_CREATED}`, NO_CONTENT);
+    answers.set(ATTACHED, [
+      { status: 200, body: publicsWith('attaching') },
+      { status: 200, body: publicsWith('enforced') },
+    ]);
+    const result = await run(['setup', 'honeyglass', '1234567', ...SHORT]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(keysBetween(CONFIGURATION_LIST, `PATCH ${CONFIGURATIONS}/${CREATED}`), [
+      CONFIGURATION_LIST,
+      FIRST_ATTACHED,
+      ATTACHED,
+      FIRST_ATTACHED,
+      ATTACHED,
+      `PATCH ${CONFIGURATIONS}/${CREATED}`,
+    ]);
+  });
+
+  // An update GitHub answers with the changed configuration, which GitHub then applies to its
+  // repositories: the configuration's id, the list that shows the work, and its repositories
+  // before and during the work.
+  const changes: [string, number, string, unknown[], unknown[]][] = [
+    [
+      'the first configuration',
+      CREATED,
+      FIRST_ATTACHED,
+      [attachment(DRAFTS, 'enforced')],
+      [attachment(DRAFTS, 'updating')],
+    ],
+    [
+      'the public configuration',
+      PUBLIC_CREATED,
+      ATTACHED,
+      publicsWith('enforced'),
+      publicsWith('updating'),
+    ],
+  ];
+  for (const [name, id, key, before, during] of changes) {
+    test(`waits after an update that changed ${name} before its next write`, async () => {
+      answerEarlier();
+      answerConfiguration([RECOMMENDED, listed(CREATED), listedPublic(PUBLIC_CREATED)]);
+      answers.set(`PATCH ${CONFIGURATIONS}/${CREATED}`, NO_CONTENT);
+      answers.set(`PATCH ${CONFIGURATIONS}/${PUBLIC_CREATED}`, NO_CONTENT);
+      answers.set(`PATCH ${CONFIGURATIONS}/${id}`, {
+        status: 200,
+        body: id === CREATED ? listed(CREATED) : listedPublic(PUBLIC_CREATED),
+      });
+      answers.set(key, [
+        { status: 200, body: before },
+        { status: 200, body: during },
+        { status: 200, body: before },
+      ]);
+      const result = await run(['setup', 'honeyglass', '1234567', ...SHORT]);
+      assert.equal(result.status, 0, result.stderr);
+      // An update GitHub answers with 204 changed nothing, so the next request follows its
+      // read-back.
+      const waited = [FIRST_ATTACHED, ATTACHED, FIRST_ATTACHED, ATTACHED];
+      assert.deepEqual(keysBetween(`PATCH ${CONFIGURATIONS}/${CREATED}`, DEFAULTS), [
+        `PATCH ${CONFIGURATIONS}/${CREATED}`,
+        `GET ${CONFIGURATIONS}/${CREATED}`,
+        ...(id === CREATED ? waited : []),
+        `PATCH ${CONFIGURATIONS}/${PUBLIC_CREATED}`,
+        `GET ${CONFIGURATIONS}/${PUBLIC_CREATED}`,
+        ...(id === PUBLIC_CREATED ? waited : []),
+        DEFAULTS,
+      ]);
+    });
+  }
+
+  // A configuration GitHub still applies before the attachment: the request that lists it, its
+  // repositories then, and once GitHub finished.
+  const applying: [string, string, unknown[], unknown[]][] = [
+    [
+      'the public configuration attaching',
+      ATTACHED,
+      publicsWith('attaching'),
+      publicsWith('enforced'),
+    ],
+    [
+      'the first configuration updating',
+      FIRST_ATTACHED,
+      [attachment(DRAFTS, 'updating')],
+      [attachment(DRAFTS, 'enforced')],
+    ],
+  ];
+  for (const [name, key, before, finished] of applying) {
+    test(`attaches nothing while GitHub applies ${name}`, async () => {
+      answerEarlier();
+      answerConfiguration();
+      answers.set(key, [
+        { status: 200, body: before },
+        { status: 200, body: finished },
+      ]);
+      const result = await run(['setup', 'honeyglass', '1234567', ...SHORT]);
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(keysBetween(PUBLIC_REPOSITORIES, ATTACH), [
+        PUBLIC_REPOSITORIES,
+        FIRST_ATTACHED,
+        ATTACHED,
+        FIRST_ATTACHED,
+        ATTACHED,
+        ATTACH,
+      ]);
+    });
+  }
+
+  test('stops, and attaches nothing, when GitHub still applies a configuration at the time limit', async () => {
+    answerEarlier();
+    answerConfiguration();
+    answers.set(ATTACHED, { status: 200, body: publicsWith('attaching') });
+    const result = await run(['setup', 'honeyglass', '1234567', ...SHORT]);
+    assert.equal(result.status, 2);
+    assert.deepEqual(refusalOf(result.stderr), { kind: 'retry', step: STEP });
+    assert.equal(requests.filter(({ key }) => key === ATTACH).length, 0);
+    assert.equal(
+      stateOf(result.stderr),
+      `Written before the failure: ${EARLIER}; ${CONFIGURATION_LINES.slice(0, 4).join('; ')}. A re-run of setup writes them all again.`,
+    );
+  });
+
+  test('waits while GitHub applies the public configuration, then goes on', async () => {
+    answerEarlier();
+    answerConfiguration();
+    // Before the attachment the configuration holds no repository; after it GitHub lists none
+    // yet, then each attaching, then each attached, then each enforced.
+    answers.set(ATTACHED, [
+      { status: 200, body: [] },
+      { status: 200, body: [] },
+      { status: 200, body: publicsWith('attaching') },
+      { status: 200, body: publicsWith('attached') },
+      { status: 200, body: publicsWith('enforced') },
+    ]);
+    const result = await run(['setup', 'honeyglass', '1234567', ...SHORT]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(requests.filter(({ key }) => key === ATTACHED).length, 5);
+    assert.deepEqual(result.stdout.trim().split('\n').slice(-7, -1), CONFIGURATION_LINES);
+  });
+
+  test('waits 5 s between two looks unless given', async () => {
+    answerEarlier();
+    answerConfiguration();
+    answers.set(ATTACHED, [
+      { status: 200, body: [] },
+      { status: 200, body: publicsWith('attaching') },
+      { status: 200, body: publicsWith('enforced') },
+    ]);
+    const start = Date.now();
+    const result = await run(['setup', 'honeyglass', '1234567', '--timeout-ms', '5500']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(Date.now() - start >= 5000);
+  });
+
+  test('gives up after 300 s unless given', async () => {
+    answerEarlier();
+    answerConfiguration();
+    answers.set(ATTACHED, [
+      { status: 200, body: [] },
+      { status: 200, body: publicsWith('attaching') },
+    ]);
+    const result = await run(['setup', 'honeyglass', '1234567', '--interval-ms', '300001']);
+    assert.equal(result.status, 2);
+    assert.deepEqual(refusalOf(result.stderr), { kind: 'retry', step: STEP });
+    assert.match(reasonOf(result.stderr) ?? '', /^after 300 s, /);
+  });
+
+  // Attachments in a state other than applied or applying, and the status the refusal names.
+  const wrongStates: [string, string][] = [
+    ['failed', 'failed'],
+    ['detached', 'detached'],
+    ['removed', 'removed'],
+  ];
+  for (const [name, status] of wrongStates) {
+    test(`refuses a public repository whose attachment is ${name}`, async () => {
+      answerEarlier();
+      answerConfiguration();
+      answers.set(ATTACHED, {
+        status: 200,
+        body: PUBLICS.map((repository, at) =>
+          attachment(repository, at === 1 ? status : 'enforced'),
+        ),
+      });
+      const result = await run(['setup', 'honeyglass', '1234567', ...SHORT]);
+      assert.equal(result.status, 2);
+      assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+      assert.equal(requests.at(-1)?.key, ATTACHED);
+      assert.match(
+        reasonOf(result.stderr) ?? '',
+        new RegExp(`utils with "${PUBLIC_NAME}" ${status}`),
+      );
+      assert.equal(
+        stateOf(result.stderr),
+        `Written before the failure: ${EARLIER}; ${CONFIGURATION_LINES.slice(0, 5).join('; ')}. A re-run of setup writes them all again.`,
+      );
+    });
+  }
+
+  // Attachments after the attachment when the time runs out: GitHub still applying them is a
+  // later run's to finish, a repository GitHub never listed the person's to look at; the kind and
+  // the reason.
+  const late: [string, unknown[], string, string][] = [
+    [
+      'still attaching',
+      publicsWith('attaching'),
+      'retry',
+      'after 0.2 s, GitHub was still applying the configurations to blog (attaching), utils (attaching), actions (attaching), oriko (attaching), skills (attaching), adx (attaching)',
+    ],
+    [
+      'not listed',
+      PUBLICS.slice(1).map(repository => attachment(repository, 'enforced')),
+      'ask',
+      'after 0.2 s, GitHub did not list blog under the configuration setup attached',
+    ],
+    [
+      'not listed beside one still attaching',
+      PUBLICS.slice(1).map((repository, at) =>
+        attachment(repository, at === 0 ? 'attaching' : 'enforced'),
+      ),
+      'ask',
+      'after 0.2 s, GitHub was still applying the configurations to utils (attaching), and GitHub did not list blog under the configuration setup attached',
+    ],
+    [
+      'attached without enforcement',
+      PUBLICS.map((repository, at) => attachment(repository, at === 1 ? 'attached' : 'enforced')),
+      'ask',
+      'after 0.2 s, GitHub applied the configuration to utils without enforcing it',
+    ],
+    [
+      'attached without enforcement beside one still updating and one not listed',
+      PUBLICS.slice(1).map((repository, at) =>
+        attachment(repository, ['updating', 'attached'][at] ?? 'enforced'),
+      ),
+      'ask',
+      'after 0.2 s, GitHub was still applying the configurations to utils (updating), and GitHub applied the configuration to actions without enforcing it, and GitHub did not list blog under the configuration setup attached',
+    ],
+  ];
+  for (const [name, holding, kind, reason] of late) {
+    test(`stops when a public repository is ${name} at the time limit, kind ${kind}`, async () => {
+      answerEarlier();
+      answerConfiguration();
+      answers.set(ATTACHED, [
+        { status: 200, body: [] },
+        { status: 200, body: holding },
+      ]);
+      const result = await run(['setup', 'honeyglass', '1234567', ...SHORT]);
+      assert.equal(result.status, 2);
+      assert.deepEqual(refusalOf(result.stderr), { kind, step: STEP });
+      assert.equal(reasonOf(result.stderr), reason);
+      assert.equal(requests.at(-1)?.key, ATTACHED);
+      assert.equal(
+        stateOf(result.stderr),
+        `Written before the failure: ${EARLIER}; ${CONFIGURATION_LINES.slice(0, 5).join('; ')}. A re-run of setup writes them all again.`,
+      );
+    });
+  }
+
+  // A repository that is not public but holds the public configuration, and its status there: a
+  // private one and an internal one, each given the first configuration back.
+  const notPublic: [string, Record<string, unknown>, string][] = [
+    ['a private repository', DRAFTS, 'enforced'],
+    [
+      'an internal repository',
+      { ...publicRepository('notes', 7), private: true, visibility: 'internal' },
+      'enforced',
+    ],
+    ['a private repository attached unenforced', DRAFTS, 'attached'],
+    ['a private repository whose settings were changed', DRAFTS, 'removed'],
+    ['a private repository whose attachment failed', DRAFTS, 'failed'],
+  ];
+  for (const [name, repository, status] of notPublic) {
+    test(`gives the first configuration back to ${name} that holds the public one`, async () => {
+      answerEarlier();
+      answerConfiguration();
+      answers.set(ATTACHED, {
+        status: 200,
+        body: [...publicsWith('enforced'), attachment(repository, status)],
+      });
+      answers.set(FIRST_ATTACH, { status: 202, body: null });
+      answers.set(FIRST_ATTACHED, [
+        { status: 200, body: [] },
+        { status: 200, body: [attachment(repository, 'attaching')] },
+        { status: 200, body: [attachment(repository, 'enforced')] },
+      ]);
+      const result = await run(['setup', 'honeyglass', '1234567', ...SHORT]);
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(bodyOf(FIRST_ATTACH), {
+        scope: 'selected',
+        selected_repository_ids: [z.object({ id: z.number() }).parse(repository).id],
+      });
+      // Given back once, and the public configuration attached once GitHub applies neither.
+      assert.deepEqual(keysBetween(FIRST_ATTACH, ATTACH), [
+        FIRST_ATTACH,
+        FIRST_ATTACHED,
+        ATTACHED,
+        FIRST_ATTACHED,
+        ATTACHED,
+        ATTACH,
+      ]);
+      assert.equal(requests.filter(({ key }) => key === FIRST_ATTACH).length, 1);
+      assert.ok(
+        result.stdout.includes(
+          `honeyglass: code security configuration "${NAME}" attached to ${z.object({ name: z.string() }).parse(repository).name}, which is not public`,
+        ),
+      );
+    });
+  }
+
+  test('leaves a repository no longer public that the public configuration lists as detached', async () => {
+    answerEarlier();
+    answerConfiguration();
+    answers.set(ATTACHED, {
+      status: 200,
+      body: [...publicsWith('enforced'), attachment(DRAFTS, 'detached')],
+    });
+    const result = await run(['setup', 'honeyglass', '1234567', ...SHORT]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(requests.filter(({ key }) => key === FIRST_ATTACH).length, 0);
+  });
+
+  // Statuses of a repository no longer public under the public configuration that say neither that
+  // it holds a configuration nor that it is detached.
+  const undecided: [string, string][] = [
+    ['removed by an enterprise', 'removed_by_enterprise'],
+    ['enforced by an enterprise', 'enterprise_enforced'],
+    ['of a status GitHub does not document', 'archived'],
+  ];
+  for (const [name, status] of undecided) {
+    test(`attaches nothing when a repository no longer public holds the public configuration ${name}`, async () => {
+      answerEarlier();
+      answerConfiguration();
+      answers.set(ATTACHED, {
+        status: 200,
+        body: [...publicsWith('enforced'), attachment(DRAFTS, status)],
+      });
+      const result = await run(['setup', 'honeyglass', '1234567', ...SHORT]);
+      assert.equal(result.status, 2);
+      assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+      assert.equal(requests.at(-1)?.key, ATTACHED);
+      assert.equal(requests.filter(({ key }) => key.endsWith('/attach')).length, 0);
+      assert.match(reasonOf(result.stderr) ?? '', new RegExp(`drafts \\(${status}\\)`));
+      assert.equal(
+        stateOf(result.stderr),
+        `Written before the failure: ${EARLIER}; ${CONFIGURATION_LINES.slice(0, 4).join('; ')}. A re-run of setup writes them all again.`,
+      );
+    });
+  }
+
+  // How the repository given the first configuration back ends in it, and the reason.
+  // Its status under the public configuration comes first: a repository whose public attachment
+  // failed may fail in the first on the same conflict.
+  const movedEnds: [string, string, unknown[], string][] = [
+    [
+      'failed',
+      'enforced',
+      [attachment(DRAFTS, 'failed')],
+      `GitHub reports drafts with "${NAME}" failed, not enforced`,
+    ],
+    [
+      'failed, as its public attachment did',
+      'failed',
+      [attachment(DRAFTS, 'failed')],
+      `GitHub reports drafts with "${NAME}" failed, not enforced`,
+    ],
+    [
+      'never listed',
+      'enforced',
+      [],
+      'after 0.2 s, GitHub did not list drafts under the configuration setup attached',
+    ],
+    [
+      'attached without enforcement until the time limit',
+      'enforced',
+      [attachment(DRAFTS, 'attached')],
+      'after 0.2 s, GitHub applied the configuration to drafts without enforcing it',
+    ],
+  ];
+  for (const [name, status, firsts, reason] of movedEnds) {
+    test(`stops when the repository given the first configuration back is ${name} there`, async () => {
+      answerEarlier();
+      answerConfiguration();
+      answers.set(ATTACHED, {
+        status: 200,
+        body: [...publicsWith('enforced'), attachment(DRAFTS, status)],
+      });
+      answers.set(FIRST_ATTACH, { status: 202, body: null });
+      answers.set(FIRST_ATTACHED, [
+        { status: 200, body: [] },
+        { status: 200, body: firsts },
+      ]);
+      const result = await run(['setup', 'honeyglass', '1234567', ...SHORT]);
+      assert.equal(result.status, 2);
+      assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+      assert.equal(reasonOf(result.stderr), reason);
+    });
+  }
+
+  // Each attachment GitHub refuses, with a repository to give back, and the refusal's kind: a
+  // conflict is GitHub's work still in progress.
+  const attachStops: [string, string, Answer, string][] = [
+    [
+      'the public attachment with a conflict',
+      ATTACH,
+      { status: 409, body: { message: 'Conflict' } },
+      'retry',
+    ],
+    [
+      'the first configuration given back with a conflict',
+      FIRST_ATTACH,
+      { status: 409, body: { message: 'Conflict' } },
+      'retry',
+    ],
+    [
+      'the first configuration given back',
+      FIRST_ATTACH,
+      { status: 422, body: { message: 'Validation Failed' } },
+      'ask',
+    ],
+  ];
+  for (const [name, key, answer, kind] of attachStops) {
+    test(`stops when GitHub refuses ${name}, kind ${kind}`, async () => {
+      answerEarlier();
+      answerConfiguration();
+      answers.set(ATTACHED, {
+        status: 200,
+        body: [...publicsWith('enforced'), attachment(DRAFTS, 'enforced')],
+      });
+      answers.set(FIRST_ATTACH, { status: 202, body: null });
+      answers.set(key, answer);
+      const result = await run(['setup', 'honeyglass', '1234567', ...SHORT]);
+      assert.equal(result.status, 2);
+      assert.deepEqual(refusalOf(result.stderr), { kind, step: STEP });
+      assert.equal(requests.at(-1)?.key, key);
+    });
+  }
+
+  // A public repository whose own settings do not show both features enabled.
+  const off: [string, unknown, string][] = [
+    ['secret scanning disabled', security('disabled'), 'secret_scanning disabled'],
+    [
+      'push protection disabled',
+      security('enabled', 'disabled'),
+      'secret_scanning_push_protection disabled',
+    ],
+    ['no settings shown', {}, 'secret_scanning left out'],
+  ];
+  for (const [name, settings, named] of off) {
+    test(`refuses a public repository with ${name}`, async () => {
+      answerEarlier();
+      answerConfiguration();
+      answers.set('GET /repos/honeyglass/oriko', { status: 200, body: settings });
+      const result = await setup();
+      assert.equal(result.status, 2);
+      assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+      assert.equal(requests.at(-1)?.key, 'GET /repos/honeyglass/oriko');
+      assert.match(reasonOf(result.stderr) ?? '', new RegExp(`oriko shows ${named}`));
+    });
+  }
+
+  // Lists setup reads whole: a full page of 100 may hide more on the next page.
+  const fullLists: [string, string, unknown[]][] = [
+    [
+      'public repositories',
+      PUBLIC_REPOSITORIES,
+      Array.from({ length: 100 }, (_, at) => publicRepository(`repository-${at}`, at)),
+    ],
+    [
+      'attachments',
+      ATTACHED,
+      Array.from({ length: 100 }, (_, at) =>
+        attachment(publicRepository(`repository-${at}`, at), 'enforced'),
+      ),
+    ],
+  ];
+  for (const [name, key, list] of fullLists) {
+    test(`refuses a full page of ${name}`, async () => {
+      answerEarlier();
+      answerConfiguration();
+      answers.set(key, { status: 200, body: list });
+      const result = await setup();
+      assert.equal(result.status, 2);
+      assert.deepEqual(refusalOf(result.stderr), { kind: 'ask', step: STEP });
+      assert.equal(requests.at(-1)?.key, key);
+    });
+  }
+
   test('refuses an API URL that would send the token elsewhere', async () => {
     const result = await run(['setup', 'honeyglass', '1234567'], {
       GITHUB_API_URL: 'https://example.com',
@@ -1368,6 +2485,17 @@ describe('setup', () => {
     ['an organization with a dot', ['setup', 'honey.glass', '1234567']],
     ['an app id with a leading zero', ['setup', 'honeyglass', '01234567']],
     ['an argument after the app id', ['setup', 'honeyglass', '1234567', 'more']],
+    [
+      'an interval that is no number of milliseconds',
+      ['setup', 'honeyglass', '1234567', '--interval-ms', 'soon'],
+    ],
+    ['an unknown option', ['setup', 'honeyglass', '1234567', '--wait-ms', '50']],
+    ['an interval without its value', ['setup', 'honeyglass', '1234567', '--interval-ms']],
+    ['a timeout of zero milliseconds', ['setup', 'honeyglass', '1234567', '--timeout-ms', '0']],
+    [
+      'a timeout given twice',
+      ['setup', 'honeyglass', '1234567', '--timeout-ms', '50', '--timeout-ms', '60'],
+    ],
     ['an unknown command', ['merge']],
   ];
   for (const [name, args] of refused) {

@@ -71,8 +71,10 @@ The browser shows all four under
 ## Dependabot alerts and security updates
 
 The code security configuration `dependabot: alerts and security updates` is the default for every
-new repository, so from its first push GitHub reports a known vulnerability in a dependency, and
-Dependabot opens a pull request with the fixed version.
+new private and internal repository, and `public: dependabot and secret scanning` (below) the
+default for every new public repository and attached to every existing one. So from its first push
+GitHub reports a known vulnerability in a dependency of any new repository, and Dependabot opens a
+pull request with the fixed version.
 
 | Feature | Value | Why |
 | :-- | :-- | :-- |
@@ -112,34 +114,118 @@ Secret Protection is disabled", its 422 to one run. So the configuration holds t
 enforced, and GitHub's docs on
 [configuration enforcement](https://docs.github.com/en/code-security/reference/security-at-scale/configuration-enforcement)
 say "repository owners cannot change the enablement status of features that are enabled or disabled
-by the configuration": a repository created after a run of `setup` has secret scanning, its push
-protection and code scanning default setup disabled, and its owner cannot switch them on, also in a
-public repository, where GitHub offers them free. No repository created after a run has shown it
-yet. The organization's repositories held the same on 2026-12-11: secret scanning and push
-protection disabled in the public ones, and every default of the organization for new repositories
-off. Switching one on is a change of `CONFIGURATION` in `organization/ci/configuration.ts`.
+by the configuration": a private or internal repository created after a run of `setup` has secret
+scanning, its push protection and code scanning default setup disabled, and its owner cannot switch
+them on. No repository created after a run has shown it yet. Switching one on is a change of
+`CONFIGURATION` in `organization/ci/configuration.ts`.
 
-`setup` attaches the configuration to no repository. GitHub attaches it to each repository created
-after it became the default, and a run's update reaches every repository attached to it. GitHub's
-own configuration "GitHub recommended" stays as it is. The browser shows both under
+`setup` attaches this configuration to no repository but one that holds the public configuration
+and is no longer public (below). GitHub attaches it to each private and internal repository created
+after it became their default, and a run's update reaches every repository attached to it. GitHub's
+own configuration "GitHub recommended" stays as it is. The browser shows all three under
 [Settings → Advanced Security → Configurations](https://github.com/organizations/honeyglass/settings/security_products).
 
-`setup` reads back the configuration GitHub holds after its write: a field with another value than
-it sent, or one of the first four rows or the enforcement left out, stops it before the
-configuration becomes the default. "GitHub answers no …" at the end of its line names every other
-field it sent that GitHub's answer leaves out, so its value is unchecked.
+`setup` reads back each configuration GitHub holds after its write: a field with another value than
+it sent, or a required one left out (the first four rows and the enforcement here; the first three,
+secret scanning, push protection and the enforcement in the public one), stops it before any default.
+"GitHub answers no …" at the end of its line names every other field it sent that GitHub's answer
+leaves out, so its value is unchecked.
+
+### Secret scanning in public repositories
+
+The code security configuration `public: dependabot and secret scanning` adds secret scanning and
+push protection to Dependabot's three features, for every public repository:
+
+| Feature | Value | Why |
+| :-- | :-- | :-- |
+| Dependency graph, Dependabot alerts, Dependabot security updates | enabled | As in the first configuration. |
+| Code Security (`code_security`) | disabled | Paid; GitHub takes it or Advanced Security, so the body names this field and sends no `advanced_security`. |
+| Secret Protection (`secret_protection`) | enabled | GitHub takes secret scanning only with it: "Secret scanning, … must be disabled when Secret Protection is disabled". |
+| The features of Code Security | disabled | "must be disabled when Code Security is disabled". |
+| Secret scanning, push protection | enabled | Free in a public repository. |
+| Every other feature of Secret Protection | disabled | Paid in a public repository too, or not stated as free (below). |
+| Every other feature that takes not set | not set | Each stays as the repository has it. |
+| Enforcement | enforced | A repository's owner cannot switch secret scanning or push protection off. |
+
+What is free, by GitHub's docs: in
+[About GitHub Advanced Security](https://docs.github.com/en/get-started/learning-about-github/about-github-advanced-security),
+a "Public repository without GitHub Secret Protection" has secret scanning and push protection,
+and no AI-detected secrets, custom patterns or delegated bypass;
+[GitHub Advanced Security billing](https://docs.github.com/en/billing/concepts/product-billing/github-advanced-security)
+says "All public repositories have access to code scanning, secret scanning, and dependency review"
+and "Use of Advanced Security features in all other repositories requires a license"; and a
+custom configuration's Secret Protection is "a paid feature for private and internal repositories".
+The docs do not state validity checks, extended metadata, non provider patterns or delegated alert
+dismissal as free in a public repository, so they stay disabled. GitHub's answer holds neither
+product field; what it holds for `advanced_security` in this configuration is not documented, and
+the read-back does not compare it.
+
+After both configurations, `setup` reads the defaults GitHub holds, makes the first the default for
+new private and internal repositories, then this one the default for new public repositories, and
+reads the defaults back: GitHub must hold exactly these two. A refusal from the first default on
+leaves the first no narrower than `setup` found it: when it was the default for every new
+repository, or for new public ones, `setup` makes it so again. The refusal's state then names the
+defaults GitHub holds, and says so when a new public repository gets no configuration. Then it
+attaches this configuration to every public repository (`scope: public`), reads the configuration's
+repositories every interval until each public one stands `enforced`, for at most the timeout, and
+reads each public repository's own settings, which must show secret scanning and push protection
+enabled. An attachment GitHub reports as `failed`, `detached` or anything but `attaching`,
+`updating`, `attached` or `enforced` stops it; `attached` waits, as GitHub's docs do not say an
+enforced configuration skips it. At the timeout, one still applying stops it as a later run's to
+finish, and one still `attached`, or a public repository GitHub never lists under the
+configuration, as the person's to look at, since a re-run attaches it no differently.
+
+GitHub refuses the update or the attachment of a configuration while it applies one ("security
+configuration work is already in progress", a 409 in its
+[REST docs](https://docs.github.com/en/rest/code-security/configurations)). So `setup` sends them
+only once GitHub applies neither configuration: before its first write, after an update GitHub
+answers with the changed configuration, and before each attachment, it reads both configurations'
+repositories every interval until none is `attaching` or `updating`, for at most the timeout each
+time.
+
+Enabling secret scanning scans "your entire Git history on all branches of your repository"
+([Secret scanning](https://docs.github.com/en/code-security/concepts/secret-security/secret-scanning)),
+so the first run may raise alerts on the repositories' Security tab for secrets pushed long ago.
+Push protection "blocks pushes that contain secrets before they reach your repository"
+([Push protection](https://docs.github.com/en/code-security/concepts/secret-security/push-protection)):
+it acts on each new push, and blocks or changes nothing pushed before.
+
+A repository that holds this configuration but is no longer public gets the first configuration
+from `setup`, before the attachment and with a line that names it, as Secret Protection is paid in a
+private repository. `setup` gives it back when GitHub lists the repository under this configuration
+as `attached`, `enforced`, `removed` or `failed` (of which GitHub's docs say "only some settings
+are applied"), leaves one `detached`, and stops before any attachment at
+any other status, such as one an enterprise decides. A repository made public gets this
+configuration from the next run's attachment.
 
 > [!WARNING]
-> The configuration is enforced: a new repository that should run without alerts or security
-> updates, or with secret scanning or code scanning, needs the person to detach the configuration
-> from it first. A repository transferred into the organization is no new repository and gets no
-> default: turn on both features in its settings, or attach the configuration to it.
+> Between two runs of `setup`, nothing moves a repository whose visibility changed: one made private
+> keeps this configuration, with Secret Protection enabled, until the next run, and one made public
+> keeps the first, with secret scanning off. GitHub's billing docs say "If you change the visibility
+> of a public repository to private and don't pay for Advanced Security, Advanced Security features
+> will be disabled for that repository". Run `setup` after a repository's visibility changes.
+
+Not shown by a run yet: that GitHub takes Secret Protection enabled with Code Security disabled in
+this organization, what it then holds for `advanced_security`, that it takes a `public` default
+beside `private_and_internal` (its REST docs name a 422 "a public default is not supported in the
+current environment"), how long the attachment takes, that each public repository then shows both
+features enabled, and the move of a repository that is no longer public.
+
+> [!WARNING]
+> Both configurations are enforced: a new repository that should run without alerts or security
+> updates, a private one with secret scanning or code scanning, or a public one without secret
+> scanning, needs the person to detach its configuration first. A repository transferred into the
+> organization is no new repository and gets no default: attach the configuration of its visibility
+> to it, or run `setup` for a public one.
 
 ## The command
 
-Once per organization, and again after a change to a setting here, with the token of an
-organization admin; `gh`'s token needs the scope `admin:org`, which includes the `write:org` the
-code security configuration needs. The app id is the merge app's:
+Once per organization, again after a change to a setting here, and after a repository's visibility
+changes, with the token of an organization admin; `gh`'s token needs the scope `admin:org`, which
+includes the `write:org` the code security configurations need, and `repo`, to read a repository's
+security settings. The app id is the merge app's; `--interval-ms` and `--timeout-ms` set how often
+it reads the attachments and how long it waits each time GitHub applies a configuration, 5000 and
+300000 unless given:
 
 ```sh
 GITHUB_TOKEN=$(gh auth token) node dist/organization/ci/index.js setup honeyglass 6112728
@@ -153,7 +239,11 @@ honeyglass: ruleset "tags: only the person" replaced
 honeyglass: workflow token read, pull requests by GitHub Actions off
 honeyglass: actions pinned by commit sha required
 honeyglass: code security configuration "dependabot: alerts and security updates" updated; setup leaves out dependabot_reachability, which GitHub returns only to an organization with access and does not return to honeyglass
-honeyglass: code security configuration "dependabot: alerts and security updates" default for new repositories
+honeyglass: code security configuration "public: dependabot and secret scanning" created; setup leaves out dependabot_reachability, which GitHub returns only to an organization with access and does not return to honeyglass
+honeyglass: code security configuration "dependabot: alerts and security updates" default for new private and internal repositories
+honeyglass: code security configuration "public: dependabot and secret scanning" default for new public repositories
+honeyglass: code security configuration "public: dependabot and secret scanning" attached to every public repository
+honeyglass: secret scanning and push protection enabled in blog, utils, actions, oriko, skills, adx
 honeyglass: ruleset "dependabot: only Dependabot" replaced
 ```
 
@@ -164,12 +254,13 @@ and stops when GitHub holds a field other than sent, such as another bypass, or 
 GitHub's own that it did not send; it compares lists in any order and leaves out the id of the
 role organization admin, which GitHub ignores. Such a ruleset stands on GitHub as GitHub holds it
 until the person sets its enforcement to disabled or deletes it. It creates
-the code security configuration, or updates the one of the same name with every field it sends,
-and refuses to write it when two carry the name, the one that does is GitHub's or the
-enterprise's, or GitHub lists a full page of 100 configurations, behind which one of the name may
-stand. A refusal stops `setup` at the request GitHub refused, or at a check of its own, and names
+each code security configuration, or updates the one of the same name with every field it sends,
+and refuses to write either when two carry a name, the one that does is GitHub's or the
+enterprise's, or GitHub lists a full page of 100 configurations, behind which one of a name may
+stand; it refuses a full page of 100 public repositories or attachments as well. A refusal stops `setup` at the request GitHub refused, or at a check of its own, and names
 the settings written before it; the ones after it were not written, and a run of `setup` writes
-them all again.
+them all again. A refusal from the first default on names the defaults GitHub then holds instead
+(above).
 
 > [!WARNING]
 > Two settings break workflows that are not ready for them, so the first run waits until:

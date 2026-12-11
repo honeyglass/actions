@@ -54,7 +54,8 @@ export const apiOf = (env, step) => {
  * A 5xx answer, a 409 and a request that does not reach GitHub are the agent's to retry; any other
  * answer outside 2xx says the token or the settings of the repository or organization are wrong,
  * which the person decides.
- * A 204 answer has no body, which the schema reads as null.
+ * An answer with no body, a 204 or the 202 GitHub may send to an attach, reads as null, so the
+ * schema still decides whether the caller needed one.
  *
  * @param api - the base URL and the token
  * @param method - the HTTP method
@@ -70,7 +71,7 @@ export const requested = async (api, method, path, schema, body) => {
         return answered;
     if (answered.status >= 300)
         return statusRefusal(api.step, method, url, answered);
-    const text = answered.status === 204 ? 'null' : new TextDecoder().decode(answered.bytes);
+    const text = answered.bytes.length === 0 ? 'null' : new TextDecoder().decode(answered.bytes);
     const answer = await parseJson(text, schema);
     if (isRefusal(answer))
         return { ...answer, step: api.step, reason: `${method} ${url}: ${answer.reason}` };

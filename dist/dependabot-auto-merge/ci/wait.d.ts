@@ -8,6 +8,14 @@ export type Timing = {
     timeoutMs: number;
 };
 /**
+ * Reads the interval and the limit from a command line, each at most once.
+ *
+ * @param args - the options after the command's other arguments
+ * @param defaults - the interval and the limit an option left out keeps
+ * @returns the timing, or undefined for any other list
+ */
+export declare const timingOf: (args: readonly string[], defaults: Timing) => Timing | undefined;
+/**
  * Asks GitHub for the head commit's check runs until every required check finished or one failed.
  *
  * A wait that runs out of time is a refusal, so the job fails and nothing merges. So is a page

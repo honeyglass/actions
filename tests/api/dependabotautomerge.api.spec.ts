@@ -4187,6 +4187,17 @@ describe('wait', () => {
     });
   }
 
+  test('refuses check runs answered with no body, and writes no merge', async () => {
+    answers.set(RULES, { status: 200, body: REQUIRED_CHECKS });
+    answers.set(CHECK_RUNS, { status: 200 });
+    const result = await wait();
+    assert.equal(result.status, 2);
+    assert.equal(result.output, '');
+    assert.deepEqual(refusalOf(result.stderr), { kind: 'bug', step: STEP });
+    // The empty body reads as null, which the schema of the check runs refuses.
+    assert.match(result.stderr, /: the JSON does not match its schema at "its top"/);
+  });
+
   test('refuses once the time runs out, as a check of another app does not count', async () => {
     answers.set(RULES, { status: 200, body: REQUIRED_CHECKS });
     answers.set(CHECK_RUNS, {

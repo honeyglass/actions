@@ -2,6 +2,7 @@
  * The wait for the required checks of the pull request's head commit, before the merge.
  *
  * Timing: how often the wait asks GitHub, and how long it waits in all.
+ * timingOf: the Timing that `--interval-ms` and `--timeout-ms` give, the defaults for one left out.
  * waited: passed, or failed with its reason, once each required check finished; or a refusal.
  *
  * GitHub's auto-merge never uses the merge app's bypass of 'main: only the person', so the step
@@ -15,6 +16,31 @@ import { checksStateOf } from "../core/checks.js";
 import { requested, STEP } from "./github.js";
 import { CheckRunsSchema } from "./github.schema.js";
 import { requiredChecksOf } from "./rules.js";
+// The options that set a Timing, and their value: a whole number of milliseconds.
+const TIMING_OPTIONS = ['--interval-ms', '--timeout-ms'];
+const MS = /^[1-9]\d{0,8}$/;
+/**
+ * Reads the interval and the limit from a command line, each at most once.
+ *
+ * @param args - the options after the command's other arguments
+ * @param defaults - the interval and the limit an option left out keeps
+ * @returns the timing, or undefined for any other list
+ */
+export const timingOf = (args, defaults) => {
+    const named = new Map();
+    for (let at = 0; at < args.length; at += 2) {
+        const [name = '', value = ''] = args.slice(at, at + 2);
+        if (TIMING_OPTIONS.includes(name) === false || named.has(name))
+            return undefined;
+        if (MS.test(value) === false)
+            return undefined;
+        named.set(name, value);
+    }
+    return {
+        intervalMs: Number(named.get('--interval-ms') ?? defaults.intervalMs),
+        timeoutMs: Number(named.get('--timeout-ms') ?? defaults.timeoutMs),
+    };
+};
 /**
  * Asks GitHub for the head commit's check runs until every required check finished or one failed.
  *
