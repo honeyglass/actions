@@ -41,9 +41,14 @@ Decided (section 9.1):
 - D20 to D23 and D26, by the coordinator on 2026-12-11, listed for the person to confirm at the
   end; nothing waits for them: D10's own workflow and the names of 9.2; the `check` job reads the
   registry (A); the narrower readings of 2.6; the provenance statement read as the registry serves it.
+- D29 to D33, by the coordinator on 2026-12-11 while package 11a was built, listed the same way:
+  every version an edge names stands in its document's `packages`; step 3 without a version's
+  facts lets nothing through; admitted edges to held keys alone move no version; a direct major's
+  reason stands at its own importer edge; the places where 11a left 2.6, as built.
 
-Open for the person (section 9.3): D25, the publisher-change gap; D27 and D28, levers L3 and L4.
-Nothing is built for them.
+Open for the person (section 9.3): D25, the publisher-change gap; D27 and D28, levers L3 and L4;
+D34 to D37, the review points of package 2b; D38, a direct move with a prerelease on one side
+(asked, not yet answered). Nothing is built for them.
 
 Changed in this revision (fourth, 2026-12-11):
 
@@ -53,8 +58,11 @@ Changed in this revision (fourth, 2026-12-11):
 - New 2.6 (the rule to build), 2.7 (the registry reads), 2.8 (the tests owed).
 - 0, 3.6, 8, 9 and 10 follow the decisions; package 2b no longer waits for D10. D10's job runs in a
   workflow file of its own, `dependabot-rerun-state.yml` (the coordinator's decision, 3.6).
-- 9.1 records D20 to D24 and D26; 9.3 keeps D25, D27, D28 and the coordinator's decisions to
-  confirm; section 10 gives the packages' state (11c done, 2b with 11d in review, 11a and 11b next).
+- 9.1 records D20 to D24, D26 and D29 to D33; 9.3 keeps D25, D27, D28, D34 to D37 and the
+  coordinator's decisions to confirm; section 10 gives the packages' state.
+- 2.6, 2.7, 2.8, 3.6 and 7.3 follow the code of packages 2b and 11a as built, after 11a's review:
+  step 5 refuses a pairing with a refusal (D33), the admissions are written as what passes, and
+  the step's value is `release-age`.
 
 ## 0. The design in short
 
@@ -390,14 +398,17 @@ repository. Of the 11 the person really merged, 3 still wait: blog-2 (a direct m
 (`verkit` 10.9 days public), and one in a private repository that holds the person's own commit.
 What the counterfactual cannot know: after a hand merge each later pull request of a line would
 have another parent; the verdicts are measured against the real parents, which hold the real
-merges.
+merges. Package 11a, as built, gives the same 41 waits over the 105, verdict by verdict (2.6, "Two
+passes"); its first reasons: 21 a direct move outside `^from`, 8 more than one commit, 7 a new name
+of other maintainers younger than 14 days, 4 a version that moves down, 1 no lockfile.
 
 ### 2.6 The rule to build (decided 2026-12-11, package 11a)
 
-Everything of 2.1, 2.2 and 2.4 stays, except what this section changes. The measurement behind
-it is `automation.md`; its steps 1 to 7 are this section's steps 1 to 5, and its section 9 is step 6.
-Names in `code` that the build adds are the coordinator's (D21), for the person to confirm at
-the end.
+Everything of 2.1, 2.2 and 2.4 stays, except what this section changes. Package 11a built it; this
+section follows the built code, with the coordinator's decisions made while it was built (D29 to
+D33, 9.1). The measurement behind it is `automation.md`; its steps 1 to 7 are this section's steps
+1 to 5, and its section 9 is step 6. Names in `code` that the build adds are the coordinator's
+(D21), for the person to confirm at the end.
 
 **Words.** Each holds per pair of documents, P at the commit's parent and C at the commit (2.2).
 
@@ -419,24 +430,44 @@ the end.
 - Accepted consumer: one whose own move is a patch or a minor, or whose added key is admitted. A
   consumer that stays is not accepted; neither is one whose own move is "moves down", "written
   another way" or "no registry version".
+- Passes as built: an edge that stays, or whose move is a patch or a minor by name; every other
+  move type waits unless a step lets it through. An added key passes as built when its own move is
+  a patch or a minor.
 - Admitted: an edge or an added key the rule as built refuses and a step below lets through.
   Admission is the least fixpoint: start with nothing admitted, apply the steps and "edges decide"
   again and again until nothing changes; a cycle admits nothing.
 - Edges decide: an added key whose own move is major or whose name is new is admitted when at
-  least one edge of C reaches it and every edge of C that reaches it passes as built or is
-  admitted. An importer edge is never admitted, so a key an importer edge reaches by a major waits.
-  A key that moves down, is written another way or is no registry version is never admitted.
+  least one edge of C that a step let through reaches it, and every edge of C that reaches it
+  passes as built or is admitted; the first such edge, in snapshot order, names it. An importer
+  edge is never admitted, so a key an importer edge reaches by a major waits. A key that moves
+  down, is written another way or is no registry version is never admitted.
 - Same maintainers and source: the registry lists at least one maintainer for the new name, every
   maintainer account the registry lists for the new name it also lists for the consumer's name,
   and, when the registry marks the new version with `dist.attestations`, the SLSA provenance
   statement of the new version and the one of the consumer's version name the same source
-  repository (`predicate.buildDefinition.externalParameters.workflow.repository`, compared in
-  lower case, a trailing `.git` left out). A consumer's version without a statement then fails it.
-- Version age: the check's clock minus the registry's `time[version]` of the new name's version.
-  The clock is the runner's when the check runs, passed into the core as an argument, so a test
-  sets it.
+  repository (`predicate.buildDefinition.externalParameters.workflow.repository`, as `owner/name`
+  in lower case, the project's form, a trailing `.git` left out). A consumer's version without a
+  statement then fails it, and so does a missing fact of the new version, or, when it has
+  provenance, of the consumer's version (D30).
+- Release age (pnpm's word, as in `minimumReleaseAge`): the check's clock minus the registry's
+  `time[version]` of the new name's version (`publishedAt`). The clock is the runner's when the
+  check runs, passed into the core as an argument, so a test sets it. It counts only when both are
+  finite numbers and the publish time is not after the clock; else the new name waits, with a text
+  of its own.
 - Still served: the registry's `versions[version]` exists, and its `dist.integrity` equals the
   `resolution.integrity` of the added key in C's `packages`.
+- Listed: every registry version an importer edge or a snapshot edge of a document names, and for
+  an alias the key it names, stands as a key in that document's `packages`. A GitHub dependency
+  (`github:`, a codeload tarball) names no registry version and is not judged by it.
+
+**A property of each document (D29).** Both documents of a pair, the parent's and the commit's,
+must be listed; one that is not is refused with a text of its own (order step 3 below). Why: the
+worker of 11a showed by test that a parent whose snapshot named a version its `packages` lacked let
+a new name merge without any registry fact, by two paths, and that under the rule as built a
+commit whose snapshot or importer edge named a missing key merged it as a patch; the property
+closes the cause on both sides. It holds in every real document: the 206 lockfile texts of the 105
+(328 documents, 184575 edges, peer suffixes and aliases among them, and optional platform
+packages, whose keys pnpm writes for every platform) and the 18 lockfiles of the local checkouts.
 
 **The steps.** Each is a property; none names a package. A step admits an edge; the keys follow
 by "edges decide".
@@ -447,8 +478,8 @@ by "edges decide".
 | 2. held name | 2 | a new snapshot edge that reaches an added key of a held name whose own move is a patch or minor | any |
 | 3. same maintainers and source | 3 (D13, narrowed) | a new snapshot edge that reaches an added key of a new name with the same maintainers and source as its consumer | accepted |
 | 4. alias to a held key | 4 | a new snapshot edge written as an alias that reaches a held key | any |
-| 5. a move outside `^from` | 5 to 7 (D12, widened) | a snapshot edge whose move (`bestOf` of 2.2) is major; a new snapshot edge that reaches an added key of a held name whose own move is major | accepted |
-| 6. a new name at 14 days | in place of 11 (D18) | a new snapshot edge that reaches an added key of a new name that step 3 does not let through, whose version age is at least 14 days (20160 minutes, the unit of `minimumReleaseAge`) and which is still served | accepted |
+| 5. a move outside `^from` | 5 to 7 (D12, widened) | a snapshot edge whose move (`bestOf` of 2.2) is major and none of whose paired moves is a refusal (moves down, written another way, no move between registry versions, an alias pairing); a new snapshot edge that reaches an added key of a held name whose own move is major | accepted |
+| 6. a new name at 14 days | in place of 11 (D18) | a new snapshot edge that reaches an added key of a new name that step 3 does not let through, whose release age is at least 14 days (the clock and the publish time finite numbers at least 20160 minutes apart, the unit of `minimumReleaseAge`) and which is still served | accepted |
 
 **What stays refused** (the pull request waits):
 
@@ -469,43 +500,86 @@ by "edges decide".
   whatever the name's age (measurement steps 8 and 11 not taken). Nothing runs the check again for
   it: Dependabot's next pull request on the same line is judged anew (D19). A security update with
   such a name waits for the person.
+- A document that is not listed (D29), at the parent or at the commit.
+- A lockfile whose only changes are new edges a step admits to held keys: it moves no version
+  (D31). An admitted new name or an admitted major counts as a move.
+- A consumer whose snapshot's package is neither held nor a key of C's `packages`: it is not
+  accepted (`"<key>" has no entry in packages`).
+
+**As built, where 2.6 left a choice** (D33, step 5 changed after 11a's review): the kept keys'
+`resolution` and the added keys that move down, are written another way or are no registry
+version are judged in one pass, in the key order of C's `packages`; `bestOf` stays as built
+(unchanged, then a patch, then a minor, else the first move) for an edge that needs no step; step
+5 admits a snapshot edge only when none of its paired moves is a refusal, and the reason names the
+first refusal among them, so the verdict no longer depends on the key order of the parent's
+snapshots; an admitted key is named by the first edge a step let through that reaches it, in
+snapshot order; "edges decide" counts snapshot edges, as after D32 every importer edge that
+reaches the fixpoint passes as built, and under D29 none of them reaches a key that needs a step.
 
 **Two passes.** The check judges first without registry facts, with every new snapshot edge to a
 new name under an accepted consumer let through (measurement step 11). If the pull request waits
-in this pass, its verdict and its reason are final, and the registry is not read. Else the check
-reads the registry (2.7) for every added key of a new name that a new snapshot edge reaches, and
-for the consumer of each such edge, and judges again with steps 3 and 6 in place of the first
-pass's; this verdict is final. Measured: 18 of the 105 would read, at most 19 documents and 21
-attestation reads per pull request.
+in this pass, its verdict and its reason are final, and the registry is not read; so is a pass
+that merges without any new name. Else the check reads the registry (2.7) for every new name an
+accepted consumer starts to depend on and for that consumer, and judges again with steps 3 and 6
+in place of the first pass's; this verdict is final. `registryReadsOf(pullRequest, commits, files,
+changes)` runs the first pass and answers the reads, `{ name, version }[]`, in the order of the
+lockfiles' snapshots, each once, none when the first pass waits or lets no new name through.
+`verdictOf(pullRequest, commits, files, changes, registry, now)` runs the first pass again itself,
+so a missing or partial `registry` can only make the pull request wait. Measured on 11a's code
+over the 105, with the planner's saved registry documents and each pull request's own clock: 41
+wait, equal to the planner's judge verdict by verdict; 18 read, at most 21 package keys each.
 
-**The verdict.** `updatesOf` returns each move as today, and each admitted edge or key as an
-update that names the step that let it through (`allowedBy`, D21); an admitted new name
-is an update without a `from`. `verdictOf` keeps `ALLOWED_UPDATES` for every update no step
-admitted, so a direct major is refused at today's place with today's text. The merge line names
-every update as today, and for an admitted one its step and its consumer with the consumer's own
-move; for step 6 the version age in whole days; for step 3 the repository, when there is one.
+**The verdict.** `Update` is a union (D21): a move as today, or an admitted update with `allowedBy`
+(the step), `consumer` (the package key that depends on it), and `releaseAge` (step 6, minutes since
+the registry published the version) or `repository` (step 3, `owner/name` in lower case, when there
+is one); an admitted new name or new edge has no `from` and no `updateType`. Identical updates are
+named once, as today, and the edge that names an admitted key is not listed beside it, so each
+appears once. `verdictOf` keeps `ALLOWED_UPDATES` for every update without `allowedBy`, with today's
+text. The merge line reads as today without an admitted update; with one, "each update is a minor or
+patch version, or a step named beside it lets it through: ...", each admitted update with its step,
+its consumer and the consumer's own move, for step 6 the release age in whole days, for step 3 the
+repository as `owner/name`, such as `"string-argv" 0.3.2 → 0.4.0 (major, consumer-move, under
+"lint-staged" 17.6.2 → 17.6.3 (patch))` or `"debug" 4.4.3 (held-version, under
+"follow-redirects@1.15.11", which stays)`.
 
 **The order of the reasons.** The first reason the pull request waits, in this order:
 
 1. `pullRequestFault` (2.1), unchanged.
 2. A listed file without its text.
 3. Per changed lockfile, in the order GitHub lists the files: its parse; the number of documents;
-   then per document, in order: `lockfileVersion`, `settings`, `catalogs`; a kept key with another
-   `resolution`; an added key that moves down, is written another way or is no registry version (in
-   the key order of C's `packages`); an importer edge that starts to use a dependency, moves down
-   or is no move between registry versions (importers in C's order, the fields in `IMPORTED`'s
-   order, then the dependency names in C's order); after the fixpoint, a snapshot edge left
-   unadmitted (snapshot keys in C's order, `dependencies` before `optionalDependencies`, then the
-   names in C's order); an added key left unadmitted (key order); a lockfile that moves no version.
+   then per document, in order: `lockfileVersion`, `settings`, `catalogs`; a document of the pair
+   that is not listed, the parent's, then the commit's (D29: `the snapshot "<key>" of "<file>"[ at
+   the parent] depends on "<key>", which its packages lack`, or `the importer "<path>" ...`); in one
+   pass in the key order of C's `packages`, a kept key with another `resolution` and an added key
+   that moves down, is written another way or is no registry version; an importer edge that starts
+   to use a dependency, moves down or is no move between registry versions (importers in C's order,
+   the fields in `IMPORTED`'s order, then the dependency names in C's order); then the first
+   importer edge whose move is no patch or minor (a major by the caret rule), with today's text
+   (`"<name>" <from> → <to> is "version-update:semver-major", and only minor and patch versions
+   merge`, D32); after the fixpoint, a snapshot edge left unadmitted (snapshot keys in C's order,
+   `dependencies` before `optionalDependencies`, then the names in C's order); an added key of a new
+   name left unadmitted (key order); a lockfile that moves no version.
 4. No judged update at all.
-5. An update no step admitted whose type `ALLOWED_UPDATES` does not hold (a direct major or 0.x
-   move), with today's text.
+5. An update without `allowedBy` whose type `ALLOWED_UPDATES` does not hold, with today's text;
+   after D32 that is only an added key that moves a major and that no edge reaches.
 6. `manifestFault` (2.4).
+
+D32 changes 14 first reasons of the 105 and no verdict: a direct major is now named by its own
+importer edge, where the first build named a snapshot edge under it; a sub-dependency's major
+keeps its consumer's reason. In a pull request with two lockfiles a direct major in the first is
+named before a refusal in the second.
 
 A reason of step 3 for a refused edge names the edge as today ("starts to depend on", the move)
 and, when a step needed an accepted consumer, why the consumer is not accepted; for a new name of
-other maintainers, its version age in whole days and "it merges from 14 days on, with a later pull
-request". When the first pass waits, its reason is the one reported.
+other maintainers, its release age in whole days and "it merges from 14 days on, with a later pull
+request", or "published after the check's clock", or "and its publish time or the check's clock is
+no number"; for a new name without facts, "a new name the check holds no registry facts of", "a new
+name whose version the registry does not serve", or "a new name the registry serves with another
+integrity than the lockfile's". When step 3 fails, the reason names what the facts show: "a new
+name of other maintainers", "of its consumer's maintainers from another source repository,
+<owner/name>", "with provenance where its consumer's version has none", "with provenance whose
+consumer's version the check holds no registry facts of", "whose consumer "<key>" the check holds
+no registry facts of". When the first pass waits, its reason is the one reported.
 
 ### 2.7 The registry reads (package 11b)
 
@@ -569,8 +643,26 @@ documents), and the runner minutes of a private repository (3.7).
   as the registry serves it over TLS, bound to the version by its subject and digest, as it trusts
   the registry's other facts and the tarball (D26).
 
-**The facts** the core gets, per name: the maintainers' account names; per version: `time`, the
-`integrity`, and the provenance repository or none.
+**The facts** (`RegistryFacts`, built in 11a, D21): `Record<name, { maintainers: string[]; versions:
+Record<version, { publishedAt: number; integrity: string; repository: string | null }> }>`.
+`maintainers`: the account names of the document's `maintainers`; `publishedAt`: the registry's
+`time[version]` as milliseconds since the epoch; `integrity`: `dist.integrity`; `repository`: the
+SLSA statement's `workflow.repository` reduced by the reader to `owner/name` in lower case, a
+trailing `.git` left out, the project's form, or `null` when the document marks no
+`dist.attestations`. A 404 for a document: the reader leaves the name out. A version the document
+lacks: it leaves the version out. The consumer's own version must be in its name's `versions` for
+step 3 with provenance. In `ci/check.ts`, between the reads of the texts and the verdict:
+
+```ts
+const reads = await registryReadsOf(pullRequest, commits, files, changes); // [] → read nothing
+const registry: RegistryFacts = await <11b's reader>(reads); // in ci/registry.ts, its name 11b's
+const verdict = await verdictOf(pullRequest, commits, files, changes, registry, Date.now());
+```
+
+Until 11b is built, `ci/check.ts` passes `{}`: no registry is read, so a new name of other
+maintainers waits ("a new name the check holds no registry facts of"), and so does one of the
+same maintainers. With `{}`, as main is on b62da88, 53 of the 105 merge, and none of them holds a
+new name.
 
 **The bounds.** At most 50 documents and 50 attestation reads per pull request (measured at most
 19 and 21); more is refused before the first request, kind `ask`, "the pull request adds more new
@@ -587,7 +679,7 @@ so the person re-runs it, or Dependabot's next pull request is judged anew.
 | :-- | :-- |
 | none within 30 s, no connection, a 5xx, a 429 | kind `retry`, "re-run the job in a few minutes" |
 | all reads over 10 minutes | kind `retry` |
-| a 404 for a document | no refusal: the name is not served; steps 3 and 6 do not let it through; the pull request waits, `merge=false`, exit 0 |
+| a 404 for a document | no refusal: the reader leaves the name out; steps 3 and 6 do not let it through; the pull request waits, `merge=false`, exit 0 |
 | a 404 for the attestations of a version its document marks | kind `ask` |
 | any other status outside 2xx | kind `ask` |
 | over 100 MiB, no UTF-8, no JSON, or refused by a schema; a statement whose subject is not the version | kind `ask`, "ask the person to look at the new names, which the check could not read" |
@@ -632,6 +724,19 @@ And:
   `debug@4.4.3` → `supports-color` 10.2.2 → 7.2.0); a direct major (private, `@types/node`
   24.13.4 → 26.6.5); a direct 0.0.x move (private); the first reason of each, in 2.6's order.
 - The merge line names each admitted update with its step.
+- Built in 11a beside the rows above: the property of D29 (a parent with a patch and with a major
+  after it, a commit's snapshot, a commit's alias, a commit's importer); D32 (the shape of utils-3,
+  a direct major over a sub-dependency's major, and a direct 0.0.x move with a new name under it);
+  D30 (a missing fact of the new version, of the consumer's version); D31 (new edges to held keys
+  alone: "moves no version"); a staying consumer (a major under it, a new name under it).
+- Added after 11a's review: step 6 at exactly 14 days, at 14 days less 1 ms, with a clock or a
+  publish time that is no number, and with a publish time one day after the clock; step 5 with one
+  pairing, a major then a move down and a move down then a major (both refused with the same
+  text), and a major then an alias pairing; a chain of majors under one patch, each key listed once
+  in the merge line; the consumer's version and the consumer's name missing from the facts;
+  maintainers that differ only in letter case; the property of D29 on the parent's importer, on an
+  `optionalDependencies` edge and on a peer-suffixed value; each reason of a failed step 3 as a
+  whole text.
 
 ## 3. The check after three days
 
@@ -821,9 +926,13 @@ workflow of its own the run is one more run beside the auto-merge run: `find` co
 failed on its first attempt, and pass 2 then follows, as its re-run is a run on attempt 2 that
 started after the auto-merge run. A sign that stays (the rerun workflow disabled) re-runs nothing
 until the person enables the rerun workflow; its next run re-runs the sign's run, which then passes,
-and pass 2 follows, within GitHub's 30 days for a re-run. Package 2b proves this with a test of
-`rerunsOf` before the rollout relies on it. Cost: a third workflow file per repository, and the
-names below.
+and pass 2 follows, within GitHub's 30 days for a re-run. So the person turns the workflow on
+first: a sign's run re-run by hand before that fails again on attempt 2, which pass 1 never takes
+(`run_attempt == 1`), and the auto-merge run waits until the person re-runs the sign once more
+after `gh workflow enable` (review M2 of 2b; the README's WARNING on runs re-run by hand names it).
+The same holds for a sign that fails twice on a transient error. Package 2b's tests of `rerunsOf`
+prove each case, the refused ones with the person's third attempt. Cost: a third workflow file per
+repository, and the names below.
 
 ```yaml
 name: dependabot-rerun-state
@@ -846,9 +955,14 @@ jobs:
 ```
 
 The action `dependabot-auto-merge/rerun-state/` (`action.yml` with `name:
-dependabot-auto-merge-rerun-state`) runs `rerun-state.sh` with `gh` alone: it reads
-`GET /repos/{repo}/actions/workflows/dependabot-rerun.yml`, passes only on `state` `active` (an
-allow-list of one), and fails otherwise, naming `gh workflow enable dependabot-rerun.yml -R <repo>`.
+dependabot-auto-merge-rerun-state`) runs `rerun-state.sh` with `gh` alone (built in 93d710f): it
+checks the form of the repository, reads `GET /repos/{repo}/actions/workflows/dependabot-rerun.yml`
+with `--jq '.state'`, takes gh's stdout alone as the state (stderr goes to the message), passes only
+on `active` (an allow-list of one), and fails otherwise, an empty state included, with the steps
+in order: "first turn it on with: gh workflow enable dependabot-rerun.yml -R <repo>, then re-run
+this job". A refused request fails too and names a step per answer: on a 403 the job's
+`permissions: actions: read`, on a 404 the file `.github/workflows/dependabot-rerun.yml`; GitHub's
+body and gh's stderr are only shown.
 The `if` is the `check` job's, so the run skips on any other pull request, and a skipped run of
 another actor does not count for `find`. The rerun workflow does not count this workflow as the
 auto-merge run, as it knows that one by its file (README WARNING). Not verified: that a run
@@ -967,9 +1081,26 @@ and the third (D6).
 | :-- | :-- |
 | `.github/workflows/dependabot-auto-merge.yml` | the pins of `check` and `merge` move to a pushed commit of honeyglass/actions with green CI, 2ecfb59 or later (170ebd3 changed `rerun.sh`); all at the rollout's commit of section 10. TODO #3 is open: only the person moves the pins, now five in three files. |
 | `.github/workflows/dependabot-rerun.yml` | new, the README's block at the same commit |
-| `.github/workflows/dependabot-rerun-state.yml` | new (D10, A; its own file by the coordinator's decision, 3.6), the README's block at the same commit, with `actions: read` for its job alone |
+| `.github/workflows/dependabot-rerun-state.yml` | new (D10, A; its own file by the coordinator's decision, 3.6), the README's block at the same commit, with `actions: read` for its job alone; SECURITY.md gets the bullet below |
 | `SECURITY.md` | as 7.2 |
 | `.github/dependabot.yml` | unchanged (D8: no group) |
+
+The SECURITY.md bullet for a repository with `dependabot-rerun-state.yml`, as package 2b worded it
+(it changes with that repository's pins):
+
+```markdown
+- **A Dependabot pull request shows when its re-runs are off.** In a public repository GitHub
+  turns a scheduled workflow off after 60 days without activity, and then the rerun workflow,
+  which runs CI again once a young fix is three days old, re-runs nothing and cannot report it.
+  On each Dependabot pull request `.github/workflows/dependabot-rerun-state.yml` runs the action
+  `honeyglass/actions/dependabot-auto-merge/rerun-state`, which reads that workflow's state and
+  fails unless GitHub names it `active`. Its one job's token holds `actions: read` alone, the
+  right GitHub lists for reading the state. The same right also reads every workflow, run and job
+  of the repository with their logs, artifacts and caches, its concurrency groups, its
+  environments with their branch policies and protection rules, and the OIDC subject claim
+  customization. So the right stands in a workflow of its own, whose job runs `gh` alone, and the
+  check job, which runs npm code, does not get it.
+```
 
 ### 7.4 The organization
 
@@ -1169,8 +1300,12 @@ Decided by the coordinator on 2026-12-11; each stays listed for the person to co
   - Not taken: the job inside `dependabot-auto-merge.yml`; the word `rerun-active`.
 - D21. The names the build of 2.6 and 2.7 adds.
   - Taken (the coordinator): as proposed (9.2): `allowedBy` with `held-version`, `held-name`,
-    `same-maintainers`, `alias`, `consumer-move`, `version-age`; `ci/registry.ts`;
-    `PackumentSchema`, `AttestationsSchema`; `NEW_NAME_RELEASE_AGE`; `npm_config_registry`.
+    `same-maintainers`, `alias`, `consumer-move`, `release-age`; `ci/registry.ts`;
+    `PackumentSchema`, `AttestationsSchema`; `NEW_NAME_RELEASE_AGE`; `npm_config_registry`. And,
+    while 11a was built: `registryReadsOf`, `RegistryFacts` with `maintainers`, `versions`,
+    `publishedAt`, `integrity`, `repository`; the `Update` union with `consumer` and `releaseAge`;
+    `firstPassOf`; the merge line's and the new reasons' texts; the module-private names. A
+    `repository` in the facts and in an update is `owner/name` in lower case, the project's form.
   - Not taken: `admittedBy`, `registryDocument`, `NPM_REGISTRY_URL`.
 - D22. Which job reads registry.npmjs.org (2.7)?
   - Taken (the coordinator): A, the `check` job. Reasons: security.md applies guidelines 2, 4 and 5
@@ -1192,6 +1327,41 @@ Decided by the coordinator on 2026-12-11; each stays listed for the person to co
     signature on this one fact would not move the trust, and a new dependency of the check is
     supply chain surface of its own.
   - Not taken: verify its Sigstore signature, with a new dependency of the check.
+- D29. Must every version an edge names stand in its document's `packages`?
+  - Taken (the coordinator, while 11a was built): yes, in both documents of a pair (2.6, "A property
+    of each document"); a document that breaks it is refused with a text of its own, after
+    `catalogs` and before the kept keys. Why: 11a's worker showed by test that a parent whose
+    snapshot named a version its `packages` lacked let a new name merge without any registry fact,
+    by two paths, and that a commit whose edge named a missing key merged it as a patch under the
+    rule as built; the property closes the cause. It holds in all 328 real documents.
+  - Not taken: judge the edges alone, as built.
+- D30. What does step 3 do when the facts lack a version?
+  - Taken (the coordinator): it lets nothing through when the facts lack the new name's version,
+    or the consumer's version where the new version has provenance.
+  - Not taken: decide by the name's document alone.
+- D31. Does a lockfile whose only changes are admitted new edges to held keys move a version?
+  - Taken (the coordinator): no; it waits ("moves no version"). An admitted new name or major is a
+    move.
+  - Not taken: count an admitted edge as a move.
+- D32. Where does a direct major's first reason stand?
+  - Taken (the coordinator): at order step 3 of its own lockfile, right after the importer
+    refusals, with today's text; a sub-dependency's major keeps its consumer's reason. It changes 14
+    first reasons of the 105 and no verdict.
+  - Not taken: the first build's order, where a snapshot edge under the direct major was named
+    first.
+- D33. The places where 11a left 2.6.
+  - Taken (the coordinator): as built (2.6, "As built, where 2.6 left a choice"); none contradicts
+    a decision: the one pass over the keys; `bestOf` as built for an edge that needs no step; the
+    first reaching edge a step let through names an admitted key; "edges decide" over snapshot
+    edges, equal in verdict as D32 refuses a direct major before the fixpoint and D29 keeps
+    importer edges from keys that need a step; a consumer without an entry in `packages` not
+    accepted, the narrower reading.
+  - Changed by the coordinator after 11a's review (M2): step 5 admits a snapshot edge only when
+    none of its paired moves is a refusal (moves down, written another way, no move between
+    registry versions, an alias pairing). Before, a major paired after a refusal could pass or wait
+    by the key order of the parent's snapshots. No verdict of the 105 changed.
+  - Not taken: two passes over the keys; a `bestOf` that prefers a major; step 5 by `bestOf`
+    alone.
 
 ### 9.2 New names
 
@@ -1236,12 +1406,30 @@ Searched in honeyglass/actions at e5c2f92: `rerun-state` 0 hits; the project use
 a refusal's field and a check run's status (`ci/find.ts`, `ci/github.schema.ts`). For 2.6 and 2.7:
 `allowedBy`, the field of an update that names the step that let it through (the project's word
 "allow", as in `ALLOWED_UPDATES`), with the values `held-version`, `held-name`, `same-maintainers`,
-`alias`, `consumer-move`, `version-age`; the module `ci/registry.ts` ("registry" as the supply
+`alias`, `consumer-move`, `release-age`; the module `ci/registry.ts` ("registry" as the supply
 check uses it, the npm registry); `PackumentSchema` and `AttestationsSchema` ("packument" is npm's
 word for a name's document); `NEW_NAME_RELEASE_AGE` = 20160 (minutes, as `minimumReleaseAge`); the
 environment variable `npm_config_registry` for the tests' registry (npm's and pnpm's variable for
 the registry, so it also reaches pnpm in a job that sets it; the check job sets it nowhere). Each 0
 hits in honeyglass/actions at e5c2f92.
+
+Built in 11a, the coordinator's names, not seen by the person (D21; searched at 93d710f, without
+`dist/` and `plannings/`):
+
+| Name | Where | What it names | Search |
+| :-- | :-- | :-- | :-- |
+| `registryReadsOf` | `core/verdict.ts`, exported | the names and versions whose registry facts the second pass reads | 0 |
+| `verdictOf(..., registry, now)` | `core/verdict.ts` | the facts and the clock as arguments | `now` as in `rerunsOf`; `registry` as the supply check's npm registry |
+| `RegistryFacts` with `maintainers`, `versions`, `publishedAt`, `integrity`, `repository` | `types.ts`, exported | what the registry serves of the names read | 0, except `integrity` (the lockfile's hash, same meaning) and `repository` (`owner/name`, the project's form) |
+| `Update` (a union) | `types.ts` | a move as today, or an admitted update | the existing type, another shape |
+| `allowedBy` and its six values, `consumer`, `releaseAge` | `Update` | the step; the package key that depends on it; minutes since publication | 0, except `alias` (npm's alias, same meaning) and `consumer` (the supply check README's, same meaning) |
+| `firstPassOf` | `core/lockfile.ts`, used by `core/verdict.ts` | the first pass's judgment and its reads | 0 |
+| `NEW_NAME_RELEASE_AGE` | `core/lockfile.ts` | 20160 minutes | 0 |
+| the merge line "each update is a minor or patch version, or a step named beside it lets it through" and the new reasons of 2.6 | `ci/index.ts`, `core/lockfile.ts` | texts | new texts |
+
+Its module-private names (`judgedOf`, `movesOf`, `admissionsOf`, `unlistedOf`, `registryJudge`,
+`sameSourceOf`, `sourceOf`, `snapshotEdges`, `targetOf`, and the types `Added`, `Edge`,
+`Admission`, `NewNameJudge`, `Moved`, `Read`, among others) are local names.
 
 Module-private helpers (`changesOf`, `textAt`, `movesOf`, `moveOf`, `edgeMove`, `pairedOf`,
 `bestOf`, `withoutValues`, `lockfileAbove`, ...) and local constants (`ANSWER_BYTES`, `RAW_MEDIA`,
@@ -1275,12 +1463,57 @@ the measured cost.
     branched, 1 the person's merge of main), 4 of the person's 12 actions under the decided rule.
   - Leave it.
 
+The review points of package 2b that go to the person (its review of 2026-12-11):
+
+- D34. May pass 2 follow a re-run of the sign alone? A `rerun-state` run that failed on a pull
+  request whose CI never failed is re-run by pass 1, and pass 2 then re-runs the auto-merge run.
+  That re-judgment can merge a new name whose version turned 14 days old in between, which D19
+  left to Dependabot's next pull request; it passes the decided rule at that moment, and the same
+  path exists whenever CI failed once (D9).
+  - Pass 2 only after a re-run of a run other than the sign: keeps D19's "nothing new judges it
+    again". Cost: a change to `core/reruns.ts`, whose rule (D4, D14) is decided.
+  - Leave it, as built.
+- D35. Does the sign need `actions: read` in a public repository? GitHub's "Get a workflow" says
+  anyone with read access can use it, and a request without a token answered 200; not verified
+  whether a `GITHUB_TOKEN` with `permissions: {}` is allowed. GitHub disables a workflow for
+  inactivity only in a public repository; in a private one the sign catches only
+  `disabled_manually` or a missing file.
+  - A one-run trial, then `permissions: {}` for the job where it is allowed: one right fewer.
+  - Keep `actions: read` everywhere (D10 as decided).
+- D36. "rerun" names two things in `dependabot-auto-merge/`: `rerun/` is the action that re-runs
+  runs, `rerun-state/` the state of the rerun workflow; a reader of the `uses:` lines can take it
+  as the state of the `rerun` action.
+  - Another word for the new folder and file, such as `rerun-active`: keeps one word for one thing
+    in one context. Cost: renaming a built folder and the workflow file before the rollout.
+  - Keep `rerun-state` (D20).
+- D37. The supply check's timed test of TODO #9 failed CI's first attempt on two of four pushes on
+  2026-12-11 (22cf554, and the change of 2b and 11d), each green on the re-run.
+  - Fix it under TODO #9 before the rollout, so a first attempt shows the change, not the clock.
+  - Leave it; a failed first attempt is re-run.
+
+Asked of the person on 2026-12-11, not yet answered:
+
+- D38. Does a direct dependency's move with a prerelease on one side wait? Today a move between two
+  prereleases of the same three numbers, as `1.2.3-rc.1 → 1.2.3-rc.2`, lies inside `^from` (2.2,
+  `isInCaret`) and reads as a patch, so it merges as an importer edge. The second case of the same
+  cause: the old version is the prerelease, as `4.0.0-beta.0 → 4.1.1`, which reads as a minor. In
+  the 105 the second case stands in 4 pull requests of the private repository of section 4, each
+  waiting for another reason; no direct move between two prereleases is among them, so neither
+  variant changes a verdict of the 105.
+  - It waits, with the person's rule for a direct dependency's major: a prerelease promises no
+    compatibility, and a build does not catch a version that only renders differently. Per the
+    coordinator, another session's plan for adx recommends this, as 9 of 20 alpha steps of
+    VitePress named breaking changes (not verified here). Cost: a direct dependency on a
+    prerelease line waits at each step, and the person merges it.
+  - It merges as today, when the caret rule calls it a patch or minor.
+
 To confirm at the end: the coordinator's decisions of 2026-12-11 in 9.1, D20 (D10's own workflow
 and its names), D21 (the names of 2.6 and 2.7), D22 (A; the person can still take B, a job of its
 own without any token, which keeps the registry's text away from every token, at the cost of two
 more jobs per repository and runner minutes in the private repositories), D23 (the narrower
-readings) and D26 (the statement as served; the person can still take its Sigstore verification,
-at the cost of a new dependency of the check). Nothing waits for them.
+readings), D26 (the statement as served; the person can still take its Sigstore verification,
+at the cost of a new dependency of the check), and D29 to D33 (decided while 11a was built). Nothing
+waits for them.
 
 ## 10. Work packages
 
@@ -1292,7 +1525,7 @@ minutes; a package in a private repository waits until jobs run there again (3.7
 | :-- | :-- | :-- | :-- |
 | 1 | The lockfile judgment and the `package.json` property | honeyglass/actions | done: e5c2f92, CI green (the first attempt failed only on TODO #9's timed test) |
 | 2 | The finding and the re-run actions | honeyglass/actions | done: c2df42f; fix 170ebd3 (only open Dependabot heads, `pull-requests: read`); docs 2ecfb59; CI green on 2ecfb59 |
-| 2b | D10's job as an action (A) in a workflow of its own (3.6): `dependabot-auto-merge/rerun-state/` (`action.yml`, `rerun-state.sh`), reading the rerun workflow's `state` with `actions: read` and failing unless it is `active`, naming `gh workflow enable dependabot-rerun.yml -R <repo>`; the tests of 7.5, and a test of `rerunsOf` that a failed run of `dependabot-rerun-state.yml` gets pass 1 and then pass 2; the README's block of `dependabot-rerun-state.yml` and a WARNING | honeyglass/actions | built together with 11d in one change; in review |
+| 2b | D10's job as an action (A) in a workflow of its own (3.6): `dependabot-auto-merge/rerun-state/` (`action.yml`, `rerun-state.sh`), reading the rerun workflow's `state` with `actions: read` and failing unless it is `active`, naming `gh workflow enable dependabot-rerun.yml -R <repo>`; the tests of 7.5, and a test of `rerunsOf` that a failed run of `dependabot-rerun-state.yml` gets pass 1 and then pass 2; the README's block of `dependabot-rerun-state.yml` and a WARNING | honeyglass/actions | done: 93d710f, after 11d's ae59712; CI green on the re-run, the first attempt failed only on TODO #9's timed test, as 22cf554's did (D37) |
 | 3 | The code security configuration in `setup` | honeyglass/actions | done: 3356156, CI green |
 | 4 | The person runs `organization setup` | the organization | waits for the person (11c is done, so the first run sends `advanced_security`); trial 4 follows |
 | 5 | Pins of `check`, `merge`, `find-reruns`, `rerun`; `dependabot-rerun.yml`; SECURITY.md | honeyglass/utils | done: 38b1c62, pins 2ecfb59, CI green; its pins move again in the rollout below |
@@ -1301,18 +1534,16 @@ minutes; a package in a private repository waits until jobs run there again (3.7
 | 7b | The four private repositories with auto-merge | four private repositories | waits for the rollout's commit and for jobs to run there again (3.7) |
 | 8 | honeyglass/actions and honeyglass/skills get auto-merge and the rerun workflow; the person installs the app, adds both to the secrets' `--repos` and runs `setup` with `checks (ubuntu-latest)`, `plugin-validate (ubuntu-latest)` and with `checks (ubuntu-latest)`, `skill` | two public repositories | waits for package 7a |
 | 9 | The private repository's CI covers every lockfile and runs the supply check, then auto-merge | a private repository | waits for jobs to run there again (3.7) |
-| 10 | Trials 3 to 7 | utils, a public test repository if the person agrees | waits for package 5; trial 4 for package 4; trial 5 for package 2b |
-| 11a | The rule of 2.6 in the core: `core/lockfile.ts`, `core/verdict.ts`, `types.ts`, `index.ts`, the merge line, the README's paragraphs on what merges and its WARNING; the tests of 2.8 with the registry's facts passed in | honeyglass/actions | builds all six steps now (D21, D23, D24 decided) |
-| 11b | The registry reads of 2.7 and the two passes: `ci/registry.ts`, its schemas, `ci/check.ts`, `check/action.yml`; the tests of 2.8 for the reads | honeyglass/actions | after 11a; in the `check` job (D22, A), the statement as served (D26) |
+| 10 | Trials 3 to 7 | utils, a public test repository if the person agrees | waits for package 5; trial 4 for package 4; trial 5 can start, 2b is done |
+| 11a | The rule of 2.6 in the core: `core/lockfile.ts`, `core/verdict.ts`, `types.ts`, `index.ts`, the merge line, the README's paragraphs on what merges and its WARNING; the tests of 2.8 with the registry's facts passed in | honeyglass/actions | done: b62da88, after its review; all six steps, D29 to D33; 41 waits over the 105, equal to the planner's judge |
+| 11b | The registry reads of 2.7 and the two passes: `ci/registry.ts`, its schemas, `ci/check.ts`, `check/action.yml`; the tests of 2.8 for the reads | honeyglass/actions | building; in the `check` job (D22, A), the statement as served (D26); its reader fills `RegistryFacts` (2.7) |
 | 11c | D15: `advanced_security` sent as `disabled` and checked in the read-back: `organization/ci/configuration.ts`, `organization/README.md`, `tests/api/organization.api.spec.ts`, SECURITY.md (the organization's settings) | honeyglass/actions | done: a4e320a, CI green (run 48735317209) |
-| 11d | D16: a 409 is kind `retry` for every caller: `statusRefusal` in `dependabot-auto-merge/ci/github.ts`; a test through the configuration's update in `tests/api/organization.api.spec.ts` (no test pins a 409's kind today) | honeyglass/actions | built together with 2b in one change; in review |
+| 11d | D16: a 409 is kind `retry` for every caller: `statusRefusal` in `dependabot-auto-merge/ci/github.ts`; a test through the configuration's update in `tests/api/organization.api.spec.ts` (no test pins a 409's kind today) | honeyglass/actions | done: ae59712, with 2b; its tests also pin a 409 on the contents GET and the ruleset POST |
 | 12 | The first page of rulesets in `organization/ci/setup.ts:44`, refused when full as the configuration list is; TODO #11's progress; the copy of this plan in `plannings/`; `automation.md` stays outside the repository, as it names private repositories | honeyglass/actions | at the end, after the decisions |
 
-The state on 2026-12-11: 11c is done; 2b and 11d are built in one change and in review; 11a builds
-now; 11b follows 11a, as it changes the same test file and builds on 11a's core. 2b and 11a both
-change `dependabot-auto-merge/README.md`, in different sections; the second to commit rebases. Each
-package rebuilds `dist/` for its own sources; after a rebase, `dist/` is rebuilt, as `pnpm test`
-compares it with a fresh build.
+The state on 2026-12-11: 11c, 11d, 2b and 11a are done (11a on main as b62da88, CI green); 11b
+is building on 11a's core. Each package rebuilds `dist/` for its own sources; after a rebase,
+`dist/` is rebuilt, as `pnpm test` compares it with a fresh build.
 
 The rollout: once 2b, 11a, 11b and 11d are on main with green CI, one commit X of
 honeyglass/actions, and each repository moves its pins to X once, in one commit with its
