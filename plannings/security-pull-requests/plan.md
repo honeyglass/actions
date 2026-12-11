@@ -54,10 +54,18 @@ Decided (section 9.1):
   document; an error body cut to a fixed length in a refusal's cause.
 - D42 and D43, by the coordinator, listed the same way: the nine answers to package 11b's questions
   and the outcome of its review.
+- D44 to D46, by the coordinator during the rollout, listed the same way: the person's rule as "a
+  direct dependency's major version never merges by itself"; "against the default branch" in the
+  merge bullet; blog's sentence on the organization's default.
+- D48, by the coordinator after package 12's review, listed the same way: the wait goes on only
+  when GitHub lists every check run it counts; one page size for the changed files; at most one
+  ruleset of each name `setup` writes.
 
 Open for the person (section 9.3): D25, the publisher-change gap; D27 and D28, levers L3 and L4;
 D34 to D37, the review points of package 2b; D40, whether step 3 compares the source also when only
-the consumer's version has provenance. Nothing is built for them.
+the consumer's version has provenance; D47, raised by the person, whether an update of a GitHub
+Action also merges by itself; D49, whether honeyglass/actions' SECURITY.md names the list checks of
+`setup`. Nothing is built for them.
 
 Changed in this revision (fourth, 2026-12-11):
 
@@ -76,6 +84,10 @@ Changed in this revision (fourth, 2026-12-11):
 - 2.7, 9.1, 9.2 and 9.3 record D40 (open, measured) and D41 from 11b's review.
 - 2.6, 2.7, 2.8, 7.1, 9 and 10 follow package 11b as built in f4adf17 (D42, D43); the next step is
   the rollout.
+- 7.3, 7.5, 9 and 10 record the rollout at 4e2d61f (utils, oriko, adx done; blog prepared), D44 to
+  D46 and the open D47.
+- 7.3, 7.5, 8, 9 and 10 record package 12 (881d963, 8031f29, CI green), D48, the open D49, and
+  the second pin move to 8031f29, done for utils, oriko and adx.
 
 ## 0. The design in short
 
@@ -1181,7 +1193,15 @@ the 60 days), and the `permissions` bullet naming the two jobs' own rights.
 ### 7.3 Each repository with the auto-merge workflow
 
 blog, utils, oriko, adx and four private repositories; later honeyglass/actions, honeyglass/skills
-and the third (D6).
+and the third (D6). Done on 2026-12-11 at honeyglass/actions 4e2d61f, one commit each with CI green
+and all four workflows `active`: utils dceb5a3, oriko e490877, adx 3a36fcd. blog is prepared as one
+commit in a clone, its README's tree line included, and waits for the person's sync command; the
+private repositories wait for jobs to run there (3.7). Each repository's workflow files equal the
+README's blocks at 4e2d61f but for the pins; its SECURITY.md carries the texts of D44 to D46. The
+pins moved once more, from 4e2d61f to 8031f29, pins only, as package 12's fix of the wait acts only
+through the `check` pin (section 10): utils 9342480, oriko c6a47e5, adx 5a5bb51, CI green in each.
+The twelve workflow files equal the README's blocks at 8031f29 but for the pins; the blocks are
+the same at 4e2d61f and 8031f29. blog's prepared commit holds the same pins at 8031f29.
 
 | File | Change |
 | :-- | :-- |
@@ -1189,7 +1209,7 @@ and the third (D6).
 | `.github/workflows/dependabot-rerun.yml` | new, the README's block at the same commit |
 | `.github/workflows/dependabot-rerun-state.yml` | new (D10, A; its own file by the coordinator's decision, 3.6), the README's block at the same commit, with `actions: read` for its job alone; SECURITY.md gets the bullet below |
 | `SECURITY.md` | as 7.2 |
-| `.github/dependabot.yml` | unchanged (D8: no group) |
+| `.github/dependabot.yml` | no group (D8); one comment, the person's rule as D44 words it |
 
 The SECURITY.md bullet for a repository with `dependabot-rerun-state.yml`, as package 2b worded it
 (it changes with that repository's pins):
@@ -1218,7 +1238,8 @@ field GitHub holds with another value stops setup before the default.
 
 ### 7.5 Tests, as built
 
-`pnpm test` at 2ecfb59: 707 tests pass, `dist/` equal to a fresh build (w-sp2's last run).
+`pnpm test` at 2ecfb59: 707 tests pass, `dist/` equal to a fresh build (w-sp2's last run); at
+4e2d61f, 857; at 8031f29, 865.
 
 - `tests/api/dependabotautomerge.api.spec.ts`: a fake GitHub API on 127.0.0.1 serves raw text and
   records the accept header; fixtures are a weekly workspace update (exact, `^` and, in a
@@ -1284,8 +1305,10 @@ for a test repository the person agrees to.
 | An outsider's fork pull request from Dependabot's branch | Its runs do not count (`isDependabots`). | Finding 1 of package 2. |
 | A runs list over 1000 entries | `find` refuses and writes nothing; the person re-runs by hand. | `ci/find.ts:93-113`. |
 | A workflow on Dependabot's pull requests whose jobs all skip, or that ends `neutral` | Pass 2 never comes in that repository; it fails closed. | D14; none of the checked repositories has one today. |
-| A 409 from GitHub, such as "work already in progress" on the configuration's update | It reads as kind `ask`, "check the token's permissions", until package 11d maps it to kind `retry` for every caller. | D16, `statusRefusal` in `dependabot-auto-merge/ci/github.ts`. |
-| More than 100 rulesets in the organization | `organization/ci/setup.ts:44` reads the first page only and notices no full page. | Older than package 3, same cause as the configuration list fixed there; package 12. |
+| A 409 from GitHub, such as "work already in progress" on the configuration's update | It reads as kind `retry`, "re-run the job in a few minutes", for every caller since package 11d (ae59712); before, kind `ask`, "check the token's permissions". | D16, `statusRefusal` in `dependabot-auto-merge/ci/github.ts`. |
+| More than 100 rulesets in the organization or a repository | `setUp` goes on only with fewer than 100 rulesets in the list and at most one ruleset of each name it writes; anything else is refused before a write, kind `ask`, "Nothing was written." (881d963). | Closed by package 12, as the configuration list was in package 3. Not verified whether GitHub lets two rulesets of one owner share a name. |
+| A commit with more check runs than one page lists | The wait goes on only when GitHub's `total_count` equals the runs listed; anything else is refused, kind `ask`, "Nothing was merged." (8031f29, D48). Before, an older passing run of a required check on the first page could stand for a newer failed one behind it, as the wait takes the newest run by id among what it read. | Verified against GitHub on 2026-12-11, read-only: with `filter=latest`, `total_count` counts the filtered runs (a commit with a re-run: 2 counted, 2 listed; 4 with `filter=all`); a page cut by `per_page=1` answers 18 counted, 1 listed. Not verified: whether GitHub ever lists one name twice under `filter=latest`; runs beyond the endpoint's limit of the 1000 most recent check suites stay unseen. |
+| Another list of GitHub at a full page | The commits (`per_page=100`): the verdict allows one commit, so a full page waits. The changed files (`per_page` from `FILES_PAGE`, the verdict's own bound, D48): a full page waits. `find`'s open pull requests and runs: read page by page, a full tenth page refused, short pages taken as the end, which fails toward fewer re-runs, never toward a merge. `rerun.sh`: `gh api --paginate` reads every page. | Package 12's search over every list of the program organization and of dependabot-auto-merge. |
 | The release age changes for one repository | `find` reads the value the supply check allows for that repository. | One source. |
 | A public repository without activity for 60 days | GitHub disables its scheduled workflow; re-runs stop without a sign of their own. | D10 (A, package 2b): `dependabot-rerun-state.yml` fails on the next Dependabot pull request. |
 | `package.json` changes beside the versions | It waits: the property of 2.4. | Tested on 128 real manifests: no open or merged case is refused. |
@@ -1535,6 +1558,40 @@ Decided by the coordinator on 2026-12-11; each stays listed for the person to co
     every case that waits; SECURITY.md names the reads with their reasons; the words of D41; the
     cut cause.
 
+Decided by the coordinator during the rollout of 2026-12-11 (review of the rollout: 0 high, 1
+medium, 4 low), listed for the person to confirm at the end:
+
+- D44. How do SECURITY.md's pins bullet and the comment in `.github/dependabot.yml` state the
+  person's rule, now that "only minor and patch versions merge" is false since 11a (a
+  sub-dependency's move under an accepted consumer and a new package through the steps merge)?
+  - Taken: "a direct dependency's major version never merges by itself, and the person raises one
+    by hand when it is needed".
+  - Not taken: "only minor and patch versions of a direct dependency merge", which the review (L2)
+    showed reads two ways, and stood at the `github-actions` entry, where nothing merges.
+- D45. Does the merge bullet's list of what passes name the target branch?
+  - Taken: yes, "opened against the default branch", as the check requires and honeyglass/actions'
+    SECURITY.md says (review L1).
+  - Not taken: the older list without it, incomplete since utils' first pin move.
+- D46. Does blog's `permissions` bullet carry the sentence on the organization's default?
+  - Taken: yes, as the other three repositories' bullets do: "The organization's default for the
+    token is read as well, and no repository can choose write instead, so a workflow that lacks
+    the line still gets a token that cannot write" (review L3; the default is `read`).
+  - Not taken: blog's older text, so that the four repositories' texts differ where their settings
+    are equal.
+- D48. Package 12's review (0 high, 0 medium, 5 low) found the cause of the rulesets' full page in
+  places that decide a merge or a write; the coordinator took them into the package, listed for the
+  person to confirm at the end.
+  - Taken (L1): the wait (`checkRunsOf`, `dependabot-auto-merge/ci/wait.ts`) counts a commit's
+    check runs as whole only when GitHub's `total_count` equals the runs listed; anything else is
+    refused before `checksStateOf` judges them, kind `ask`, "Nothing was merged." (8031f29). A
+    property: GitHub says itself how many runs there are, so no page size is trusted.
+  - Taken (L2): one constant `FILES_PAGE` for the changed files' request and the verdict's bound.
+  - Taken (L3): `setUp` refuses more than one ruleset of a name it writes, before any write, kind
+    `ask` (881d963).
+  - The other lists stay as they are (section 8, "Another list of GitHub at a full page").
+  - Not taken: the first page of check runs for the whole list, as before; reading every page by
+    GitHub's `Link` header, which would let `setup` go on where it now refuses.
+
 ### 9.2 New names
 
 Searched in honeyglass/actions before the build: `rerun` 1 hit (TODO.md), `re-run` 11 (refusal
@@ -1625,6 +1682,11 @@ Module-private in `ci/registry.ts`: `NPM_REGISTRY`, `ANSWER_BYTES`, `HEADERS`, `
 `Signals`, `Served`, `packumentOf`, `provenanceOf`, `pathOf`, `answerOf`, `parsedOf`,
 `registryRefusal`, `boundRefusal`, `grammarRefusal`, `retryRefusal`, `askRefusal`; local names.
 
+Package 12 (881d963, 8031f29) adds no new name: `FILES_PAGE` (`core/verdict.ts`) is exported now
+for `ci/check.ts`; the refusals `fullPageRefusal`, `namedRefusal` and `cutRefusal` and the constant
+`PER_PAGE` are module-private, in the words of the configuration list's check; `total_count` is
+GitHub's field, required in the check runs' schema as GitHub's own schema requires it.
+
 Built in 11e (D38), the coordinator's names, not seen by the person: `isRelease` and
 `isReleaseMove` in `core/lockfile.ts`, "release" in semver's sense, a version without a
 prerelease part (as `minimumReleaseAge` uses "release" for a published version, the same word for
@@ -1680,13 +1742,17 @@ The review points of package 2b that go to the person (its review of 2026-12-11)
   inactivity only in a public repository; in a private one the sign catches only
   `disabled_manually` or a missing file.
   - A one-run trial, then `permissions: {}` for the job where it is allowed: one right fewer.
-  - Keep `actions: read` everywhere (D10 as decided).
+    Since the rollout (review L4), it means a second pin move in every repository that carries the
+    workflow.
+  - Keep `actions: read` everywhere (D10 as decided), as the rollout put it into utils, oriko and
+    adx.
 - D36. "rerun" names two things in `dependabot-auto-merge/`: `rerun/` is the action that re-runs
   runs, `rerun-state/` the state of the rerun workflow; a reader of the `uses:` lines can take it
   as the state of the `rerun` action.
   - Another word for the new folder and file, such as `rerun-active`: keeps one word for one thing
-    in one context. Cost: renaming a built folder and the workflow file before the rollout.
-  - Keep `rerun-state` (D20).
+    in one context. Cost: renaming a built folder and the workflow file, and since the rollout
+    (review L4) a second pin move in every repository that carries it.
+  - Keep `rerun-state` (D20), as the rollout put it into utils, oriko and adx.
 - D37. The supply check's timed test of TODO #9 failed CI's first attempt on two of four pushes on
   2026-12-11 (22cf554, and the change of 2b and 11d), each green on the re-run.
   - Fix it under TODO #9 before the rollout, so a first attempt shows the change, not the clock.
@@ -1718,6 +1784,47 @@ From the review of package 11b (M2), for the person:
     (refused).
   - As built: the source is compared only when the new version carries the marker.
 
+Raised by the person on 2026-12-11, not planned:
+
+- D47. Should an update of a GitHub Action also merge by itself? The person's words: "ist das nicht
+  eingeplant dass das auch automatisiert wird?" Today such a pull request always waits: the check
+  lets through only `package.json` and `pnpm-lock.yaml` (`ALLOWED_FILES`), as an action's update
+  changes a workflow or an `action.yml`, which then runs in the very CI that gates it (2.4,
+  SECURITY.md). A real case: a green pull request in honeyglass/actions that moves
+  `actions/setup-node` in three `action.yml` files. In the data of section 1, 11 of the 115
+  Dependabot pull requests with a files list are GitHub Actions updates, in 9 repositories, each
+  one `actions/setup-node` group bump (7.0.0 → 7.1.0 or 7.2.0); 4 merged, 7 closed. Nothing else
+  is measured.
+  - What a rule would have to check, as no lockfile and no registry facts exist for an action: that
+    every changed line is a `uses:` line, or its version comment, of a workflow or an `action.yml`;
+    that each moves the same action (owner, repository, path) from one full commit id to another;
+    that the new commit is the one a release tag of that repository names, and how old that tag is,
+    which GitHub's API shows and nothing in CI checks today; that the move is a minor or patch by
+    the tags' versions; and what the new commit may reach: after the merge it runs in every
+    workflow that uses it, with that workflow's token and secrets, on the default branch too.
+  - What already stands: the pin by full commit id, enforced for the organization
+    (`sha_pinning_required`), so a moved tag reaches nothing; Dependabot's cooldown of 3 days for
+    version updates; the `ignore` of majors; the pull request's own CI runs the new commit before
+    any merge, with Dependabot's read-only token. No release age applies to an action.
+  - It keeps waiting, as built (recommended until such a rule is designed and measured): keeps
+    SECURITY.md's rule that an update of a GitHub Action never merges without the person.
+  - A rule as above: widens `ALLOWED_FILES` (only the person widens it) and needs its own
+    measurement over the Actions pull requests; not designed here.
+
+A view over all repositories that shows what failed or waits, and why, is the person's own todo,
+outside this plan: the reason a pull request waits stands today only in the auto-merge job's
+output.
+
+From the review of package 12 (L4), for the person:
+
+- D49. Does honeyglass/actions' SECURITY.md name the list checks of `setup`, the refusal of a full
+  page of rulesets and of a doubled name (881d963), and the full-page refusal of the code security
+  configurations from package 3? SECURITY.md says that the program `organization` writes the two
+  rulesets and the configuration, not how it reads them; no sentence there is made false.
+  - Name them: security.md asks that SECURITY.md name each check that limits what code or a person
+    can do, and why. Cost: one sentence in the organization's paragraph.
+  - Leave them out, as package 3 did for its own list.
+
 Not verified after 11b, for the trials of 7.6 rather than for a decision:
 
 - What the real registry serves beyond the saved data of 2026-12-11: the maintainers and
@@ -1736,8 +1843,9 @@ more jobs per repository and runner minutes in the private repositories), D23 (t
 readings), D26 (the statement as served; the person can still take its Sigstore verification,
 at the cost of a new dependency of the check), D29 to D33 (decided while 11a was built), D39
 (the bullet of honeyglass/actions' SECURITY.md on what the merge app may merge), D41 (the reader's
-inputs and words, after 11b's review), D42 (the nine answers to 11b) and D43 (the outcome of its
-review). Nothing waits for them.
+inputs and words, after 11b's review), D42 (the nine answers to 11b), D43 (the outcome of its
+review), D44 to D46 (the texts of the rollout), and D48 (the lists of package 12's review). Nothing
+waits for them.
 
 ## 10. Work packages
 
@@ -1751,37 +1859,55 @@ minutes; a package in a private repository waits until jobs run there again (3.7
 | 2 | The finding and the re-run actions | honeyglass/actions | done: c2df42f; fix 170ebd3 (only open Dependabot heads, `pull-requests: read`); docs 2ecfb59; CI green on 2ecfb59 |
 | 2b | D10's job as an action (A) in a workflow of its own (3.6): `dependabot-auto-merge/rerun-state/` (`action.yml`, `rerun-state.sh`), reading the rerun workflow's `state` with `actions: read` and failing unless it is `active`, naming `gh workflow enable dependabot-rerun.yml -R <repo>`; the tests of 7.5, and a test of `rerunsOf` that a failed run of `dependabot-rerun-state.yml` gets pass 1 and then pass 2; the README's block of `dependabot-rerun-state.yml` and a WARNING | honeyglass/actions | done: 93d710f, after 11d's ae59712; CI green on the re-run, the first attempt failed only on TODO #9's timed test, as 22cf554's did (D37) |
 | 3 | The code security configuration in `setup` | honeyglass/actions | done: 3356156, CI green |
-| 4 | The person runs `organization setup` | the organization | waits for the person (11c is done, so the first run sends `advanced_security`); trial 4 follows |
-| 5 | Pins of `check`, `merge`, `find-reruns`, `rerun`; `dependabot-rerun.yml`; SECURITY.md | honeyglass/utils | done: 38b1c62, pins 2ecfb59, CI green; its pins move again in the rollout below |
-| 6 | The template | the repository that holds make-repo | waits for the rollout's commit and for trials 1 and 2 |
-| 7a | blog, oriko, adx, one commit each | three public repositories | waits for the rollout's commit; blog also needs `/astro:sync` |
-| 7b | The four private repositories with auto-merge | four private repositories | waits for the rollout's commit and for jobs to run there again (3.7) |
-| 8 | honeyglass/actions and honeyglass/skills get auto-merge and the rerun workflow; the person installs the app, adds both to the secrets' `--repos` and runs `setup` with `checks (ubuntu-latest)`, `plugin-validate (ubuntu-latest)` and with `checks (ubuntu-latest)`, `skill` | two public repositories | waits for package 7a |
-| 9 | The private repository's CI covers every lockfile and runs the supply check, then auto-merge | a private repository | waits for jobs to run there again (3.7) |
-| 10 | Trials 3 to 7 | utils, a public test repository if the person agrees | waits for package 5; trial 4 for package 4; trial 5 can start, 2b is done |
+| 4 | The person runs `organization setup` | the organization | open: waits for the person (11c is done, so the first run sends `advanced_security`); trial 4 follows |
+| 5 | Pins of `check`, `merge`, `find-reruns`, `rerun`; `dependabot-rerun.yml`; SECURITY.md | honeyglass/utils | done: 38b1c62, pins 2ecfb59, CI green; again in the rollout: dceb5a3, the five pins at 4e2d61f, then 9342480, the pins at 8031f29, CI green |
+| 6 | The template | the repository that holds make-repo | open: at 8031f29 or later, after trials 1 and 2 |
+| 7a | blog, oriko, adx, one commit each | three public repositories | oriko e490877 then c6a47e5, adx 3a36fcd then 5a5bb51 done, pins at 8031f29, CI green, all four workflows `active`; blog prepared as one commit in a clone with the pins at 8031f29, open: waits for the person's sync command (`/astro:sync`) |
+| 7b | The four private repositories with auto-merge | four private repositories | open: at 8031f29 or later, once jobs run there again (3.7) |
+| 8 | honeyglass/actions and honeyglass/skills get auto-merge and the rerun workflow; the person installs the app, adds both to the secrets' `--repos` and runs `setup` with `checks (ubuntu-latest)`, `plugin-validate (ubuntu-latest)` and with `checks (ubuntu-latest)`, `skill` | two public repositories | open: waits for the person, who installs the app, adds both to the secrets and runs `setup` |
+| 9 | The private repository's CI covers every lockfile and runs the supply check, then auto-merge | a private repository | open: waits for jobs to run there again (3.7) |
+| 10 | Trials 3 to 7 | utils, a public test repository if the person agrees | open: trials 1 to 3 wait for a Dependabot pull request in a public repository (or a test repository the person agrees to); trial 4 for package 4; trial 5 can start, 2b is done |
 | 11a | The rule of 2.6 in the core: `core/lockfile.ts`, `core/verdict.ts`, `types.ts`, `index.ts`, the merge line, the README's paragraphs on what merges and its WARNING; the tests of 2.8 with the registry's facts passed in | honeyglass/actions | done: b62da88, after its review; all six steps, D29 to D33; 41 waits over the 105, equal to the planner's judge |
 | 11b | The registry reads of 2.7 and the two passes: `ci/registry.ts`, its schemas, `ci/check.ts`, `check/action.yml`; the tests of 2.8 for the reads | honeyglass/actions | done: f4adf17, on 5f57c22; review 0 high, 2 medium, 8 low; 857 tests; the 105 unchanged at 41 waits |
 | 11c | D15: `advanced_security` sent as `disabled` and checked in the read-back: `organization/ci/configuration.ts`, `organization/README.md`, `tests/api/organization.api.spec.ts`, SECURITY.md (the organization's settings) | honeyglass/actions | done: a4e320a, CI green (run 48735317209) |
 | 11d | D16: a 409 is kind `retry` for every caller: `statusRefusal` in `dependabot-auto-merge/ci/github.ts`; a test through the configuration's update in `tests/api/organization.api.spec.ts` (no test pins a 409's kind today) | honeyglass/actions | done: ae59712, with 2b; its tests also pin a 409 on the contents GET and the ruleset POST |
 | 11e | D38: a direct dependency's move waits when the old or the new version is a prerelease (`isReleaseMove`, `isRelease` in `core/lockfile.ts`, the reason of 2.6, the README); D39: honeyglass/actions' SECURITY.md bullet on what the merge app may merge; the tests of 2.8 | honeyglass/actions | done: 5f57c22, on f1ed5b7; review 0 high, 1 medium, 4 low; 804 tests; the 105 unchanged at 41 waits |
-| 12 | The first page of rulesets in `organization/ci/setup.ts:44`, refused when full as the configuration list is; TODO #11's progress; the copy of this plan in `plannings/`; `automation.md` stays outside the repository, as it names private repositories | honeyglass/actions | at the end, after the decisions |
+| 12 | The first page of rulesets in `organization/ci/setup.ts:44`, refused when full as the configuration list is; TODO #11's progress; the copy of this plan in `plannings/`; `automation.md` stays outside the repository, as it names private repositories | honeyglass/actions | done: 881d963 and 8031f29 on 4e2d61f, review 0 high, 0 medium, 5 low, 865 tests, CI green (run 48771675741); this plan copy and TODO #11's progress with its commit |
 
 The state on 2026-12-11: 11c, 11d, 2b, 11a, 11e and 11b are done (11a on main as b62da88, CI green;
-11e as 5f57c22; 11b as f4adf17). The next step is the rollout (packages 6 to 8). Each package
-rebuilds `dist/` for its own sources; after a rebase, `dist/` is rebuilt, as `pnpm test` compares it
-with a fresh build.
+11e as 5f57c22; 11b as f4adf17); package 12 is done, 881d963 and 8031f29, CI green. The rollout to
+the public repositories is done for utils, oriko and adx, with the pins at 8031f29 (below), and
+prepared for blog. Open after this commit: package 4 (the person runs `organization setup`), 6 (the
+template, after trials 1 and 2), 7a's blog (the person's sync command), 7b and 9 (the private
+repositories, once jobs run there), 8 (honeyglass/actions and honeyglass/skills: the person's app,
+secrets and `setup`), 10 (the trials), and the decisions of 9.3 with its confirm-at-the-end list.
+Each package rebuilds `dist/` for its own sources; after a rebase, `dist/` is rebuilt, as `pnpm
+test` compares it with a fresh build.
 
 The rollout: once 2b, 11a, 11b and 11d are on main with green CI, one commit X of
-honeyglass/actions for all pins, f4adf17 unless a later commit changes the actions, and each
-repository moves its pins to X once, in one commit with its
+honeyglass/actions for all pins, and each repository moves its pins to X once. X is 4e2d61f (on the
+plan commit b9980bd, on f4adf17; CI green, run 48766567151), not f4adf17: the rollout's review
+(M1) found that two comments said the `find` job's token "can only read runs and pull requests",
+while it holds `actions: read`, which reads more; 4e2d61f corrects the comment in the README's
+`dependabot-rerun.yml` block and the header of `find-reruns/action.yml`, and each repository's
+SECURITY.md names what that token reads. Each repository moves its pins in one commit with its
 SECURITY.md: the pins of `check`, `merge`, `find-reruns` and `rerun`; the new file
 `.github/workflows/dependabot-rerun-state.yml` with the pin of `rerun-state`; the merge bullet (2.6
-and the registry reads of 2.7); the `permissions` bullet (the `rerun-state` job and its
-`actions: read`).
+and the registry reads of 2.7, with D45); the `permissions` bullet (the `rerun-state` job and its
+`actions: read`); the pins bullet and one comment in `.github/dependabot.yml` (D44).
 In order: utils (5, again), blog, oriko, adx (7a); honeyglass/actions and honeyglass/skills (8);
 the template (6); the four private repositories once jobs run there (7b); the private repository
 of section 4 after package 9.
 11c moves no pin: the person runs `setup` after it (4). Only the person moves pins (TODO #3).
+
+The second pin move, done: the pins of utils, oriko and adx went from 4e2d61f to 8031f29 (CI green,
+run 48771675741), pins only, three files and five lines each: utils 9342480 (on dceb5a3, run
+48772232779), oriko c6a47e5 (on e490877, run 48772242586), adx 5a5bb51 (on 3a36fcd, run
+48772251879), CI green in each; blog's prepared commit holds the same pins. Why: package 12's fix of
+the wait (D48) reaches a repository only through its `check` pin, and a repository on 4e2d61f would
+judge a cut list of check runs as before. 881d963 changes the program `organization`, which no
+repository pins. A repository that moves later takes 8031f29 or a later commit as the rollout's
+commit.
 
 Each package that changes a security measure changes SECURITY.md in the same commit: package 3
 the organization's settings (done); 11c the organization's settings; 2b and the rollout each
