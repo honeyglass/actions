@@ -3232,6 +3232,222 @@ describe('the supply check of the Dependabot workflows', () => {
   });
 });
 
+// The runners: every job of every workflow file runs on a runner of ALLOWED_RUNNERS, read from the
+// file alone.
+
+const MATRIX_OS = '${{ matrix.os }}';
+const RUNNER = `a runner not on ALLOWED_RUNNERS (ubuntu-latest), as CI runs on Linux alone; write runs-on: <runner>, or runs-on: ${MATRIX_OS} with strategy.matrix.os a list of such runners and no include that sets os`;
+const REUSABLE =
+  "a job that calls a reusable workflow, whose runner the supply check does not see, while a job runs only on ALLOWED_RUNNERS (ubuntu-latest); write the job's steps into this file";
+const NO_JOBS =
+  'a workflow file the supply check cannot read as one YAML document with a map of jobs, so its runners went unseen, while a job runs only on ALLOWED_RUNNERS (ubuntu-latest); write it as one document with jobs';
+const CI = '.github/workflows/ci.yml';
+// A CI workflow whose one job `checks` holds the lines `job` before its steps.
+const jobWorkflow = (job: string) => `name: ci
+on:
+  push:
+permissions:
+  contents: read
+jobs:
+  checks:
+${job}    steps:
+      - run: pnpm test
+`;
+// The lines of a job that runs on its matrix's os, with the matrix's lines `matrix`.
+const matrixJob = (matrix: string) =>
+  `    runs-on: ${MATRIX_OS}\n    strategy:\n      matrix:\n${matrix}`;
+const UBUNTU_MATRIX = matrixJob('        os: [ubuntu-latest]\n');
+
+describe('the supply check of the runners', () => {
+  for (const { what, job } of [
+    { what: 'runs-on: ubuntu-latest', job: '    runs-on: ubuntu-latest\n' },
+    { what: `runs-on: ${MATRIX_OS} with os [ubuntu-latest]`, job: UBUNTU_MATRIX },
+    {
+      what: `runs-on: ${MATRIX_OS} with os [ubuntu-latest] and an include without os`,
+      job: matrixJob('        os: [ubuntu-latest]\n        include:\n          - node: 24\n'),
+    },
+  ])
+    test(`passes a job with ${what}, asking GitHub nothing, whatever the job's repository`, async () => {
+      const { asked, fetch } = recorded(workflowGitHub());
+      const files = { [CI]: jobWorkflow(job) };
+      assert.deepEqual(await workflowHitsOf({ files, fetch, repository: null }), []);
+      assert.deepEqual(asked, []);
+    });
+
+  const refusedJobs: { what: string; job: string; field: string; value: string }[] = [
+    ...['macos-latest', 'windows-latest', 'ubuntu-24.04', 'Ubuntu-Latest', 'self-hosted'].map(
+      runner => ({
+        what: `runs-on: ${runner}`,
+        job: `    runs-on: ${runner}\n`,
+        field: 'jobs.checks.runs-on',
+        value: JSON.stringify(runner),
+      }),
+    ),
+    {
+      what: 'runs-on as a list of an allowed runner',
+      job: '    runs-on: [ubuntu-latest]\n',
+      field: 'jobs.checks.runs-on',
+      value: '["ubuntu-latest"]',
+    },
+    {
+      what: 'runs-on as a group with labels',
+      job: '    runs-on:\n      group: linux\n      labels: [ubuntu-latest]\n',
+      field: 'jobs.checks.runs-on',
+      value: '{"group":"linux","labels":["ubuntu-latest"]}',
+    },
+    {
+      what: 'runs-on as another expression',
+      job: '    runs-on: ${{ inputs.os }}\n',
+      field: 'jobs.checks.runs-on',
+      value: '"${{ inputs.os }}"',
+    },
+    {
+      what: 'runs-on as the matrix expression written without spaces',
+      job: '    runs-on: ${{matrix.os}}\n    strategy:\n      matrix:\n        os: [ubuntu-latest]\n',
+      field: 'jobs.checks.runs-on',
+      value: '"${{matrix.os}}"',
+    },
+    { what: 'no runs-on', job: '', field: 'jobs.checks.runs-on', value: 'missing' },
+    {
+      what: `runs-on: ${MATRIX_OS} without a matrix`,
+      job: `    runs-on: ${MATRIX_OS}\n`,
+      field: 'jobs.checks.runs-on',
+      value: JSON.stringify(MATRIX_OS),
+    },
+    {
+      what: `runs-on: ${MATRIX_OS} with an empty os`,
+      job: matrixJob('        os: []\n'),
+      field: 'jobs.checks.runs-on',
+      value: JSON.stringify(MATRIX_OS),
+    },
+    {
+      what: `runs-on: ${MATRIX_OS} with os as an expression`,
+      job: matrixJob('        os: ${{ fromJSON(inputs.runners) }}\n'),
+      field: 'jobs.checks.runs-on',
+      value: JSON.stringify(MATRIX_OS),
+    },
+    {
+      what: `runs-on: ${MATRIX_OS} with an include that sets os`,
+      job: matrixJob(
+        '        os: [ubuntu-latest]\n        include:\n          - os: macos-latest\n',
+      ),
+      field: 'jobs.checks.runs-on',
+      value: JSON.stringify(MATRIX_OS),
+    },
+    {
+      what: `runs-on: ${MATRIX_OS} with an include as an expression`,
+      job: matrixJob(
+        '        os: [ubuntu-latest]\n        include: ${{ fromJSON(inputs.more) }}\n',
+      ),
+      field: 'jobs.checks.runs-on',
+      value: JSON.stringify(MATRIX_OS),
+    },
+    {
+      what: `runs-on: ${MATRIX_OS} with macos-latest beside ubuntu-latest in os`,
+      job: matrixJob('        os: [ubuntu-latest, macos-latest]\n'),
+      field: 'jobs.checks.strategy.matrix.os',
+      value: '["ubuntu-latest","macos-latest"]',
+    },
+    {
+      what: `runs-on: ${MATRIX_OS} with a map in os`,
+      job: matrixJob('        os:\n          - group: linux\n'),
+      field: 'jobs.checks.strategy.matrix.os',
+      value: '[{"group":"linux"}]',
+    },
+  ];
+  for (const { what, job, field, value } of refusedJobs)
+    test(`refuses a job with ${what}, at ${field}, asking GitHub nothing`, async () => {
+      const { asked, fetch } = recorded(workflowGitHub());
+      const files = { [CI]: jobWorkflow(job) };
+      assertHits(await workflowHitsOf({ files, fetch }), [
+        { file: CI, field, value, reason: RUNNER },
+      ]);
+      assert.deepEqual(asked, []);
+    });
+
+  const refusedFiles: (WorkflowRow & { hits: Partial<SupplyHit>[] })[] = [
+    {
+      what: 'a job that calls a reusable workflow',
+      files: {
+        [CI]: 'on:\n  push:\njobs:\n  build:\n    uses: ./.github/workflows/build.yml\n',
+      },
+      hits: [
+        {
+          file: CI,
+          field: 'jobs.build.uses',
+          value: '"./.github/workflows/build.yml"',
+          reason: REUSABLE,
+        },
+      ],
+    },
+    {
+      what: 'a job that is no map',
+      files: { [CI]: 'on:\n  push:\njobs:\n  build: macos-latest\n' },
+      hits: [{ file: CI, field: 'jobs.build.runs-on', value: 'missing', reason: RUNNER }],
+    },
+    {
+      what: 'one job of two on macos-latest, by its quoted name',
+      files: {
+        [CI]: `${jobWorkflow('    runs-on: ubuntu-latest\n')}  build mac:\n    runs-on: macos-latest\n    steps:\n      - run: pnpm test\n`,
+      },
+      hits: [{ file: CI, field: 'jobs."build mac".runs-on', value: '"macos-latest"' }],
+    },
+    ...[
+      ['no jobs', 'on:\n  push:\n'],
+      ['jobs as a list', 'on:\n  push:\njobs:\n  - runs-on: ubuntu-latest\n'],
+      ['no document', ''],
+      ['two documents', `${CI_WORKFLOW}---\n${CI_WORKFLOW}`],
+    ].map(([what = '', text = '']) => ({
+      what: `a workflow file with ${what}`,
+      files: { [CI]: text },
+      hits: [{ file: CI, field: '', value: '', reason: NO_JOBS }],
+    })),
+    {
+      what: 'a job on macos-latest in a file with an alias, by the YAML alone',
+      files: { [CI]: `${jobWorkflow('    runs-on: macos-latest\n')}env: &shared\n  A: '1'\n` },
+      hits: [{ file: CI, field: '', reason: UNREADABLE_WORKFLOW }],
+    },
+    {
+      what: 'a workflow template copied with macos-latest, before the bytes that differ',
+      files: {
+        ...workflowsOf('public'),
+        [RERUN]: PUBLIC_RERUN.replace('runs-on: ubuntu-latest', 'runs-on: macos-latest'),
+      },
+      hits: [
+        { file: RERUN, field: 'jobs.find.runs-on', value: '"macos-latest"', reason: RUNNER },
+        { file: RERUN, field: '', reason: differsReason('public', 'dependabot-rerun.yml') },
+      ],
+    },
+    {
+      what: 'a job on macos-latest, in place of the refusal of a repository GitHub names internal',
+      files: { ...workflowsOf('public'), [CI]: jobWorkflow('    runs-on: macos-latest\n') },
+      fetch: workflowGitHub({ visibility: 'internal' }),
+      hits: [{ file: CI, field: 'jobs.checks.runs-on', value: '"macos-latest"', reason: RUNNER }],
+    },
+  ];
+  for (const { hits, ...row } of refusedFiles)
+    test(`refuses ${row.what}, by file, field and reason`, async () => {
+      assertHits(await workflowHitsOf(row), hits);
+    });
+
+  test("leaves the template check's hits and refusal as they are when every job passes", async () => {
+    const files = { ...workflowsOf('public'), [CI]: jobWorkflow(UBUNTU_MATRIX) };
+    assertHits(await workflowHitsOf({ files: { ...files, [RERUN]: CHECKOUT_WORKFLOW } }), [
+      {
+        file: RERUN,
+        field: '',
+        value: '',
+        reason: differsReason('public', 'dependabot-rerun.yml'),
+      },
+    ]);
+    const internal = workflowGitHub({ visibility: 'internal' });
+    const answer = await workflowHitsOf({ files, fetch: internal });
+    const without = await workflowHitsOf({ files: workflowsOf('public'), fetch: internal });
+    assert.ok(isRefusal(answer), `hits in place of a refusal: ${JSON.stringify(answer)}`);
+    assert.deepEqual(answer, without);
+  });
+});
+
 describe("the supply check's fetch port in CI", () => {
   // 10 MiB, the most bytes the port reads of one answer.
   const BOUND = 10 * 1024 * 1024;
@@ -3351,6 +3567,13 @@ describe("the supply check's program on the workflow files", () => {
     const { status, stdout } = checked(dir, { GITHUB_REPOSITORY: OWN_REPOSITORY });
     assert.equal(status, 1);
     assert.equal(stdout, `.github/workflows/ci.yml (${UNREADABLE_WORKFLOW})\n`);
+  });
+
+  test('prints the hit of a job on another runner, without GITHUB_REPOSITORY', () => {
+    const dir = repositoryWith({ [CI]: jobWorkflow('    runs-on: macos-latest\n') });
+    const { status, stdout } = checked(dir);
+    assert.equal(status, 1);
+    assert.equal(stdout, `${CI} jobs.checks.runs-on "macos-latest" (${RUNNER})\n`);
   });
 
   test('reads no file in a folder below .github/workflows/', () => {

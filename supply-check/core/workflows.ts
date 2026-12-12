@@ -8,6 +8,9 @@
  * WORKFLOW_FOLDER: the folder GitHub runs workflows from, which dependabot-auto-merge shares.
  * workflowHits: the hits of the workflow files, or why GitHub left them unchecked.
  *
+ * Every job of every workflow file must run on a runner of ALLOWED_RUNNERS, which runners.ts
+ * checks with no request to GitHub, in every repository.
+ *
  * A Dependabot workflow is a workflow file under the name of a workflow template, in any letter
  * case, or one whose YAML names an action of honeyglass/actions/dependabot-auto-merge/ in a string
  * value. Where one stands, the files must be exactly those of dependabot-auto-merge/workflows/public/
@@ -26,6 +29,7 @@ import { contentsOf, mainAnswer, rawTextOf, visibilityOf } from './github.ts';
 import { hitOf, wholeHit } from './hits.ts';
 import { workflowYamlOf } from './parse.ts';
 import { offMain } from './reasons.ts';
+import { runnerHits } from './runners.ts';
 import type { Field } from './types.ts';
 import { isList, isMap } from './values.ts';
 
@@ -121,8 +125,11 @@ export const isWorkflowFile = (path: string) => {
 /**
  * The hits of the workflow files, or why GitHub left them unchecked.
  *
- * Each step runs only once the one before it passed: every file is a regular file the check
- * reads as YAML; where no file is a Dependabot workflow, nothing is asked and nothing refused;
+ * Every file is a regular file the check reads as YAML, or nothing else is read. Then every job of
+ * every file runs on a runner of ALLOWED_RUNNERS, read with no request; its hits come first, beside
+ * the hits of the steps below and in place of GitHub's refusal of them.
+ * Each step below runs only once the one before it passed: where no file is a Dependabot
+ * workflow, nothing is asked and nothing refused;
  * every value of those that names honeyglass/actions pins one commit, and one at least does;
  * GitHub names the repository public or private and places the commit on honeyglass/actions'
  * main; the folder of that visibility at the commit holds files alone, which are read. Then a hit
@@ -152,6 +159,22 @@ export const workflowHits = async (
       ...notRegular.map(({ path }) => wholeHit(path, NOT_REGULAR)),
       ...unreadable.map(({ file }) => wholeHit(file.path, UNREADABLE)),
     ];
+  const runners = read.flatMap(({ file, documents }) =>
+    typeof documents === 'string' ? [] : runnerHits(file.path, documents),
+  );
+  const templates = await templateHits(read, files, repository, github);
+  if (runners.length === 0) return templates;
+  return isRefusal(templates) ? runners : [...runners, ...templates];
+};
+
+// The hits of the Dependabot workflows against the workflow templates of the repository's
+// visibility, or why GitHub left them unchecked; every file read as YAML.
+const templateHits = async (
+  read: readonly { file: Staged; documents: unknown[] | string }[],
+  files: readonly Staged[],
+  repository: string | undefined,
+  github: GitHub,
+): Promise<SupplyHit[] | Refusal> => {
   const dependabots = read.flatMap(({ file, documents }) => {
     const strings = typeof documents === 'string' ? [] : stringsIn(documents);
     const name = file.path.slice(WORKFLOW_FOLDER.length).toLowerCase();

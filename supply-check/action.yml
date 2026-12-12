@@ -1,7 +1,8 @@
 # The supply check as a step: before a repository's install it refuses a local link, a pnpm
 # setting outside lean-code's template and every other dependency form the check does not allow;
 # after the install it refuses a symlink that leaves the checkout. Before the install it also
-# refuses Dependabot workflows other than this repository's workflow templates.
+# refuses Dependabot workflows other than this repository's workflow templates, and a workflow
+# job on a runner not on ALLOWED_RUNNERS.
 #
 # The step first installs the check's own dependencies (yaml, zod, '@honeyglass/utils') from this
 # repository's pnpm-lock.yaml, frozen, with every integrity hash, without install scripts or a

@@ -42,8 +42,11 @@ export declare const isWorkflowFile: (path: string) => boolean;
 /**
  * The hits of the workflow files, or why GitHub left them unchecked.
  *
- * Each step runs only once the one before it passed: every file is a regular file the check
- * reads as YAML; where no file is a Dependabot workflow, nothing is asked and nothing refused;
+ * Every file is a regular file the check reads as YAML, or nothing else is read. Then every job of
+ * every file runs on a runner of ALLOWED_RUNNERS, read with no request; its hits come first, beside
+ * the hits of the steps below and in place of GitHub's refusal of them.
+ * Each step below runs only once the one before it passed: where no file is a Dependabot
+ * workflow, nothing is asked and nothing refused;
  * every value of those that names honeyglass/actions pins one commit, and one at least does;
  * GitHub names the repository public or private and places the commit on honeyglass/actions'
  * main; the folder of that visibility at the commit holds files alone, which are read. Then a hit

@@ -38,6 +38,17 @@ tags, fails in every repository, as it may run one. A repository without a Depen
 passes without a read; one with them costs six reads of GitHub's API in a public repository, five
 in a private one, each read at most 10 MiB within 30 seconds.
 
+In `check` mode every job of every workflow file must also run on a runner of
+`ALLOWED_RUNNERS` in [`core/runners.ts`](core/runners.ts), which holds `ubuntu-latest` alone: CI
+runs on Linux only, and macOS runs stay on the developer's machine. A job passes with
+`runs-on: ubuntu-latest`, or with `runs-on: ${{ matrix.os }}` where `strategy.matrix.os` is a
+list of listed runners and no `include` sets `os`. Every other form fails, in public and private
+repositories alike and without a read of GitHub's API: another label such as `macos-latest`, a
+list, a `group` or `labels` object, any other expression, a job without `runs-on`, a job that
+calls a reusable workflow, whose runner the check does not see, and a file that is not one YAML
+document with a map of jobs. The hit names the file, the job's field and its value. Only the
+person adds a runner to `ALLOWED_RUNNERS`.
+
 The check sees a file by its name and by what it names. A workflow that runs the actions without
 naming them, through an action of the repository or a reusable workflow, passes it; the actions
 themselves refuse to run from any workflow but their workflow template, as

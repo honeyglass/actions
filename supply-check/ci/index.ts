@@ -8,7 +8,8 @@
  * reads, must hold each file as the index does; it asks GitHub's API with the caller's GITHUB_TOKEN.
  * Where a workflow file runs an action of honeyglass/actions/dependabot-auto-merge/, the workflow
  * files must be honeyglass/actions' workflow templates for the visibility GitHub names for the
- * repository GITHUB_REPOSITORY names, the one GitHub's runner runs the job in.
+ * repository GITHUB_REPOSITORY names, the one GitHub's runner runs the job in. Every job of every
+ * workflow file must run on a runner of ALLOWED_RUNNERS, read with no request.
  * `links` runs after the install: every symlink in the checkout must resolve inside it.
  * `staged <owner/name>|--no-repository [--tree <tree>] -- <path>...` reads the given paths alone,
  * from the index or the tree, on their form alone: no network and no token.

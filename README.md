@@ -6,8 +6,9 @@ the same code outside CI.
 ## supply-check
 
 Keeps local links and unsafe pnpm settings out of a repository: before its install it allows a
-dependency only from an allow-list, and Dependabot workflows only as this repository's workflow
-templates; after the install it refuses a symlink that leaves the checkout. How to run it as an
+dependency only from an allow-list, Dependabot workflows only as this repository's workflow
+templates, and a workflow job only on a runner of an allow-list, `ubuntu-latest`; after the
+install it refuses a symlink that leaves the checkout. How to run it as an
 action or a package: [supply-check/README.md](supply-check/README.md).
 
 ## claude/plugin-validate
