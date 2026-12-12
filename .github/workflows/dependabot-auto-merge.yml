@@ -1,0 +1,37 @@
+name: dependabot-auto-merge
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  # Runs the check's npm code with a read-only token and no secret, and answers merge true or false.
+  # github.actor is who pushed, as GitHub names it; the pull request's author alone proves nothing.
+  check:
+    if: github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+    outputs:
+      merge: ${{ steps.check.outputs.merge }}
+    steps:
+      # Pinned to a pushed commit of honeyglass/actions whose CI was green, as ci.yml pins the
+      # supply check. The check allows only the minor and patch versions pnpm-lock.yaml moves,
+      # what the steps of its lockfile rule let through, and package.json values the lockfile
+      # records; see its README.
+      - id: check
+        uses: honeyglass/actions/dependabot-auto-merge/check@8968198e328e18f0a060f8373239c856c7438f42
+  # A machine of its own, where no npm code ran, holds the merge app's key.
+  merge:
+    needs: check
+    if: needs.check.outputs.merge == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: honeyglass/actions/dependabot-auto-merge/merge@8968198e328e18f0a060f8373239c856c7438f42
+        with:
+          client-id: ${{ secrets.DEPENDABOT_AUTO_MERGE_CLIENT_ID }}
+          private-key: ${{ secrets.DEPENDABOT_AUTO_MERGE_PRIVATE_KEY }}

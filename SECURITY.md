@@ -32,6 +32,13 @@ and its README lists them with the steps only the person does in the browser.
   cannot write cannot push, tag or publish a release.
   The organization's default for the token is read as well, and no repository can choose
   write instead, so a workflow that lacks the line still gets a token that cannot write.
+  A job's own `permissions` replace the line for that job, and one job's token can write: in
+  `dependabot-rerun.yml` the job `rerun` holds `actions: write` and `pull-requests: read`, for
+  the reason the bullet on that workflow below gives. In the same workflow the job `find`, and in
+  `dependabot-rerun-active.yml` the job `rerun-active`, hold no right beyond `Metadata: read`
+  (`permissions: {}`), as GitHub shows this public repository's pull requests, runs and workflow
+  state to such a token. In `dependabot-auto-merge.yml` the job `check` reads contents, pull
+  requests and checks (`contents: read`, `pull-requests: read`, `checks: read`).
 - **No workflow token opens or approves a pull request.** The organization honeyglass does not
   let GitHub Actions create or approve pull requests, not even for a workflow that asks for
   `pull-requests: write`. No workflow here needs either, so both stay closed: code that runs in
@@ -45,7 +52,8 @@ and its README lists them with the steps only the person does in the browser.
 - **`actions/checkout` runs with `persist-credentials: false`.** Otherwise the job's
   token stays in `.git/config`, and every later step, including anything a dependency
   runs, can read it and use it.
-- **No secrets.** No job gets a secret. The supply check gets the job's read-only token
+- **No secrets.** No job gets a secret but the merge app's key, which the job `merge` of
+  `dependabot-auto-merge.yml` gets (below). The supply check gets the job's read-only token
   alone, and only in `check` mode, to ask GitHub's API about a pinned commit, the repository's
   visibility, and honeyglass/actions' workflow templates at the commit its Dependabot workflows
   pin. The plugin-validate action gets no token.
@@ -132,6 +140,14 @@ and its README lists them with the steps only the person does in the browser.
   app holds no Workflows permission, and a workflow sets the triggers, rights and secrets of its
   jobs. An `action.yml` runs in the CI that gates the pull request too when a workflow of the same
   repository uses it by a local path, so the check takes no trust in the new commit from that CI.
+  In this repository `dependabot-auto-merge.yml` runs two jobs, and only the second gets a secret:
+  the key of the GitHub App honeyglass-dependabot-auto-merge, a Dependabot secret that only a
+  workflow Dependabot starts can read. The job `check` runs the check's npm code with the job's
+  read-only token and no secret. The job `merge` runs on a machine of its own, where no npm code
+  ran, and merges with `gh` alone the head commit `check` judged. The key stays safe this way:
+  neither job checks out or runs code of the pull request, and the app's token `merge` makes can
+  write only this repository's contents and pull requests, after the checks passed, and is
+  revoked when the job ends.
   The steps, the rule and what waits stand in
   [dependabot-auto-merge/README.md](dependabot-auto-merge/README.md).
 - **A repository's Dependabot workflows are honeyglass/actions' workflow templates.** The supply
@@ -163,21 +179,72 @@ and its README lists them with the steps only the person does in the browser.
   This does not hold the merge app's key: the key is a Dependabot secret of the organization, and
   any workflow file that a Dependabot event starts can read it and use it without any action of
   honeyglass/actions; neither the supply check nor the actions see such a use.
+- **A failed run of a Dependabot pull request runs again once, after three days.**
+  `dependabot-rerun.yml` is scheduled once a day and can be started by hand, and runs two jobs,
+  neither with a secret. In a public repository such as this one, GitHub disables a scheduled
+  workflow after 60 days without activity; then no re-run comes until the person turns it on
+  again with `gh workflow enable dependabot-rerun.yml -R honeyglass/actions`.
+  The job `find` runs npm code and reads every open pull request of the repository, one from a
+  fork included, with a token that holds no right beyond `Metadata: read` (`permissions: {}`),
+  as this repository's pull requests and runs are public. Before it reads any pull request,
+  `find` checks that GitHub runs the Dependabot workflows of this repository's visibility and no
+  other, and fails otherwise, so a change of visibility shows within a day.
+  Every version in a commit was published before the commit reached GitHub, which is when its
+  first run was created, so three days later the release age can no longer refuse it. At its
+  first daily run after that, `find` names each run of an open Dependabot pull request against
+  the default branch from a branch under `dependabot/` of this repository that concluded
+  `failure` on its first attempt, started before that moment, and was created in the last 30
+  days. Once every other run of the commit passed, one of them on a re-run after the auto-merge
+  run, it names the auto-merge run, which succeeded on its first attempt without a merge, so the
+  check reads the checks as they now stand. No log text decides, so a failure of another cause
+  runs again once too. A run that ended otherwise, such as cancelled or timed out, an auto-merge
+  run that failed, and a run someone already re-ran by hand are not re-run; they wait for the
+  person.
+  The job `rerun` holds `actions: write`, the right GitHub requires to re-run, and
+  `pull-requests: read`, to list the open pull requests. GitHub's table of the permissions of
+  apps gives `actions: write` more: re-run any run of the repository, any of its jobs or its
+  failed jobs; approve, cancel, force-cancel and delete a run; delete a run's logs, an artifact
+  and caches; disable and enable a workflow; create a `workflow_dispatch` event; set the OIDC
+  subject claim customization. So the job runs on a machine of its own, where no npm code ran,
+  and runs `gh` alone. It takes run ids alone and re-runs a run only when GitHub, asked in that
+  job, names it a `pull_request` run of `dependabot[bot]` on this repository's own branch whose
+  commit is the head of an open pull request `dependabot[bot]` opened against the default
+  branch from a branch under `dependabot/` of this repository. So a run of a merged pull
+  request, of an earlier head, or of a branch the check refuses is never re-run, whatever `find`
+  named. `gh`'s `--jq` keeps the logins, events and commit ids alone, so no title, branch name
+  or text from outside reaches the shell. A re-run keeps its run's actor, event and commit, so it
+  runs with Dependabot's privileges and `check` judges the same commit again. It also runs the
+  workflow and its pins as they stood at its first run: a pull request opened before a pin moved
+  is judged by the code it was first judged by.
+- **A Dependabot pull request shows when its re-runs are off.** In a public repository GitHub
+  turns a scheduled workflow off after 60 days without activity, and then the rerun workflow,
+  which runs CI again once a young fix is three days old, re-runs nothing and cannot report it.
+  On each Dependabot pull request `.github/workflows/dependabot-rerun-active.yml` runs the action
+  `honeyglass/actions/dependabot-auto-merge/rerun-active`, which reads that workflow's state and
+  fails unless GitHub names it `active`, naming the `gh workflow enable` that turns it on again.
+  Its one job holds no right beyond `Metadata: read` (`permissions: {}`), as GitHub shows a
+  public repository's workflow state to such a token, and runs `gh` alone, with no npm code. A
+  private repository has no such file: there the job fails before any request and says to
+  delete it.
 - **Dependabot moves the pins forward weekly, within their major version.** A pin nobody
   updates rots, and a rotten pin is an action that no longer gets its fixes. `ignore` in
   `.github/dependabot.yml` keeps the version updates of actions and packages from proposing a
-  major version, because the person merges only minor and patch versions and raises a major
-  version by hand when it is needed. A security update comes only for an npm package and is
-  not held to this: GitHub raises no alert for an action pinned by commit id. Dependabot
-  proposes an action's release once it is 14 days old (`cooldown.default-days: 14`), the age the
-  check requires before the merge app merges one; an npm version keeps three days.
+  major version, because a direct dependency's major version never merges by itself and the
+  person raises one by hand when it is needed. A security update comes only for an npm package
+  and is not held to this: GitHub raises no alert for an action pinned by commit id. Dependabot
+  proposes an action's release once it is 14 days old (`cooldown.default-days: 14`): an update
+  of a listed action in an `action.yml` of this repository merges once its release is 14 days
+  old and the check lets it through, and an update in a workflow file always waits for the
+  person; an npm version keeps three days.
 - **Dependabot answers an alert with a pull request at once.** With Dependabot alerts and
   security updates, two settings of each repository on GitHub, Dependabot
   opens a pull request as soon as GitHub reports a known vulnerability in an npm package of
   `pnpm-lock.yaml` and a fixed version exists, outside the weekly schedule and without the
   three days a version update waits, so the fix does not wait for the week. CI's frozen
-  install still refuses a version younger than three days, so a fix that young fails CI until
-  it is three days old and CI runs again.
+  install still refuses a version younger than three days, so a fix that young fails CI, and
+  `dependabot-rerun.yml` runs CI again once, at its first daily run after three days have
+  passed since the commit reached GitHub. `dependabot-auto-merge.yml` judges it by its lockfile,
+  as it judges a version update.
   The organization's code security configurations turn both settings on in every new
   repository, the first in a private or internal one and the public one (below) in a public one,
   so none starts without them, and enforce them, so the repository's owner cannot switch them off;

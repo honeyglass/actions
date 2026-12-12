@@ -41,11 +41,11 @@ jobs:
       # CI was green, as every consumer pins it. ./supply-check would run the code, lockfile and
       # dependencies of the very commit it checks. The action sets up Node and pnpm through
       # Corepack, installs its own dependencies first, and leaves both on for the steps below.
-      - uses: honeyglass/actions/supply-check@c563386287787252c2d3d3586c64f9ac4d15fa4c
+      - uses: honeyglass/actions/supply-check@8968198e328e18f0a060f8373239c856c7438f42
       - run: pnpm install --frozen-lockfile
       # Right after the install, before the steps below run code from node_modules: a link
       # there that dangles or leads out of the checkout fails the job.
-      - uses: honeyglass/actions/supply-check@c563386287787252c2d3d3586c64f9ac4d15fa4c
+      - uses: honeyglass/actions/supply-check@8968198e328e18f0a060f8373239c856c7438f42
         with:
           mode: links
       - run: pnpm run format:check

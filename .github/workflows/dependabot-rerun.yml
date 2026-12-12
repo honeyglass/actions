@@ -1,0 +1,44 @@
+name: dependabot-rerun
+
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A dispatch while the scheduled run is still going waits for it, so it reads the attempts the
+# first run's re-runs made. cancel-in-progress stays false, as a cancelled run could stop between
+# the checks of rerun.sh and its re-runs.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  # Runs npm code and reads the pull requests' text with a token that writes nothing, and answers
+  # run ids. A public repository's pull requests and runs need no permission beyond
+  # Metadata: read.
+  find:
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      rerun: ${{ steps.find.outputs.rerun }}
+      rerun-failed-jobs: ${{ steps.find.outputs.rerun-failed-jobs }}
+    steps:
+      # Pinned to the same commit of honeyglass/actions as the auto-merge workflow.
+      - id: find
+        uses: honeyglass/actions/dependabot-auto-merge/find-reruns@8968198e328e18f0a060f8373239c856c7438f42
+  # A machine of its own, where no npm code ran, holds the token that re-runs.
+  rerun:
+    needs: find
+    if: needs.find.outputs.rerun != '' || needs.find.outputs['rerun-failed-jobs'] != ''
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      pull-requests: read
+    steps:
+      - uses: honeyglass/actions/dependabot-auto-merge/rerun@8968198e328e18f0a060f8373239c856c7438f42
+        with:
+          rerun: ${{ needs.find.outputs.rerun }}
+          rerun-failed-jobs: ${{ needs.find.outputs['rerun-failed-jobs'] }}

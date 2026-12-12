@@ -28,12 +28,13 @@ updates:
     # before the merge app merges an update of an action.yml.
     cooldown:
       default-days: 14
-    # Version updates propose no major version: the person merges only minor and patch
-    # versions, and raises a major version by hand when it is needed.
-    # Dependabot alerts and security updates, two settings the person turns on for each
-    # repository on GitHub, skip this ignore, the schedule and the cooldown: a known
-    # vulnerability in an npm package of pnpm-lock.yaml gets a pull request at once when a
-    # fixed version exists. An action pinned by commit id gets no alert.
+    # Version updates propose no major version: a direct dependency's major version never
+    # merges by itself, and the person raises one by hand when it is needed.
+    # Dependabot alerts and security updates, two settings that the organization's code
+    # security configuration for public repositories turns on in this repository and
+    # enforces, skip this ignore, the schedule and the cooldown: a known vulnerability in an
+    # npm package of pnpm-lock.yaml gets a pull request at once when a fixed version exists.
+    # An action pinned by commit id gets no alert.
     ignore:
       - dependency-name: '*'
         update-types:
