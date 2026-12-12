@@ -3353,3 +3353,41 @@ and opened pull request 7, one commit of `dependabot[bot]` that changes
 The pin move (7c) brought X = 8968198 to utils, oriko, adx and blog, each with
 `cooldown.default-days: 14` for actions; none of them holds an `action.yml`, so their action
 updates wait for the person (D93).
+
+## 13. Addendum of 2026-12-12: what followed package 17
+
+A short record by the coordinator. The sections above are not revised for it.
+
+- **Package 8 is done.** honeyglass/actions (ee1820d) and honeyglass/skills (067a553) hold the
+  three public workflow templates. The person installed the merge app on both and shared the two
+  Dependabot secrets with them, and `dependabot-auto-merge setup` wrote `main: required checks`
+  in both: `checks (ubuntu-latest)` and `plugin-validate (ubuntu-latest)` in actions,
+  `checks (ubuntu-latest, 24)`, `checks (ubuntu-latest, lts/*)` and `skill` in skills. Before the
+  ruleset stood, the check on pull request 7 failed closed ("no ruleset requires a check on main
+  of honeyglass/actions, so a merge would wait for none"). After it, one re-run merged pull
+  request 7 (`actions/setup-node` 7.0.0 → 7.1.0, immutable release, 65 days public; merge commit
+  d7d5449): the first real merge by the Actions rule of section 12.
+- **D94 is decided** (the person, "ja"): blog's npm entry of `/deploy` waits 14 days (2a5f538),
+  so a wrangler version brings only versions of that age. Dependabot closed pull request 29
+  itself after the change.
+- **Package 18** (the person: "auf der CI nur linux", the variant that enforces it): the supply
+  check refuses a workflow job whose runner is not on `ALLOWED_RUNNERS`, which holds
+  `ubuntu-latest` alone (1a6544e); supply-check/README.md names the forms. Measured before: 67
+  jobs in 35 workflow files of 13 repositories, all on `ubuntu-latest`. No reviewer read it; the
+  coordinator read the diff and ran 22 forms of its own through the build. Its limit: the rule
+  holds where the supply check step runs, so a pull request that removes the step from its own
+  `ci.yml` is not held.
+- **The pins moved to 1a6544e** in the six public repositories (actions 85212b5, adx 0fb6bf0,
+  blog c185e33, oriko f5cce6d, skills 77a49a6, utils 9937729), CI green in each.
+- **The private repositories with the auto-merge workflow**, four, moved to 1a6544e with the
+  private workflow templates, by a script of the coordinator, after the person raised the budget
+  for GitHub Actions; CI green in each. Dependabot rebased its open pull requests there, and the
+  merge app merged two under the new check; in one, the step consumer-move let a
+  sub-dependency's move to a major prerelease through under its consumer's patch update.
+- **Shown by GitHub since 12.7:** `github.workflow_ref` reaches the action `merge` too; the check
+  fails closed in a repository without a required-checks ruleset; a re-run started by another
+  account keeps Dependabot's secrets; the private workflow templates pass the supply check in
+  real CI, and the check and the merge run in a private repository.
+- **Still open:** the first scheduled `find` run on the new pins (GitHub had started none by
+  07:34 UTC on 2026-12-12, for a cron of 05:17); the questions of 9.3 the person has not
+  answered; the decisions taken alone, which the person confirms.
