@@ -78,7 +78,8 @@ export const rerunsOf = (pullRequests, runs, now, minimumReleaseAge) => {
  * record, a 404, or one that is `deleted`. Any other answer is a reason, so a private repository
  * made public, of which GitHub holds no record of dependabot-rerun-active.yml, or one whose
  * workflow GitHub turned off, re-runs nothing. A record is GitHub's, not the default branch's: it
- * can stay `active` for a file the default branch no longer holds, which the supply check sees.
+ * can stay `active` for a file that ran only on another branch, while a file deleted from the
+ * default branch had no record after that push where it was measured.
  * A name the caller did not ask counts as one without a record.
  *
  * @param repository - the repository as owner/name

@@ -9,8 +9,8 @@
  * Before any list it reads the repository's visibility, which the scheduled event that starts the
  * job does not carry, and GitHub's record of each workflow template's name, and refuses unless the
  * records fit that visibility, so a private repository made public re-runs nothing until its
- * files fit. A record can stay active for a file the default branch no longer holds, which the
- * supply check sees. A public repository's job holds Metadata: read alone, which GitHub's docs mark
+ * files fit. A record can stay active for a file that ran only on another branch. A public
+ * repository's job holds Metadata: read alone, which GitHub's docs mark
  * as enough for both lists; a private one's holds actions: read and pull-requests: read. A read
  * GitHub refuses for the person keeps its refusal's next, and gains these rights as a condition in
  * a private repository alone.

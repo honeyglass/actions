@@ -166,9 +166,9 @@ and its README lists them with the steps only the person does in the browser.
   workflow's `find` job reads GitHub's record of each Dependabot workflow and fails unless the
   records fit the repository's visibility: a private repository made public, of which GitHub holds
   no record of `dependabot-rerun-active.yml`, fails that run within about a day, without a push,
-  and gets no re-run until its files fit. GitHub can keep a record `active` for a file the default
-  branch no longer holds, so `find` does not see a file deleted from the default branch; the
-  supply check sees it at the next push.
+  and gets no re-run until its files fit. Where it was measured, a file deleted from the default
+  branch had no record after that push, so `find` sees it as the supply check does, while a file
+  that ran only on another branch keeps a record GitHub names `active`.
 - **Only a workflow template runs an action of dependabot-auto-merge.** Each of the five actions
   refuses to run, before any request, unless `github.workflow_ref`, which its `action.yml` passes
   from the context so that no caller sets it, names the one workflow template that uses it, in the
