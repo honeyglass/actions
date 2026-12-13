@@ -270,9 +270,10 @@ the other folder holds must have no record or one GitHub names `deleted`. Otherw
 names the folder or the `gh workflow enable` that turns a workflow on, and nothing is re-run that
 day. So a private repository made public, of which GitHub holds no record of
 `dependabot-rerun-active.yml`, fails its next daily run, without a push. A record is GitHub's,
-not the default branch's: GitHub keeps one from a run of the file on any branch, and can keep it
-`active` for a file the default branch no longer holds, so `find-reruns` does not see a file
-deleted from the default branch; the supply check sees it at the next push. The four reads use
+not the default branch's: where it was measured, a file deleted from the default branch had no
+record after that push, while a file that ran only on another branch keeps a record GitHub names
+`active`. So `find-reruns` sees a file deleted from the default branch, as the supply check does
+at the next push, and it also counts a file the default branch never held. The four reads use
 the rights the job already holds; under `permissions: {}` no run measured the answer for a
 workflow GitHub holds no record of.
 
@@ -321,9 +322,10 @@ without a repository gives, stops it before any request as well.
 > A private repository made public lacks this file; its next daily `find` fails, names the public
 > folder and re-runs nothing until the file stands. A public repository made private keeps its
 > file; the job then fails on the next Dependabot pull request and says to delete it, and the
-> daily `find` fails while GitHub holds a record of the file that is not `deleted`. GitHub keeps a
-> record from a run of the file on any branch, and no run has shown that deleting the file from
-> the default branch changes it, so the daily `find` may stay red after the file is gone.
+> daily `find` fails while GitHub holds a record of the file that is not `deleted`. Where it was
+> measured, deleting the file from the default branch removed the record, so the daily `find`
+> passes again. A record from a run of the file on another branch alone stays `active`, and the
+> daily `find` stays red while GitHub keeps it.
 
 `.github/workflows/dependabot-rerun-active.yml` in each public repository with the rerun workflow:
 [`workflows/public/dependabot-rerun-active.yml`](workflows/public/dependabot-rerun-active.yml).
