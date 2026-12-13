@@ -1,5 +1,5 @@
 /**
- * The check of a .npmrc, which lean-code's template holds none of.
+ * The check of a .npmrc, which the template holds none of.
  *
  * npmrcHits: the hits of a .npmrc's lines.
  *

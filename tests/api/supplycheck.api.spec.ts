@@ -1,9 +1,9 @@
 /**
  * The supply check through '@honeyglass/actions/supply-check': every allowed and refused form of a
- * dependency file as one row, against excerpts of real lockfiles and of lean-code's templates/repo.
+ * dependency file as one row, against excerpts of real lockfiles and of a templates/repo folder.
  *
- * The rows came from lean-code's 'tests/api/supply.api.test.ts', whose check moved here whole, so
- * each hit's file, field, value and reason stays as lean-code asserted it.
+ * The rows came with the check from the repository that first held it, so each hit's file,
+ * field, value and reason stays as asserted there.
  * The check of the Dependabot workflows runs against a fake GitHub as the compare's rows do, its
  * program's check command in temp git repositories with every request sent to a closed port, and
  * the fetch port of CI against a server on this machine.
@@ -39,7 +39,7 @@ const PNPM =
   'pnpm@12.9.0+sha512.8f64efa0b792986ca98ae568791bcd7722807e274c4f0c1d9853c62116495c584119db98762a2a5343b1684d361b9ae26fdd16d551666d7635346d3fae830ddd';
 // A package's sha512 stand-in of the length pnpm writes, as the check reads a hash by its form.
 const sri = (letter: string) => `sha512-${letter.repeat(86)}==`;
-// lean-code's templates/repo/pnpm-workspace.yaml as that repository holds it, with the
+// A templates/repo/pnpm-workspace.yaml as its repository holds it, with the
 // ignorePnpmfile it takes on in A2
 const TEMPLATE_WORKSPACE = `# pnpm reads its settings from this file, not from package.json. Every rule here is
 # also explained in SECURITY.md.
@@ -69,7 +69,7 @@ trustPolicy: no-downgrade
 # pnpm loads no .pnpmfile.cjs, whose code would run at every install.
 ignorePnpmfile: true
 `;
-// lean-code's templates/repo/package.json as that repository holds it
+// A templates/repo/package.json as its repository holds it
 const TEMPLATE_MANIFEST = JSON.stringify(
   {
     private: true,
@@ -92,9 +92,9 @@ ignorePnpmfile: true
 // a path in a node_modules folder, refused by its path alone
 const IN_MODULES =
   'a path in a node_modules folder, from which Node loads packages and which only the install may fill';
-// lean-code's own pnpm-workspace.yaml: its two workspace packages above the template's settings
+// A repository's own pnpm-workspace.yaml: two workspace packages above the template's settings
 const OWN_WORKSPACE = `packages:\n  - sandbox-manager\n  - permission-manager\n${SETTINGS}`;
-// lean-code's own pnpm-lock.yaml, cut: the document pnpm keeps for itself with packageManager set,
+// A repository's own pnpm-lock.yaml, cut: the document pnpm keeps for itself with packageManager set,
 // then the project's, with an npm: alias and peer suffixes nested two deep
 const OWN_LOCKFILE = `---
 lockfileVersion: '9.0'
@@ -310,10 +310,6 @@ const ADX_FORK = 'c'.repeat(40);
 const ADX_CODELOAD = 'https://codeload.github.com/honeyglass/adx/tar.gz/';
 const ADX_COMPARE = 'https://api.github.com/repos/honeyglass/adx/compare/main...';
 const SOMEONE_CODELOAD = 'https://codeload.github.com/someone/utils/tar.gz/';
-// main's head of honeyglass/actions, which lean-code's entry alone binds, to @honeyglass/actions
-const ACTIONS_HEAD = '4'.repeat(40);
-const ACTIONS_CODELOAD = 'https://codeload.github.com/honeyglass/actions/tar.gz/';
-const ACTIONS_COMPARE = 'https://api.github.com/repos/honeyglass/actions/compare/main...';
 // The reasons whose repository a row checks: the one the value is about, or every allowed one.
 const OFF_ADX_MAIN =
   "a commit GitHub's API does not place on the main branch of honeyglass/adx, such as a fork's, which GitHub serves under the repository's URL too";
@@ -345,7 +341,6 @@ const COMPARED: Record<string, string> = {
   [`${COMPARE}${AHEAD}`]: '{"status":"ahead","ahead_by":1,"behind_by":0}',
   [`${ADX_COMPARE}${ADX_HEAD}`]: '{"status":"identical","ahead_by":0,"behind_by":0}',
   [`${ADX_COMPARE}${ADX_FORK}`]: '{"status":"diverged","ahead_by":1,"behind_by":2}',
-  [`${ACTIONS_COMPARE}${ACTIONS_HEAD}`]: '{"status":"identical","ahead_by":0,"behind_by":0}',
 };
 // a wait that never ends, so every fetch answers before the deadline
 const idle = () => new Promise<void>(() => {});
@@ -592,7 +587,10 @@ const assertSubquadratic = async (
 };
 
 const passing: Omit<Row, 'hits'>[] = [
-  { what: "lean-code's own lockfile, both documents", files: { 'pnpm-lock.yaml': OWN_LOCKFILE } },
+  {
+    what: "a repository's own lockfile, both documents",
+    files: { 'pnpm-lock.yaml': OWN_LOCKFILE },
+  },
   { what: "blog's lockfile of ranges", files: { 'pnpm-lock.yaml': BLOG_LOCKFILE } },
   {
     what: "the template's pnpm-workspace.yaml in any repository",
@@ -606,7 +604,10 @@ const passing: Omit<Row, 'hits'>[] = [
     what: "templates/repo's own package.json, with the template's packageManager",
     files: { 'templates/repo/package.json': TEMPLATE_MANIFEST },
   },
-  { what: "lean-code's own pnpm-workspace.yaml", files: { 'pnpm-workspace.yaml': OWN_WORKSPACE } },
+  {
+    what: "a repository's own pnpm-workspace.yaml",
+    files: { 'pnpm-workspace.yaml': OWN_WORKSPACE },
+  },
   ...[
     '1.2.3',
     '^1.2.3',
@@ -756,7 +757,7 @@ const passing: Omit<Row, 'hits'>[] = [
 const refused: Row[] = [
   ...[
     { value: 'latest', reason: 'a dist-tag' },
-    { value: 'file:../msw/', reason: "mock.man's local fork" },
+    { value: 'file:../msw/', reason: 'a local fork' },
     { value: 'https://example.com/a-1.0.0.tgz', reason: 'a tarball URL' },
     { value: 'git+https://github.com/a/b.git', reason: 'a git source' },
     { value: 'github:a/b', reason: 'a GitHub shorthand' },
@@ -882,7 +883,7 @@ const refused: Row[] = [
     hits: [{ file: path, field: '', value: '' }],
   })),
   {
-    what: "mock.man's wait of 7 days",
+    what: 'a wait of 7 days',
     files: { 'pnpm-workspace.yaml': SETTINGS.replace('4320', '10080') },
     hits: [{ file: 'pnpm-workspace.yaml', field: 'minimumReleaseAge', value: '10080' }],
   },
@@ -1041,21 +1042,21 @@ const refused: Row[] = [
     hits: [{ field: 'packages."glob@10.5.0".resolution.tarball' }],
   },
   {
-    what: "mock.man's directory resolution of its local fork",
+    what: 'a directory resolution of a local fork',
     files: {
-      'pnpm-lock.yaml': `${BLOG_LOCKFILE}\n  '@mockman/msw-internals@file:../msw':\n    resolution: {directory: ../msw, type: directory}\n`,
+      'pnpm-lock.yaml': `${BLOG_LOCKFILE}\n  '@example/msw-internals@file:../msw':\n    resolution: {directory: ../msw, type: directory}\n`,
     },
     hits: [
       {
-        field: 'packages."@mockman/msw-internals@file:../msw".resolution.integrity',
+        field: 'packages."@example/msw-internals@file:../msw".resolution.integrity',
         value: 'missing',
       },
       {
-        field: 'packages."@mockman/msw-internals@file:../msw".resolution.directory',
+        field: 'packages."@example/msw-internals@file:../msw".resolution.directory',
         value: '"../msw"',
       },
       {
-        field: 'packages."@mockman/msw-internals@file:../msw".resolution.type',
+        field: 'packages."@example/msw-internals@file:../msw".resolution.type',
         value: '"directory"',
       },
     ],
@@ -2369,8 +2370,6 @@ describe("a URL's user info in a hit's value", () => {
 });
 
 // The reasons of a git source a repository's entry does not bind to the name it stands under.
-const UNBOUND_LEAN_CODE =
-  'a git source this repository may not use under this name; it may use @honeyglass/utils from github:honeyglass/utils and @honeyglass/actions from github:honeyglass/actions alone';
 const UNBOUND_ADX =
   'a git source this repository may not use under this name; it may use @honeyglass/utils from github:honeyglass/utils alone';
 const NO_SOURCE = 'a git source, of which this repository may use none';
@@ -2379,20 +2378,20 @@ const sourced = (name: string, source: string, sha: string, field = 'dependencie
   JSON.stringify({ [field]: { [name]: `github:${source}#${sha}` } });
 
 describe('the git sources a repository may use, each bound to its package name', () => {
-  test("passes lean-code's two git sources, each under its own name, asking GitHub of each", async () => {
+  test("passes oriko's two git sources, each under its own name, asking GitHub of each", async () => {
     const { asked, fetch } = recorded();
     const files = {
       'package.json': JSON.stringify({
         dependencies: {
           '@honeyglass/utils': `github:honeyglass/utils#${HEAD}`,
-          '@honeyglass/actions': `github:honeyglass/actions#${ACTIONS_HEAD}`,
+          '@honeyglass/adx': `github:honeyglass/adx#${ADX_HEAD}`,
         },
       }),
     };
-    assert.deepEqual(await hitsOf({ files, fetch, repository: 'honeyglass/lean-code' }), []);
+    assert.deepEqual(await hitsOf({ files, fetch, repository: PINNING }), []);
     assert.deepEqual(
       asked.map(({ url }) => url),
-      [`${COMPARE}${HEAD}`, `${ACTIONS_COMPARE}${ACTIONS_HEAD}`],
+      [`${COMPARE}${HEAD}`, `${ADX_COMPARE}${ADX_HEAD}`],
     );
   });
 
@@ -2509,16 +2508,10 @@ describe('the git sources a repository may use, each bound to its package name',
       hits: [{ field: 'dependencies.@honeyglass/adx', reason: UNBOUND_PINNING }],
     },
     {
-      what: 'actions under its own name in oriko, whose entry does not hold it',
+      what: "adx under utils' name in oriko, whose entry holds both",
       repository: PINNING,
-      files: { 'package.json': sourced('@honeyglass/actions', 'honeyglass/actions', ACTIONS_HEAD) },
-      hits: [{ field: 'dependencies.@honeyglass/actions', reason: UNBOUND_PINNING }],
-    },
-    {
-      what: "actions under utils' name in lean-code, whose entry holds both",
-      repository: 'honeyglass/lean-code',
-      files: { 'package.json': sourced('@honeyglass/utils', 'honeyglass/actions', ACTIONS_HEAD) },
-      hits: [{ field: 'dependencies.@honeyglass/utils', reason: UNBOUND_LEAN_CODE }],
+      files: { 'package.json': sourced('@honeyglass/utils', 'honeyglass/adx', ADX_HEAD) },
+      hits: [{ field: 'dependencies.@honeyglass/utils', reason: UNBOUND_PINNING }],
     },
     {
       what: 'adx under its own name in adx, whose entry holds utils alone',
@@ -2566,7 +2559,6 @@ describe('the git sources a repository may use, each bound to its package name',
 
 // the repositories each entry of the git sources may pin, as the person listed them
 const GIT_REPOSITORIES: Record<string, string[]> = {
-  'honeyglass/lean-code': ['honeyglass/utils', 'honeyglass/actions'],
   'honeyglass/oriko': ['honeyglass/utils', 'honeyglass/adx'],
   'honeyglass/adx': ['honeyglass/utils'],
   'honeyglass/actions': ['honeyglass/utils'],

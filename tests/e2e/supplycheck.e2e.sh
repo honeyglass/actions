@@ -30,7 +30,7 @@ leaves='a symlink that leaves the checkout'
 drift='the worktree, which pnpm reads, holds other bytes here than the index, as a .gitattributes conversion or a local change writes them'
 linked='a dependency file as a symlink, whose target the check does not read'
 npmrc_key='a .npmrc key, shown without its value, which may be a token; the template holds no .npmrc, so a setting belongs in pnpm-workspace.yaml and the .npmrc goes'
-# lean-code's template settings, as TEMPLATE in supply-check/core/template.ts holds them
+# The template's settings, as TEMPLATE in supply-check/core/template.ts holds them
 workspace='minimumReleaseAge: 4320
 allowBuilds: {}
 strictDepBuilds: true

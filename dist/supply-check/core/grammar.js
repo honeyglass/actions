@@ -74,13 +74,6 @@ export const PEER = new RegExp(`^${NAME}@${VERSION}`);
  */
 export const GIT_SOURCES = new Map([
     [
-        'honeyglass/lean-code',
-        new Map([
-            ['@honeyglass/utils', 'honeyglass/utils'],
-            ['@honeyglass/actions', 'honeyglass/actions'],
-        ]),
-    ],
-    [
         'honeyglass/oriko',
         new Map([
             ['@honeyglass/utils', 'honeyglass/utils'],

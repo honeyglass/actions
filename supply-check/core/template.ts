@@ -1,11 +1,11 @@
 /**
- * lean-code's template of pnpm settings, and the exceptions the person approved beside it.
+ * The template of pnpm settings, and the exceptions the person approved beside it.
  *
  * TEMPLATE: the settings every pnpm-workspace.yaml holds, and the packageManager.
  * EXCEPTIONS, widened: the approved exceptions by repository, and the settings they widen.
  * HARMLESS_ENTRIES: per map setting, the entry value that passes in every workspace outside
  * templates/repo.
- * isTemplateFile: whether a file lies in lean-code's templates/repo, which holds TEMPLATE exactly.
+ * isTemplateFile: whether a file lies in a templates/repo folder, which holds TEMPLATE exactly.
  *
  * The template lives here as code, with the check's own trust, so no file the check reads can
  * widen what it allows. Only the person widens EXCEPTIONS.
@@ -16,9 +16,9 @@ import { folded, folderOf } from './paths.ts';
 import { isList, isMap } from './values.ts';
 
 /**
- * lean-code's template: the settings every pnpm-workspace.yaml holds, and the packageManager.
+ * The template: the settings every pnpm-workspace.yaml holds, and the packageManager.
  *
- * lean-code's templates/repo/ holds the same for make-repo to copy, and the check refuses a commit
+ * A repository's templates/repo/ holds the same for a tool to copy, and the check refuses a commit
  * of it that differs in any key or value, so the two cannot part.
  */
 export const TEMPLATE: { settings: Readonly<Record<string, unknown>>; packageManager: string } = {
@@ -37,15 +37,13 @@ export const TEMPLATE: { settings: Readonly<Record<string, unknown>>; packageMan
 
 // The template's own files, which must hold the template exactly.
 const TEMPLATE_FOLDER = 'templates/repo';
-// The exceptions the person approved beside the template, by repository
-// (lean-code's 'plannings/plans/supply-chain/plan.md' section 7); each widens one of its settings.
+// The exceptions the person approved beside the template, by repository; each widens one of its
+// settings.
 export const EXCEPTIONS = new Map<string, Record<string, unknown>>([
   [
     'honeyglass/blog',
     { allowBuilds: { esbuild: true, sharp: true, workerd: true }, publicHoistPattern: ['cookie'] },
   ],
-  // its builds wait for the install that shows them
-  ['honeyglass/mock.man', {}],
 ]);
 
 /**

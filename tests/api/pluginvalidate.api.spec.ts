@@ -190,7 +190,7 @@ describe('a plugin whose warnings all name listed files', () => {
       ],
     ],
     [
-      'lean-code',
+      'context',
       [TYPES, 'CLAUDE.md'],
       [
         [
@@ -201,7 +201,7 @@ describe('a plugin whose warnings all name listed files', () => {
         [
           'hooks/hooks.json',
           'modules../register.ts',
-          'not type-checked: lean-code: ${root}/types/claude-code.d.ts is over 1048576 bytes and was not read',
+          'not type-checked: context: ${root}/types/claude-code.d.ts is over 1048576 bytes and was not read',
         ],
       ],
     ],
@@ -346,7 +346,7 @@ describe('a warning no entry allows', () => {
   });
 
   test('fails a context file warning whose section names another file', () => {
-    const root = plugin('lean-code', { 'package.json': ignoring('CLAUDE.md'), 'CLAUDE.md': '' });
+    const root = plugin('context', { 'package.json': ignoring('CLAUDE.md'), 'CLAUDE.md': '' });
     const section = { ...contextSection(root, 'CLAUDE.md'), file: join(root, 'README.md') };
     const answer = check(fakeClaude(passing([root, [section]])).file, [root]);
     assert.equal(answer.status, 1);
@@ -354,7 +354,7 @@ describe('a warning no entry allows', () => {
   });
 
   test('fails a context file the list does not name', () => {
-    const root = plugin('lean-code', { 'package.json': ignoring('CLAUDE.md'), 'CLAUDE.md': '' });
+    const root = plugin('context', { 'package.json': ignoring('CLAUDE.md'), 'CLAUDE.md': '' });
     const answer = check(
       fakeClaude(passing([root, [contextSection(root, 'CLAUDE.local.md')]])).file,
       [root],

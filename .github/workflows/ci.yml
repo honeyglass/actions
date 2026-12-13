@@ -1,4 +1,4 @@
-# Runs the same checks in every repository, so a commit made past lean-code's commit tool, such
+# Runs the same checks in every repository, so a commit made past the local commit tool, such
 # as one from a pull request, cannot bring in a file that fails the format, lint, typecheck or tests.
 name: ci
 

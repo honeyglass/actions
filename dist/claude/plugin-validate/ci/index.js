@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * The plugin validate check as a program, the package's bin claude-plugin-validate: CI runs it on
- * each plugin root, and lean-code's type refresh on its copy of the plugin.
+ * each plugin root, and a caller's type refresh on its copy of the plugin.
  *
  * `[--claude <bin>] [--timeout-ms <ms>] -- <plugin root>...` runs
  * `<bin> plugin validate <target> --strict --json` on each root's .claude-plugin/plugin.json,
@@ -30,11 +30,11 @@ import { findingLine, findingsOf, ignoreListOf, ReportSchema } from "../index.js
 const STEP = 'claude plugin validate';
 const USAGE = 'claude-plugin-validate [--claude <bin>] [--timeout-ms <ms>] -- <plugin root>...';
 // The options the program takes, each at most once, with their defaults; any other is refused.
-// 60 s is the limit lean-code's type refresh gives its own validate run.
+// 60 s is the limit a caller's type refresh gives its own validate run.
 const OPTIONS = { '--claude': 'claude', '--timeout-ms': '60000' };
 // The exit code of a refusal, apart from 1 for a failing finding, so a caller tells the two apart.
 const REFUSED = 2;
-// lean-code's report runs to 43 KB; a larger one than this fails the run, never the verdict.
+// The largest report seen runs to 43 KB; a larger one than this fails the run, never the verdict.
 const MAX_BUFFER = 64 * 1024 * 1024;
 const PLUGIN = '.claude-plugin/plugin.json';
 const MARKETPLACE = '.claude-plugin/marketplace.json';

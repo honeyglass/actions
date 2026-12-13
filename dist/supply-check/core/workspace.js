@@ -1,5 +1,5 @@
 /**
- * The check of a pnpm-workspace.yaml against lean-code's template and the approved exceptions.
+ * The check of a pnpm-workspace.yaml against the template and the approved exceptions.
  *
  * workspaceHits: the hits of a workspace's globs, catalogs and settings.
  *

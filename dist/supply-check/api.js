@@ -6,7 +6,7 @@
  * isInModules: whether a path in a node_modules folder refuses a file, whose blob then goes unread.
  * CONVERSIONS, conversionHits: the attributes that convert a file in the worktree, and their hits.
  * entriesOf, hitLine, shownPath: git's listing as entries, a hit as one line, a path as shown.
- * TEMPLATE, FETCH_MS: lean-code's template, and how long GitHub's answer may take.
+ * TEMPLATE, FETCH_MS: the template, and how long GitHub's answer may take.
  * isWorkflowFile, workflowHits: whether GitHub runs a file as a workflow, and the hits of each
  * job on a runner not on ALLOWED_RUNNERS and of the Dependabot workflows against
  * honeyglass/actions' workflow templates, which CI alone asks.
@@ -16,7 +16,7 @@
  * value passes only as a registry version or range, an npm: alias, workspace:, catalog:, a link: to
  * a folder the repository tracks, or a full commit of a git source the repository's entry in
  * GIT_SOURCES binds to the name it stands under, on the main branch of that source, one commit
- * per source, and a pnpm setting only as lean-code's template sets it, widened by the exceptions
+ * per source, and a pnpm setting only as the template sets it, widened by the exceptions
  * the person approved for the repository. Every other form fails, so one pnpm adds later is
  * refused.
  *

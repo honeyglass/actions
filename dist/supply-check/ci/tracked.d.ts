@@ -3,8 +3,8 @@ import type { Fetch, SupplyHit } from '../index.ts';
 /**
  * The hits of every tracked dependency file and symlink, read as the index holds it.
  *
- * Every tracked file counts as staged, so the check sees the whole tree that a commit outside
- * lean-code may have changed, and a root pnpm-workspace.yaml the index lacks counts as deleted.
+ * Every tracked file counts as staged, so the check sees the whole tree that a commit past the
+ * commit tool may have changed, and a root pnpm-workspace.yaml the index lacks counts as deleted.
  * The workflow files are judged by the repository the job runs in, as GitHub's runner names it,
  * never by `repository`, which a caller sets and which selects the exceptions. GitHub's refusal
  * of either check stands only where no hit does, so the hits come first.

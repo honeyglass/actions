@@ -11,7 +11,7 @@
  * NPMRC_KEY: a key of a .npmrc.
  * CONVERTED: an attribute by which git converts a supply file in the worktree.
  *
- * Each is the exact text a hit carries, which CI prints and lean-code's commit tool shows.
+ * Each is the exact text a hit carries, which CI prints and a commit tool shows.
  * One that names a repository names the one the value is about, or none where the value names
  * none; none names a caller's input, only the list's names.
  *

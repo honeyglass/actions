@@ -11,7 +11,7 @@
  * for a registry, in-repo or GitHub-hosted source, such as a directory or a git resolution by
  * repository and commit, fails here by name; './lockfile.ts' decides which tarball passes.
  * A manifest and pnpm-workspace.yaml are loose: their settings are checked key by key in
- * './manifest.ts' and './workspace.ts', against lean-code's template.
+ * './manifest.ts' and './workspace.ts', against the template.
  *
  * @example const parsed = LockfileSchema.safeParse(document);
  */

@@ -1,5 +1,5 @@
 /**
- * The check of a package.json against lean-code's template.
+ * The check of a package.json against the template.
  *
  * manifestHits: the hits of a package.json's dependency values, settings and packageManager.
  *

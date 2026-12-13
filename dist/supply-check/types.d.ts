@@ -42,10 +42,9 @@ export type Fetch = (url: string, init: {
 /**
  * What the check reads: the staged files, the deleted ones, the tree they land in, the repository.
  *
- * Only CI lends GitHub's API, since a fetch in lean-code's hooks process would be a second way to
- * the network beside the sandbox manager's planned proxy (lean-code's TODO.md #425). lean-code's
- * commit tool and make-repo pass formOnly instead, so a CI call that loses its fetch fails tsc
- * rather than skip the question.
+ * Only CI lends GitHub's API, since a fetch in a local hooks process would be a second way to
+ * the network beside its sandbox. A local commit tool passes formOnly instead, so a CI call that
+ * loses its fetch fails tsc rather than skip the question.
  */
 export type Supply = {
     staged: readonly Staged[];

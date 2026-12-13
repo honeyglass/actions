@@ -12,10 +12,10 @@ commit's tarball only where the value itself is one, on the first level of an im
 version or a snapshot key. A package's own peer range there passes only as registry ranges and
 dist-tags, an npm: alias to a registry range or such a commit, the name of an importer's, a
 snapshot's or a peer dependency only as an npm package name whose parts start with no dot, and
-a package's integrity only as a sha512. A pnpm setting passes only as lean-code's template sets
+a package's integrity only as a sha512. A pnpm setting passes only as the template sets
 it, widened by the exceptions the person approved for a repository; an `allowBuilds` entry
 `false`, which tells pnpm never to run that package's build script, passes in every repository
-outside lean-code's `templates/repo`, which holds the template exactly. Every
+outside a `templates/repo` folder, which holds the template exactly. Every
 `pnpm-workspace.yaml` holds each setting of the template, `ignorePnpmfile: true` among them. A
 pnpmfile, a `.npmrc` key, a dependency file tracked as a symlink and a tracked path in a
 `node_modules` folder never pass.
@@ -93,7 +93,7 @@ pins. How the action installs and runs the check stands in [SECURITY.md](../SECU
 ```
 
 The package names `@honeyglass/utils` as a dependency and as a peerDependency. A consumer whose
-`pnpm-workspace.yaml` sets `blockExoticSubdeps: true`, as lean-code's template does, names
+`pnpm-workspace.yaml` sets `blockExoticSubdeps: true`, as the template does, names
 `@honeyglass/utils` itself, at the commit this package's `peerDependencies` names; without it pnpm
 stops with `ERR_PNPM_EXOTIC_SUBDEP`, as a git source deep in the tree is not allowed.
 
