@@ -90,7 +90,9 @@ const rulesetAnswer = (method: string, url: string, body: unknown): Answer | und
 // sets them.
 const REPOSITORIES = /^GET \/orgs\/honeyglass\/code-security\/configurations\/\d+\/repositories\?/;
 
-const server = createServer((request, response) => {
+// The fake keeps an idle connection open: Node closes one seconds after its answer, and the bin
+// may send its next request on that connection before it sees the close.
+const server = createServer({ keepAliveTimeout: 0 }, (request, response) => {
   let text = '';
   request.on('data', (chunk: Buffer) => (text += chunk.toString()));
   request.on('end', () => {

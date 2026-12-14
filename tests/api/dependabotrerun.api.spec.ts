@@ -348,7 +348,9 @@ type Request = { key: string; authorization: string | undefined };
 const answers = new Map<string, Answer>();
 const requests: Request[] = [];
 
-const server = createServer((request, response) => {
+// The fake keeps an idle connection open: Node closes one seconds after its answer, and the bin
+// may send its next request on that connection before it sees the close.
+const server = createServer({ keepAliveTimeout: 0 }, (request, response) => {
   request.resume();
   request.on('end', () => {
     const key = `${request.method} ${request.url}`;

@@ -85,13 +85,15 @@ const requests: Request[] = [];
 const registryAnswers = new Map<string, Answer | Answer[]>();
 const registryRequests: Request[] = [];
 
-// A fake answers what `served` lists, else what `fallback` answers for the key, else 404.
+// A fake answers what `served` lists, else what `fallback` answers for the key, else 404. It keeps
+// an idle connection open: Node closes one seconds after its answer, and a bin busy for seconds
+// on a large text sends its next request on that connection before it sees the close.
 const fakeOf = (
   served: Map<string, Answer | Answer[]>,
   got: Request[],
   fallback: (key: string) => Answer | undefined = () => undefined,
 ) =>
-  createServer((request, response) => {
+  createServer({ keepAliveTimeout: 0 }, (request, response) => {
     let text = '';
     request.on('data', (chunk: Buffer) => (text += chunk.toString()));
     request.on('end', () => {
