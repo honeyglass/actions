@@ -4,6 +4,9 @@ Merges Dependabot's pull requests for you when CI is green and every package you
 `package.json` moves only a patch or minor version. A larger move of such a package, such as a
 major version, stays open until you merge it yourself.
 
+A patch or minor version promises to break nothing you use. A major version may, so you read
+what it changes before you merge it.
+
 ## An example
 
 Dependabot opens a pull request that moves `zod` from 4.6.4 to 4.6.5.
