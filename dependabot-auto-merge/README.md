@@ -7,6 +7,36 @@ major version, stays open until you merge it yourself.
 A patch or minor version promises to break nothing you use. A major version may, so you read
 what it changes before you merge it.
 
+## Requirements
+
+- a repository that installs with pnpm, so it has a `package.json` and a `pnpm-lock.yaml`
+- a CI job that runs the [supply check](../supply-check/README.md)
+- the organization's settings and its merge app, as
+  [organization's README](../organization/README.md) says
+- the token of an organization admin, for step 2 below
+
+## Install
+
+You set a repository up once, in four steps:
+
+1. **Merge app**: install the merge app on the repository and add the repository to its two
+   secrets ([Done by the person in the browser](../organization/README.md#done-by-the-person-in-the-browser)).
+2. **Required checks**: run `setup` once and name the CI jobs that must pass, the job that runs
+   the supply check among them ([The repository's settings](REFERENCE.md#the-repositorys-settings)).
+3. **Workflow files**: copy the templates for your repository's visibility, public or private,
+   into `.github/workflows/`, and replace every `<commit>` with one commit of honeyglass/actions
+   whose CI was green ([The workflow files](REFERENCE.md#the-workflow-files)).
+4. **Dependabot**: copy this repository's [`.github/dependabot.yml`](../.github/dependabot.yml)
+   and name your own folders in it. It proposes npm updates weekly after 3 days, updates of
+   actions monthly after 14 days, and no major version.
+
+To call the code from a tool instead, install `@honeyglass/actions` as
+[supply-check's README](../supply-check/README.md#as-a-package) says:
+
+```ts
+import { verdictOf, rulesetsOf, rerunsOf } from '@honeyglass/actions/dependabot-auto-merge';
+```
+
 ## An example
 
 Dependabot opens a pull request that moves `zod` from 4.6.4 to 4.6.5.
@@ -87,18 +117,6 @@ check's reads in [SECURITY.md](../SECURITY.md).
 4. **Merge**: a second job merges the pull request and deletes its branch. It merges exactly the
    commit the check judged.
 
-## As an action
-
-You set a repository up once, in three steps:
-
-1. **Merge app**: install the merge app on the repository and add the repository to its two
-   secrets ([Done by the person in the browser](../organization/README.md#done-by-the-person-in-the-browser)).
-2. **Required checks**: run `setup` once and name the CI jobs that must pass, the job that runs
-   the supply check among them ([The repository's settings](REFERENCE.md#the-repositorys-settings)).
-3. **Workflow files**: copy the templates for your repository's visibility, public or private,
-   into `.github/workflows/`, and replace every `<commit>` with one commit of honeyglass/actions
-   whose CI was green ([The workflow files](REFERENCE.md#the-workflow-files)).
-
 ## When something fails
 
 A run is one execution of a workflow on GitHub. You see it in the repository's "Actions" tab and
@@ -113,12 +131,3 @@ on the pull request.
 | `rerun-active` or the daily `find` failed    | Do what the message names: a `gh workflow enable`, or workflow files to copy or delete.                             |
 
 More cases: [When a run fails](REFERENCE.md#when-a-run-fails).
-
-## As a package
-
-Install `@honeyglass/actions` as [supply-check's README](../supply-check/README.md#as-a-package)
-says.
-
-```ts
-import { verdictOf, rulesetsOf, rerunsOf } from '@honeyglass/actions/dependabot-auto-merge';
-```
