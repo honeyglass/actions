@@ -1522,12 +1522,12 @@ describe('the workflow templates', () => {
     );
   });
 
-  test("are each linked from dependabot-auto-merge's README", () => {
-    const readme = readFileSync(join(ROOT, 'dependabot-auto-merge/README.md'), 'utf8');
+  test("are each linked from dependabot-auto-merge's reference", () => {
+    const reference = readFileSync(join(ROOT, 'dependabot-auto-merge/REFERENCE.md'), 'utf8');
     const unlinked = VISIBILITIES.flatMap(visibility =>
       namesIn(visibility)
         .map(name => `workflows/${visibility}/${name}`)
-        .filter(path => readme.includes(`](${path})`) === false),
+        .filter(path => reference.includes(`](${path})`) === false),
     );
     assert.deepEqual(unlinked, []);
   });

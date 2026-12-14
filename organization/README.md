@@ -287,7 +287,7 @@ An installation's page lists the repositories the app is installed on; only the 
 owners can open it.
 
 The merge app's are Dependabot secrets for the reason
-[dependabot-auto-merge](../dependabot-auto-merge/README.md#as-an-action) names; the baseline
+[dependabot-auto-merge](../dependabot-auto-merge/REFERENCE.md#the-workflow-files) names; the baseline
 update runs in an ordinary workflow, so its are Actions secrets.
 
 1. [Create the app](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app)

@@ -149,7 +149,7 @@ and its README lists them with the steps only the person does in the browser.
   write only this repository's contents and pull requests, after the checks passed, and is
   revoked when the job ends.
   The steps, the rule and what waits stand in
-  [dependabot-auto-merge/README.md](dependabot-auto-merge/README.md).
+  [dependabot-auto-merge/REFERENCE.md](dependabot-auto-merge/REFERENCE.md).
 - **A repository's Dependabot workflows are honeyglass/actions' workflow templates.** The supply
   check finds every workflow file in `.github/workflows/` under the name of a workflow template,
   in any letter case, and every one whose YAML names an action of
