@@ -116,6 +116,9 @@ More cases: [When a run fails](REFERENCE.md#when-a-run-fails).
 
 ## As a package
 
+Install `@honeyglass/actions` as [supply-check's README](../supply-check/README.md#as-a-package)
+says.
+
 ```ts
 import { verdictOf, rulesetsOf, rerunsOf } from '@honeyglass/actions/dependabot-auto-merge';
 ```
