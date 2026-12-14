@@ -1,9 +1,14 @@
 # TODO
 
 Open work on honeyglass/actions, the GitHub Actions of the honeyglass repositories.
-<!-- last item number: 12 -->
+<!-- last item number: 13 -->
 
 ## Next
+
+## Dependabot auto-merge
+
+- [ ] #13 Find out whether Dependabot can open a group's pull request anew without the one update that holds it back: when a single package of a weekly group waits for the person, the whole pull request waits; the person's idea: Dependabot builds the pull request again without that package, so the rest merges by itself; to find out first: what the comment `@dependabot ignore <dependency>` does to a grouped pull request, whether Dependabot takes that comment from a GitHub App, and which right the job that comments would hold (added 2026-12-14)
+      'dependabot-auto-merge/REFERENCE.md'
 
 ## Supply check
 
