@@ -56,7 +56,8 @@ and its README lists them; its REFERENCE.md holds the steps only the person does
   `dependabot-auto-merge.yml` gets (below). The supply check gets the job's read-only token
   alone, and only in `check` mode, to ask GitHub's API about a pinned commit, the repository's
   visibility, and honeyglass/actions' workflow templates at the commit its Dependabot workflows
-  pin. The plugin-validate action gets no token.
+  pin. The step of the plugin-validate action that runs the check gets no token. In both actions,
+  `actions/setup-node` keeps its default and gets the job's token, to download Node.
 - **The requests to GitHub follow no redirect.** No request of the programs
   dependabot-auto-merge, organization and supply-check to GitHub's API follows a redirect: each
   sends its token to GitHub's API alone and takes only the answer of the address it asked, as the
