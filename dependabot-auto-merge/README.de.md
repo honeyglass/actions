@@ -11,7 +11,7 @@ darf das, deshalb liest du, was sie ändert, bevor du sie mergst.
 
 - ein Repository, das mit pnpm installiert, also eine `package.json` und eine `pnpm-lock.yaml`
   hat
-- ein CI-Job, der den [Supply-Check](../supply-check/README.md) ausführt
+- ein CI-Job, der den [Supply-Check](../supply-check/README.de.md) ausführt
 - die Einstellungen der Organisation und ihre Merge-App, wie es das
   [README von organization](../organization/README.de.md) sagt
 - das Token eines Organisations-Admins, für Schritt 2 unten
@@ -35,7 +35,7 @@ Du richtest ein Repository einmal ein, in vier Schritten:
    3 Tagen vor, Updates von Actions monatlich nach 14 Tagen, und keine Major-Version.
 
 Um den Code stattdessen aus einem Werkzeug aufzurufen, installiere `@honeyglass/actions` so, wie
-es das [README von supply-check](../supply-check/README.md#as-a-package) sagt:
+es das [README von supply-check](../supply-check/REFERENCE.de.md#als-paket) sagt:
 
 ```ts
 import { verdictOf, rulesetsOf, rerunsOf } from '@honeyglass/actions/dependabot-auto-merge';

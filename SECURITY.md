@@ -184,7 +184,7 @@ and its README lists them; its REFERENCE.md holds the steps only the person does
   alone; only the person adds a runner to it. A macOS runner minute costs about ten times a Linux
   one, and one runner image keeps CI the same in every repository; macOS runs stay on the
   developer's machine. The forms a job's runner may take stand in
-  [supply-check/README.md](supply-check/README.md).
+  [supply-check/REFERENCE.md](supply-check/REFERENCE.md#the-runners).
 - **A failed run of a Dependabot pull request runs again once, after three days.**
   `dependabot-rerun.yml` is scheduled once a day and can be started by hand, and runs two jobs,
   neither with a secret. In a public repository such as this one, GitHub disables a scheduled

@@ -75,7 +75,7 @@ token. How it installs and runs stands in [SECURITY.md](../../SECURITY.md), as f
 
 ## As a package
 
-Install `@honeyglass/actions` as [supply-check's README](../../supply-check/README.md#as-a-package)
+Install `@honeyglass/actions` as [supply-check's README](../../supply-check/REFERENCE.md#as-a-package)
 says. `@honeyglass/actions/claude/plugin-validate` exports the check's functions, listed in
 [`index.ts`](index.ts). The bin `claude-plugin-validate` runs the check as a process:
 

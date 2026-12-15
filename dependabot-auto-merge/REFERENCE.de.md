@@ -210,7 +210,7 @@ Drei Sicherungen halten diese Dateien so, wie sie sind:
 - **Secrets**: Ein Workflow, den Dependabot startet, sieht nur Dependabot-Secrets. Deshalb sind
   Client-Id und Schlüssel der Merge-App, `DEPENDABOT_AUTO_MERGE_CLIENT_ID` und
   `DEPENDABOT_AUTO_MERGE_PRIVATE_KEY`, Dependabot-Secrets der Organisation.
-- **Supply-Check**: Der [Supply-Check](../supply-check/README.md) lehnt jeden anderen Text unter
+- **Supply-Check**: Der [Supply-Check](../supply-check/README.de.md) lehnt jeden anderen Text unter
   diesen Dateinamen ab, und jede andere Datei, die eine dieser Actions nennt.
 - **Workflow**: Das Programm oder Skript jeder Action läuft nur aus ihrer Workflow-Vorlage, in
   dem Repository, in dem der Job läuft. Es liest den Namen des Workflows aus
