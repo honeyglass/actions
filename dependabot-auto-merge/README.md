@@ -1,4 +1,4 @@
-# dependabot-auto-merge
+# Dependabot-auto-merge
 
 Merges Dependabot's pull requests for you when CI is green and every package you name in
 `package.json` moves only a patch or minor version. A larger move of such a package, such as a
@@ -20,7 +20,7 @@ what it changes before you merge it.
 You set a repository up once, in four steps:
 
 1. **Merge app**: install the merge app on the repository and add the repository to its two
-   secrets ([Done by the person in the browser](../organization/README.md#done-by-the-person-in-the-browser)).
+   secrets ([Done by you in the browser](../organization/REFERENCE.md#done-by-you-in-the-browser)).
 2. **Required checks**: run `setup` once and name the CI jobs that must pass, the job that runs
    the supply check among them ([The repository's settings](REFERENCE.md#the-repositorys-settings)).
 3. **Workflow files**: copy the templates for your repository's visibility, public or private,

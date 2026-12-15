@@ -1,4 +1,4 @@
-# dependabot-auto-merge: reference
+# Dependabot-auto-merge: reference
 
 The details behind the [README](README.md). Read the README first. Each section here answers
 one question and can be read alone.
@@ -161,7 +161,7 @@ Two jobs share the work, so the code that reads packages never holds the right t
 Beside an organization admin, who bypasses both rulesets, only the merge app, a GitHub App of its
 own, can merge, and only through a pull request. The organization's ruleset
 `main: only the person` lets no one else but an organization admin change the default branch
-([The rulesets](../organization/README.md#the-rulesets)). The repository's ruleset
+([The rulesets](../organization/REFERENCE.md#the-rulesets)). The repository's ruleset
 `main: required checks` names no app as a bypass, so the merge app waits for CI too.
 
 > [!WARNING]

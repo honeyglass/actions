@@ -11,7 +11,7 @@ GitHub Actions, Dependabot alerts and security updates for new repositories, and
 with push protection for public repositories. The program
 `organization` of
 [honeyglass/actions](https://github.com/honeyglass/actions/tree/main/organization) writes them,
-and its README lists them with the steps only the person does in the browser.
+and its README lists them; its REFERENCE.md holds the steps only the person does in the browser.
 
 - **Every dependency is pinned.** `package.json` names each package at an exact version,
   and a package from GitHub at a full 40-character commit sha. No range, no tag and no

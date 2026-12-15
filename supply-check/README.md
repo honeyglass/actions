@@ -1,4 +1,4 @@
-# supply-check
+# Supply-check
 
 The supply check keeps local links and unsafe pnpm settings out of a repository. It is an
 allow-list: a dependency value passes only as a registry version or range, an npm: alias,

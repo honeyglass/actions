@@ -1,4 +1,4 @@
-# dependabot-auto-merge
+# Dependabot-auto-merge
 
 Mergt Dependabots Pull Requests für dich, wenn CI grün ist und jedes Paket, das du in
 `package.json` nennst, nur eine Patch- oder Minor-Version weitergeht. Ein größerer Schritt eines
@@ -13,7 +13,7 @@ darf das, deshalb liest du, was sie ändert, bevor du sie mergst.
   hat
 - ein CI-Job, der den [Supply-Check](../supply-check/README.md) ausführt
 - die Einstellungen der Organisation und ihre Merge-App, wie es das
-  [README von organization](../organization/README.md) sagt
+  [README von organization](../organization/README.de.md) sagt
 - das Token eines Organisations-Admins, für Schritt 2 unten
 
 ## Installation
@@ -22,7 +22,7 @@ Du richtest ein Repository einmal ein, in vier Schritten:
 
 1. **Merge-App**: Installiere die Merge-App auf dem Repository und füge das Repository ihren zwei
    Secrets hinzu
-   ([Done by the person in the browser](../organization/README.md#done-by-the-person-in-the-browser)).
+   ([Von dir im Browser erledigt](../organization/REFERENCE.de.md#von-dir-im-browser-erledigt)).
 2. **Pflicht-Checks**: Führe `setup` einmal aus und nenne die CI-Jobs, die grün sein müssen,
    darunter den Job, der den Supply-Check ausführt
    ([Die Einstellungen des Repositorys](REFERENCE.de.md#die-einstellungen-des-repositorys)).

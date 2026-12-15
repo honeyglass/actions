@@ -1,4 +1,4 @@
-# claude/plugin-validate
+# Claude/plugin-validate
 
 The check runs `claude plugin validate <target> --strict --json` on each plugin root and fails on
 every error and on every warning, except a warning about a file the plugin lists as ignored. That

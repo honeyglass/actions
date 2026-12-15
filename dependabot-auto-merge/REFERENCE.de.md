@@ -1,4 +1,4 @@
-# dependabot-auto-merge: Referenz
+# Dependabot-auto-merge: Referenz
 
 Die Details hinter dem [README](README.de.md). Lies zuerst das README. Jeder Abschnitt hier
 beantwortet eine Frage und lässt sich allein lesen.
@@ -167,7 +167,7 @@ Zwei Jobs teilen sich die Arbeit, damit der Code, der Pakete liest, nie das Rech
 Neben einem Organisations-Admin, der beide Rulesets umgeht, kann nur die Merge-App mergen, eine
 eigene GitHub App, und nur über einen Pull Request. Das Ruleset `main: only the person` der
 Organisation lässt außer einem Organisations-Admin niemanden den Default-Branch ändern
-([The rulesets](../organization/README.md#the-rulesets)). Das Ruleset `main: required checks` des
+([Die Rulesets](../organization/REFERENCE.de.md#die-rulesets)). Das Ruleset `main: required checks` des
 Repositorys nennt keine App als Ausnahme, also wartet auch die Merge-App auf CI.
 
 > [!WARNING]
