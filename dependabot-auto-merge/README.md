@@ -96,8 +96,7 @@ output names it.
 The check judges every version the lockfile gains, also those of the packages your packages
 depend on. A package that only comes along with another may make a larger move or be new, by the
 six cases in the reference. A pull request that Dependabot did not open, or that changes other
-files, always waits for you. All rules stand in the [reference](REFERENCE.md), the bounds of the
-check's reads in [SECURITY.md](../SECURITY.md).
+files, always waits for you. All rules stand in the [reference](REFERENCE.md).
 
 ## The flow
 

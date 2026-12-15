@@ -93,7 +93,9 @@ of any other shape, always fails. The shapes stand in [`core/shapes.ts`](core/sh
 - **No token**: the step that runs the check gets no token. `actions/setup-node` keeps its default
   and gets the job's token, to download Node.
 
-How the action installs and runs stands in [SECURITY.md](../../SECURITY.md), as for supply-check.
+How the action installs and runs stands in
+[SECURITY-REFERENCE.md](../../SECURITY-REFERENCE.md#the-actions-supply-check-and-plugin-validate), as for
+supply-check.
 
 ## As a package
 

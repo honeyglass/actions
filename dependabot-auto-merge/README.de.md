@@ -103,8 +103,7 @@ Der Check beurteilt jede Version, die neu ins Lockfile kommt, auch die der Paket
 deine Pakete abhängen. Ein Paket, das nur mit einem anderen mitkommt, darf einen größeren Schritt
 machen oder neu sein, nach den sechs Fällen in der Referenz. Ein Pull Request, den nicht
 Dependabot geöffnet hat oder der andere Dateien ändert, wartet immer auf dich. Alle Regeln stehen
-in der [Referenz](REFERENCE.de.md), die Grenzen dessen, was der Check liest, in
-[SECURITY.md](../SECURITY.md).
+in der [Referenz](REFERENCE.de.md).
 
 ## Der Ablauf
 

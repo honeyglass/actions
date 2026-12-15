@@ -30,7 +30,7 @@ ganze Organisation. Sie gelten so für jedes Repository, auch für ein neues.
 
 „The person“ in den Namen ist ein Admin der Organisation: du. Die Merge-App ist die GitHub App, mit
 der [dependabot-auto-merge](../dependabot-auto-merge/README.de.md) mergt. Warum niemand sonst einen
-Default-Branch oder einen Tag ändert, steht in [SECURITY.md](../SECURITY.md).
+Default-Branch oder einen Tag ändert, steht in [SECURITY-REFERENCE.de.md](../SECURITY-REFERENCE.de.md#rulesets).
 
 Das dritte Ruleset hält alle außer Dependabot von dessen Branches fern, denn dependabot-auto-merge
 mergt nur einen Pull Request, dessen einziger Commit von Dependabot ist. Um einen Pull Request von

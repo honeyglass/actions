@@ -173,7 +173,8 @@ Symlink schlägt fehl, wenn er ins Leere oder auf einen Pfad außerhalb des Chec
 - **Das Token**: `check` bekommt das Token des Jobs. Gib dem Job `contents: read`. Ohne Token
   erlaubt GitHub 60 Anfragen pro Stunde.
 
-Wie die Action den Check installiert und ausführt, steht in [SECURITY.md](../SECURITY.md).
+Wie die Action den Check installiert und ausführt, steht in
+[SECURITY-REFERENCE.de.md](../SECURITY-REFERENCE.de.md#die-actions-supply-check-und-plugin-validate).
 
 ## Als Paket
 

@@ -165,7 +165,8 @@ included. A symlink fails when it points to nothing, or to a path outside the ch
 - **The token**: `check` gets the job's token. Give the job `contents: read`. Without a token,
   GitHub allows 60 requests an hour.
 
-How the action installs and runs the check stands in [SECURITY.md](../SECURITY.md).
+How the action installs and runs the check stands in
+[SECURITY-REFERENCE.md](../SECURITY-REFERENCE.md#the-actions-supply-check-and-plugin-validate).
 
 ## As a package
 

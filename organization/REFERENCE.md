@@ -30,7 +30,7 @@ cover every repository, a new one included.
 
 "The person" in the names is an organization admin: you. The merge app is the GitHub App
 [dependabot-auto-merge](../dependabot-auto-merge/README.md) merges with. Why no one else changes a default branch or a tag stands in
-[SECURITY.md](../SECURITY.md).
+[SECURITY-REFERENCE.md](../SECURITY-REFERENCE.md#rulesets).
 
 The third ruleset keeps everyone but Dependabot off its branches, as dependabot-auto-merge merges
 only a pull request whose one commit is Dependabot's. To change a Dependabot pull request, comment

@@ -45,7 +45,9 @@ after the pull request and judges every version it gains.
 A package new to the lockfile, and each new version of a package it holds, is also judged by what
 registry.npmjs.org serves: its maintainers, its publisher, its provenance and its age. The check
 reads the registry without a token. It does not verify the signature of a provenance statement.
-Why each fact is asked stands in [SECURITY.md](../SECURITY.md).
+A version whose publisher published none of the held versions waits, as code of a party the
+lockfile never trusted. One whose provenance names another source waits too, as a stolen account
+token publishes without provenance or with provenance from another repository.
 
 `npm_config_registry` may name registry.npmjs.org or a server on 127.0.0.1 alone. Any other value
 fails the check when it reads the registry.
@@ -133,8 +135,10 @@ changed files are all `action.yml` or `action.yaml` files outside `.github/workf
   the release immutable, and it has been public for 14 days.
 
 A fact GitHub answers with a 404 makes the update wait. Any other answer the check cannot read
-fails the check. Why each fact is asked, and the bounds of the reads, stand in
-[SECURITY.md](../SECURITY.md).
+fails the check. A composite or Docker action can load code its commit id does not fix, so only a
+JavaScript action passes. Only an immutable release's tag cannot move, so only its publish time
+dates the commit. The 14 days give a bad release time to be found, as an action bundles its
+packages where the lockfile rule does not see them.
 
 > [!WARNING]
 > An update of an action in a workflow file never merges by itself: the merge app holds no
@@ -207,7 +211,7 @@ Three guards keep these files as they are:
   these file names, and any other file that names one of these actions.
 - **Workflow**: each action's program or script runs only from its workflow template, in the
   repository the job runs in. It reads the workflow's name from `github.workflow_ref` and refuses
-  any other before any request of its own ([SECURITY.md](../SECURITY.md)). In `merge` the app's
+  any other before any request of its own ([SECURITY-REFERENCE.md](../SECURITY-REFERENCE.md#the-dependabot-workflow-files)). In `merge` the app's
   token is made before the script refuses. It stays inside the action and is revoked when the job
   ends.
 
@@ -259,7 +263,7 @@ and the OIDC subject claim customization. `actions: write` is the right GitHub r
 to answer under `permissions: {}`.
 
 The rule stands in [`core/reruns.ts`](core/reruns.ts), its guards in
-[SECURITY.md](../SECURITY.md).
+[SECURITY-REFERENCE.md](../SECURITY-REFERENCE.md#re-runs).
 
 > [!WARNING]
 > The rerun workflow knows the auto-merge run by its file name,
@@ -294,8 +298,9 @@ GITHUB_TOKEN=$(gh auth token) node dist/dependabot-auto-merge/ci/index.js \
 ```
 
 It creates the ruleset `main: required checks`, or replaces the one of that name. Name each check
-as GitHub names the job, with its matrix values. Each check binds to the GitHub Actions app. When
-`setup` refuses to write stands in [SECURITY.md](../SECURITY.md).
+as GitHub names the job, with its matrix values. Each check binds to the GitHub Actions app. `setup`
+writes nothing when GitHub's list of rulesets may be cut at a full page or names
+`main: required checks` twice, and it stops when GitHub holds the ruleset otherwise than sent.
 
 > [!WARNING]
 > The ruleset requires only the checks you named. A job added to `ci.yml` later, or a new matrix

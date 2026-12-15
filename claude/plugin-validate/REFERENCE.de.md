@@ -100,8 +100,9 @@ Beide Formen stammen aus Claude Code 2.1.336. Eine Warnung, die validate gekürz
 - **Kein Token**: Der Schritt, der den Check ausführt, bekommt kein Token. `actions/setup-node`
   behält seinen Standard und bekommt das Token des Jobs, um Node herunterzuladen.
 
-Wie die Action installiert und läuft, steht in [SECURITY.md](../../SECURITY.md), wie bei
-supply-check.
+Wie die Action installiert und läuft, steht in
+[SECURITY-REFERENCE.de.md](../../SECURITY-REFERENCE.de.md#die-actions-supply-check-und-plugin-validate), wie
+bei supply-check.
 
 ## Als Paket
 
