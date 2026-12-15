@@ -1,7 +1,7 @@
 # TODO
 
 Open work on honeyglass/actions, the GitHub Actions of the honeyglass repositories.
-<!-- last item number: 13 -->
+<!-- last item number: 14 -->
 
 ## Next
 
@@ -9,6 +9,8 @@ Open work on honeyglass/actions, the GitHub Actions of the honeyglass repositori
 
 - [ ] #13 Find out whether Dependabot can open a group's pull request anew without the one update that holds it back: when a single package of a weekly group waits for the person, the whole pull request waits; the person's idea: Dependabot builds the pull request again without that package, so the rest merges by itself; to find out first: what the comment `@dependabot ignore <dependency>` does to a grouped pull request, whether Dependabot takes that comment from a GitHub App, and which right the job that comments would hold (added 2026-12-14)
       'dependabot-auto-merge/REFERENCE.md'
+- [ ] #14 Let the merge action check `github.workflow_ref` before it makes the app token: today `actions/create-github-app-token` makes the token first, and `merge.sh` refuses a workflow other than `dependabot-auto-merge.yml` only after that, so a refused workflow still holds the token until the job ends; no new risk, as a workflow that can run the action already holds the key it passes in; found by the fact check of the SECURITY drafts (2026-12-15) (added 2026-12-15)
+      'dependabot-auto-merge/merge/action.yml'
 
 ## Supply check
 
