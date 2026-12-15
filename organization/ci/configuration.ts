@@ -1,7 +1,7 @@
 /**
  * The organization's two code security configurations: Dependabot alerts and security updates for
- * every new private and internal repository, and with secret scanning and push protection for every
- * public repository, new or existing.
+ * every new private and internal repository, and with secret scanning, push protection and private
+ * vulnerability reporting for every public repository, new or existing.
  *
  * setUpConfiguration: the configurations, their defaults and the public one's attachment written,
  * one line each, or a refusal.
@@ -72,7 +72,6 @@ const OTHER_SECRET_PROTECTION_FEATURES = {
 const UNDECIDED = {
   dependency_graph_autosubmit_action: NOT_SET,
   dependabot_reachability: NOT_SET,
-  private_vulnerability_reporting: NOT_SET,
 };
 
 /**
@@ -100,6 +99,9 @@ const CONFIGURATION = {
   secret_scanning: 'disabled',
   secret_scanning_push_protection: 'disabled',
   ...OTHER_SECRET_PROTECTION_FEATURES,
+  // GitHub offers private vulnerability reporting in a public repository alone, so this
+  // configuration leaves it as each repository has it.
+  private_vulnerability_reporting: NOT_SET,
   ...UNDECIDED,
   // A new repository's owner can switch off no feature the configuration enables and switch on none
   // it disables: "repository owners cannot change the enablement status of features that are
@@ -108,17 +110,20 @@ const CONFIGURATION = {
 };
 
 /**
- * The configuration for public repositories, with secret scanning and its push protection
- * enabled: free in a public repository by GitHub's docs ("Public repository without GitHub Secret
- * Protection": secret scanning and push protection available), and "Secret Protection, a paid
- * feature for private and internal repositories". GitHub takes secret scanning only with Secret
- * Protection enabled, so the body names the two product fields, Code Security disabled and Secret
- * Protection enabled, and no advanced_security.
+ * The configuration for public repositories, with secret scanning, its push protection and private
+ * vulnerability reporting enabled. Private vulnerability reporting lets anyone report a
+ * vulnerability to the repository's admins in private, as a draft security advisory, so it is not
+ * public before its fix. Secret scanning and push protection are free in a public repository by
+ * GitHub's docs ("Public repository without GitHub Secret Protection": secret scanning and push
+ * protection available), and "Secret Protection, a paid feature for private and internal
+ * repositories". GitHub takes secret scanning only with Secret Protection enabled, so the body
+ * names the two product fields, Code Security disabled and Secret Protection enabled, and no
+ * advanced_security.
  */
 const PUBLIC_CONFIGURATION = {
   name: PUBLIC_NAME,
   description:
-    'Dependabot alerts and security updates, secret scanning and push protection for every public repository; Code Security and the other features of Secret Protection disabled; every other feature as GitHub sets it.',
+    'Dependabot alerts and security updates, secret scanning, push protection and private vulnerability reporting for every public repository; Code Security and the other features of Secret Protection disabled; every other feature as GitHub sets it.',
   ...DEPENDABOT,
   code_security: 'disabled',
   secret_protection: 'enabled',
@@ -126,6 +131,7 @@ const PUBLIC_CONFIGURATION = {
   secret_scanning: 'enabled',
   secret_scanning_push_protection: 'enabled',
   ...OTHER_SECRET_PROTECTION_FEATURES,
+  private_vulnerability_reporting: 'enabled',
   ...UNDECIDED,
   enforcement: 'enforced',
 };
@@ -145,8 +151,8 @@ const REQUIRED: ReadonlySet<string> = new Set<keyof typeof CONFIGURATION>([
   'enforcement',
 ]);
 
-// The public configuration's measure: Dependabot's three, and secret scanning with its push
-// protection.
+// The public configuration's measure: Dependabot's three, secret scanning with its push protection,
+// and private vulnerability reporting.
 const PUBLIC_REQUIRED: ReadonlySet<string> = new Set<keyof typeof PUBLIC_CONFIGURATION>([
   'name',
   'dependency_graph',
@@ -154,6 +160,7 @@ const PUBLIC_REQUIRED: ReadonlySet<string> = new Set<keyof typeof PUBLIC_CONFIGU
   'dependabot_security_updates',
   'secret_scanning',
   'secret_scanning_push_protection',
+  'private_vulnerability_reporting',
   'enforcement',
 ]);
 

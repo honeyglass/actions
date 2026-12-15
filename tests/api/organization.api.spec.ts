@@ -225,7 +225,7 @@ const { dependabot_reachability: _reachability, ...SENT } = CONFIGURATION;
 const PUBLIC_CONFIGURATION = {
   name: PUBLIC_NAME,
   description:
-    'Dependabot alerts and security updates, secret scanning and push protection for every public repository; Code Security and the other features of Secret Protection disabled; every other feature as GitHub sets it.',
+    'Dependabot alerts and security updates, secret scanning, push protection and private vulnerability reporting for every public repository; Code Security and the other features of Secret Protection disabled; every other feature as GitHub sets it.',
   dependency_graph: 'enabled',
   dependabot_alerts: 'enabled',
   dependabot_security_updates: 'enabled',
@@ -245,7 +245,7 @@ const PUBLIC_CONFIGURATION = {
   secret_scanning_extended_metadata: 'disabled',
   dependency_graph_autosubmit_action: 'not_set',
   dependabot_reachability: 'not_set',
-  private_vulnerability_reporting: 'not_set',
+  private_vulnerability_reporting: 'enabled',
   enforcement: 'enforced',
 };
 
@@ -1688,6 +1688,11 @@ describe('setup', () => {
       'no secret scanning',
       listedPublic(PUBLIC_CREATED, { secret_scanning: undefined }),
       'secret_scanning',
+    ],
+    [
+      'private vulnerability reporting not set',
+      listedPublic(PUBLIC_CREATED, { private_vulnerability_reporting: 'not_set' }),
+      'private_vulnerability_reporting',
     ],
   ];
   for (const [name, held, field] of publicOtherwise) {

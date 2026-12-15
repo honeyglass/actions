@@ -15,6 +15,7 @@ Datei enthält die Einzelheiten und die Grenzen jeder Regel.
 - [Re-runs](#re-runs)
 - [Alerts und Security-Updates](#alerts-und-security-updates)
 - [Secret Scanning](#secret-scanning)
+- [Meldungen von Schwachstellen](#meldungen-von-schwachstellen)
 - [Runner](#runner)
 - [Pull Requests, die einen Workflow ändern](#pull-requests-die-einen-workflow-ändern)
 
@@ -369,6 +370,21 @@ Zwischen zwei Läufen von `setup` kann ein Repository die falsche Konfiguration 
 - ein Repository, das öffentlich wurde, hat Secret Scanning bis zum nächsten Lauf aus
 - ein Repository, das nicht mehr öffentlich ist, behält die öffentliche Konfiguration bis zum
   nächsten Lauf, und GitHub berechnet dort Secret Protection
+
+## Meldungen von Schwachstellen
+
+Private Vulnerability Reporting lässt jeden eine Schwachstelle privat melden, als Entwurf eines
+Security Advisorys des Repositorys. GitHub bietet es nur in öffentlichen Repositorys an.
+
+| Repository         | Private Vulnerability Reporting                                                  |
+| :----------------- | :------------------------------------------------------------------------------- |
+| öffentlich         | an, durch die Konfiguration `public: dependabot and secret scanning`             |
+| privat oder intern | von GitHub nicht angeboten; eine Schwachstelle geht an einen Organisations-Admin |
+
+Die Konfiguration ist erzwungen, also kann der Besitzer eines Repositorys sie nicht ausschalten.
+Eine Meldung bleibt privat, bis die Admins des Repositorys das Advisory veröffentlichen, meist mit
+dem Fix. Ein Repository, das öffentlich wurde, bekommt die Einstellung beim nächsten Lauf von
+`setup`.
 
 ## Runner
 

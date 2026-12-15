@@ -102,9 +102,9 @@ repository:
 
 The features that are off need a paid license of
 [GitHub Advanced Security](https://docs.github.com/en/billing/concepts/product-billing/github-advanced-security)
-in a private or internal repository. Both configurations leave three features as each repository
+in a private or internal repository. The configuration leaves three features as each repository
 has them: automatic dependency submission, reachability analysis and private vulnerability
-reporting.
+reporting, which GitHub offers in public repositories alone.
 
 So from its first push, GitHub reports a known vulnerability in a dependency of a new repository,
 and Dependabot opens a pull request with the fixed version.
@@ -135,8 +135,11 @@ Dependabot features of the first, for every public repository. Code scanning and
 as GitHub's [docs](https://docs.github.com/en/billing/concepts/product-billing/github-advanced-security)
 do not name them free for public repositories.
 
-The configuration is enforced: a repository's owner cannot switch secret scanning or push
-protection off.
+It also turns on private vulnerability reporting, so anyone can report a vulnerability to you in
+private, as a draft security advisory.
+
+The configuration is enforced: a repository's owner cannot switch secret scanning, push
+protection or private vulnerability reporting off.
 
 | Repository                   | Gets the configuration                                 |
 | :--------------------------- | :----------------------------------------------------- |

@@ -15,6 +15,7 @@ This file holds the details and the limits of each rule.
 - [Re-runs](#re-runs)
 - [Alerts and security updates](#alerts-and-security-updates)
 - [Secret scanning](#secret-scanning)
+- [Vulnerability reports](#vulnerability-reports)
 - [Runners](#runners)
 - [Pull requests that change a workflow](#pull-requests-that-change-a-workflow)
 
@@ -345,6 +346,20 @@ Between two runs of `setup` a repository can hold the wrong configuration:
 - a repository made public keeps secret scanning off until the next run
 - a repository that is no longer public keeps the public configuration until the next run, and
   GitHub bills Secret Protection there
+
+## Vulnerability reports
+
+Private vulnerability reporting lets anyone report a vulnerability in private, as a draft security
+advisory of the repository. GitHub offers it in public repositories alone.
+
+| Repository          | Private vulnerability reporting                                      |
+| :------------------ | :------------------------------------------------------------------- |
+| public              | on, by the configuration `public: dependabot and secret scanning`    |
+| private or internal | not offered by GitHub; a vulnerability goes to an organization admin |
+
+The configuration is enforced, so a repository's owner cannot switch it off. A report stays
+private until the repository's admins publish the advisory, usually with the fix. A repository
+made public gets the setting at the next run of `setup`.
 
 ## Runners
 

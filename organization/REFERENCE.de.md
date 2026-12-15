@@ -108,8 +108,9 @@ oder internen Repository:
 > Die Funktionen, die aus sind, brauchen in einem privaten oder internen Repository eine bezahlte
 > Lizenz von [GitHub Advanced Security](https://docs.github.com/en/billing/concepts/product-billing/github-advanced-security).
 
-Beide Konfigurationen lassen drei Funktionen, wie jedes Repository sie hat: Automatic Dependency
-Submission, Reachability Analysis und Private Vulnerability Reporting.
+Die Konfiguration lässt drei Funktionen, wie jedes Repository sie hat: Automatic Dependency
+Submission, Reachability Analysis und Private Vulnerability Reporting, das GitHub nur in
+öffentlichen Repositorys anbietet.
 
 So meldet GitHub ab dem ersten Push eine bekannte Schwachstelle in einer Abhängigkeit eines neuen
 Repositorys, und Dependabot öffnet einen Pull Request mit der behobenen Version.
@@ -143,8 +144,11 @@ für jedes öffentliche Repository. Code Scanning und die anderen bezahlten Funk
 da GitHubs [Doku](https://docs.github.com/en/billing/concepts/product-billing/github-advanced-security)
 sie für öffentliche Repositorys nicht kostenlos nennt.
 
-Die Konfiguration ist erzwungen: Wer ein Repository besitzt, kann Secret Scanning und Push
-Protection nicht ausschalten.
+Sie schaltet außerdem Private Vulnerability Reporting ein, sodass jeder dir eine Schwachstelle
+privat melden kann, als Entwurf eines Security Advisorys.
+
+Die Konfiguration ist erzwungen: Wer ein Repository besitzt, kann Secret Scanning, Push
+Protection und Private Vulnerability Reporting nicht ausschalten.
 
 | Repository                              | Bekommt die Konfiguration                                    |
 | :-------------------------------------- | :----------------------------------------------------------- |

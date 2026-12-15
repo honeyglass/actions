@@ -92,6 +92,7 @@ blockiert einen Push, der eines enthält.
 | Gilt für                               | jedes private oder interne Repository, das angelegt wird, nachdem sie der Default wurde | jedes Repository, das bei einem Lauf öffentlich ist, und jedes neue öffentliche |
 | Dependabot-Alerts und Security Updates | enabled                                                                                 | enabled                                                                         |
 | Secret Scanning, Push Protection       | disabled                                                                                | enabled                                                                         |
+| Private Vulnerability Reporting        | wie jedes Repository es hat                                                             | enabled                                                                         |
 | Der Owner eines Repositorys ändert das | nein: enforced                                                                          | nein: enforced                                                                  |
 
 Ein privates oder internes Repository, das es vorher schon gab, behält seine eigenen Einstellungen,

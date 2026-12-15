@@ -9,6 +9,12 @@ is the key a job gets to read or write the repository. Six documented attacks on
 between 2024 and 2026 followed this one pattern. Every rule below says what it protects against;
 [SECURITY-REFERENCE.md](SECURITY-REFERENCE.md) holds the details and the limits of each one.
 
+## Report a vulnerability
+
+Do not open an issue for a vulnerability. Report it in private: in this repository's Security tab,
+choose Report a vulnerability. Only you and the people who maintain the repository see the report
+until the fix is published.
+
 ## An example
 
 Someone gains write access to the repository of an action this repository uses and moves its tag
@@ -72,6 +78,7 @@ Dependabot is GitHub's bot that opens pull requests to update packages and actio
 | A Dependabot pull request merges by itself only when its check lets it through                                                                            | an unseen merge of a package from a new publisher or source, or of an action off the list or younger than 14 days | dependabot-auto-merge |
 | A known vulnerability in a package gets a pull request at once                                                                                            | a fix that waits for the weekly update                                                                            | organization          |
 | Public repositories scan for secrets and refuse a push that brings one                                                                                    | a token that leaks into the history                                                                               | organization          |
+| Public repositories take private reports of a vulnerability                                                                                               | a vulnerability that becomes public before its fix                                                                | organization          |
 
 ## What these rules do not cover
 

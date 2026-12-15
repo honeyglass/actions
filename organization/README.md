@@ -89,6 +89,7 @@ holds one.
 | Holds for                              | each private or internal repository created after it became the default | every repository that is public at a run, and each new public one |
 | Dependabot alerts and security updates | enabled                                                                 | enabled                                                           |
 | Secret scanning, push protection       | disabled                                                                | enabled                                                           |
+| Private vulnerability reporting        | as each repository has it                                               | enabled                                                           |
 | A repository's owner changes these     | no: enforced                                                            | no: enforced                                                      |
 
 A private or internal repository that existed before keeps its own settings, unless it still holds
