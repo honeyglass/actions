@@ -6,6 +6,12 @@ eines Angreifers ersetzt wird. Das vierte prüft ein Claude-Code-Plugin auf Fehl
 
 Diese Seite sagt, wofür jedes da ist; die Details stehen im eigenen README jedes Werkzeugs.
 
+## Sicherheit
+
+Die Regeln, denen jedes Repository von honeyglass gegen Supply-Chain-Angriffe folgt, und wie du
+eine Schwachstelle meldest: [SECURITY.de.md](SECURITY.de.md). Die Details und Grenzen jeder Regel
+stehen in [SECURITY-REFERENCE.de.md](SECURITY-REFERENCE.de.md).
+
 ## Die vier Werkzeuge
 
 | Werkzeug                                                      | Wofür es da ist                                                                                                                                                               |

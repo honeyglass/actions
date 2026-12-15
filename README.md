@@ -6,6 +6,12 @@ fourth checks a Claude Code plugin for errors.
 
 This page says what each one is for; the details stand in each tool's own README.
 
+## Security
+
+The rules every repository of honeyglass follows against supply chain attacks, and how to report
+a vulnerability: [SECURITY.md](SECURITY.md). The details and limits of each rule stand in
+[SECURITY-REFERENCE.md](SECURITY-REFERENCE.md).
+
 ## The four tools
 
 | Tool                                                       | What it is for                                                                                                                                             |
