@@ -43,7 +43,7 @@ rerun_active__main() {
     return 2
   fi
   if [[ "${PRIVATE:-}" == true ]]; then
-    printf "dependabot auto-merge: %s is private, and a private repository runs no rerun-active job, as GitHub turns its scheduled workflows off for inactivity in a public repository alone; delete .github/workflows/dependabot-rerun-active.yml, as dependabot-auto-merge's README says; no workflow was read\n" \
+    printf "dependabot auto-merge: %s is private, and a private repository runs no rerun-active job, as GitHub turns its scheduled workflows off for inactivity in a public repository alone; delete .github/workflows/dependabot-rerun-active.yml, as dependabot-auto-merge's REFERENCE.md says; no workflow was read\n" \
       "$REPOSITORY" >&2
     return 1
   fi
@@ -51,7 +51,7 @@ rerun_active__main() {
     printf 'dependabot auto-merge: PRIVATE has the wrong form; no workflow was read\n' >&2
     return 2
   fi
-  # The file name, as dependabot-auto-merge's README has each repository name the workflow.
+  # The file name, as dependabot-auto-merge's REFERENCE.md has each repository name the workflow.
   local workflow='dependabot-rerun.yml' state='' errors='' error='' status=0
   local enable="gh workflow enable $workflow -R $REPOSITORY"
   errors="$(mktemp)"
@@ -60,7 +60,7 @@ rerun_active__main() {
   error="$(<"$errors")"
   rm -f -- "$errors"
   if ((status != 0)); then
-    printf "dependabot auto-merge: GitHub refused to show the workflow %s (gh's answer below), so failed runs of Dependabot pull requests may not be re-run; on a 403 or a 5xx re-run this job; on a 404 add .github/workflows/%s as dependabot-auto-merge's README shows and turn it on with: %s, then re-run this job\n" \
+    printf "dependabot auto-merge: GitHub refused to show the workflow %s (gh's answer below), so failed runs of Dependabot pull requests may not be re-run; on a 403 or a 5xx re-run this job; on a 404 add .github/workflows/%s as dependabot-auto-merge's REFERENCE.md shows and turn it on with: %s, then re-run this job\n" \
       "$workflow" "$workflow" "$enable" >&2
     [[ -z "$state" ]] || printf '%s\n' "$state" >&2
     [[ -z "$error" ]] || printf '%s\n' "$error" >&2

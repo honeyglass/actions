@@ -227,7 +227,7 @@ const workflowRefRefusal = (action, repository, env) => {
         kind: 'fix',
         step: STEP,
         reason: `${named} runs the action dependabot-auto-merge/${action}, which only .github/workflows/${file} of ${repository} may run`,
-        next: `run dependabot-auto-merge/${action} from .github/workflows/${file} alone, the workflow template of dependabot-auto-merge's README`,
+        next: `run dependabot-auto-merge/${action} from .github/workflows/${file} alone, the workflow template of dependabot-auto-merge's REFERENCE.md`,
     };
 };
 const jobRefusal = () => ({

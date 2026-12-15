@@ -187,7 +187,7 @@ const rightsRefusal = (visibility: Visibility, refusal: Refusal): Refusal => {
   if (visibility === 'public') return refusal;
   return {
     ...refusal,
-    next: `${refusal.next}; if a right is missing, give the find job permissions: actions: read and pull-requests: read, which a private repository needs, as dependabot-auto-merge's README shows`,
+    next: `${refusal.next}; if a right is missing, give the find job permissions: actions: read and pull-requests: read, which a private repository needs, as dependabot-auto-merge's REFERENCE.md shows`,
   };
 };
 

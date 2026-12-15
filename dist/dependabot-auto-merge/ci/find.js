@@ -155,7 +155,7 @@ const rightsRefusal = (visibility, refusal) => {
         return refusal;
     return {
         ...refusal,
-        next: `${refusal.next}; if a right is missing, give the find job permissions: actions: read and pull-requests: read, which a private repository needs, as dependabot-auto-merge's README shows`,
+        next: `${refusal.next}; if a right is missing, give the find job permissions: actions: read and pull-requests: read, which a private repository needs, as dependabot-auto-merge's REFERENCE.md shows`,
     };
 };
 // The person's to fix: GitHub's records of the Dependabot workflows do not fit the visibility.
