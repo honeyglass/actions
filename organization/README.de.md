@@ -87,7 +87,7 @@ Eine Code Security Configuration ist ein benannter Satz von GitHubs Sicherheitsf
 Scanning findet Schlüssel und Tokens, die in ein Repository gepusht wurden; Push Protection
 blockiert einen Push, der eines enthält.
 
-|                                        | `dependabot: alerts and security updates`                                               | `public: dependabot and secret scanning`                                        |
+| Konfiguration                          | `dependabot: alerts and security updates`                                               | `public: dependabot and secret scanning`                                        |
 | :------------------------------------- | :-------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------ |
 | Gilt für                               | jedes private oder interne Repository, das angelegt wird, nachdem sie der Default wurde | jedes Repository, das bei einem Lauf öffentlich ist, und jedes neue öffentliche |
 | Dependabot-Alerts und Security Updates | enabled                                                                                 | enabled                                                                         |

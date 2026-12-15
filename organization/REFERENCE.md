@@ -155,7 +155,7 @@ Push protection acts only on new pushes. It changes nothing that was pushed befo
 Each configuration fits one visibility. GitHub bills secret scanning in a private or internal
 repository, so a repository that leaves the public side has to leave the public configuration too.
 
-|                    | Made private or internal                           | Made public                               |
+| When               | Made private or internal                           | Made public                               |
 | :----------------- | :------------------------------------------------- | :---------------------------------------- |
 | Until the next run | keeps the public configuration, secret scanning on | keeps the first, secret scanning off      |
 | At the next run    | `setup` attaches the first configuration           | `setup` attaches the public configuration |
@@ -222,7 +222,7 @@ or a configuration, it reads it back from GitHub and stops when GitHub holds som
 | Step        | What `setup` writes                                                                                      | It also stops when                                                                   |
 | :---------- | :------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------- |
 | 1 Protect   | the rulesets `main: only the person` and `tags: only the person`                                         | two rulesets carry a name it writes                                                  |
-| 2 Restrict  | the three settings of GitHub Actions                                                                     |                                                                                      |
+| 2 Restrict  | the three settings of GitHub Actions                                                                     | no further case                                                                      |
 | 3 Configure | both configurations, and each as the default for new repositories of its visibility                      | two configurations carry one of its names, or GitHub's or an enterprise's carries it |
 | 4 Attach    | the first configuration to repositories no longer public, then the public one to every public repository | a public repository is not enforced when the wait ends                               |
 | 5 Reserve   | the ruleset `dependabot: only Dependabot`                                                                | as in step 1                                                                         |

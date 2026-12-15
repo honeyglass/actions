@@ -53,7 +53,7 @@ pull request waits for you.
 Dependabot proposes updates on a schedule, and for npm packages also at once when a vulnerability
 is known. All are judged by the same rules.
 
-|                    | npm, scheduled       | Actions, scheduled   | npm, security update                         |
+| Update             | npm, scheduled       | Actions, scheduled   | npm, security update                         |
 | ------------------ | -------------------- | -------------------- | -------------------------------------------- |
 | When               | once a week          | once a month         | at once, when GitHub reports a vulnerability |
 | Which versions     | patch and minor only | patch and minor only | the first that fixes it, a major too         |

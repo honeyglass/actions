@@ -57,7 +57,7 @@ und der Pull Request wartet auf dich.
 Dependabot schlägt Updates nach Plan vor, und für npm-Pakete auch sofort, wenn eine Schwachstelle
 bekannt ist. Alle werden nach denselben Regeln beurteilt.
 
-|                    | npm, nach Plan      | Actions, nach Plan  | npm, Sicherheitsupdate                                 |
+| Update             | npm, nach Plan      | Actions, nach Plan  | npm, Sicherheitsupdate                                 |
 | ------------------ | ------------------- | ------------------- | ------------------------------------------------------ |
 | Wann               | einmal pro Woche    | einmal im Monat     | sofort, wenn GitHub eine Schwachstelle meldet          |
 | Welche Versionen   | nur Patch und Minor | nur Patch und Minor | die erste, die sie behebt, auch eine Major             |

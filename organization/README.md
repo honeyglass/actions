@@ -84,7 +84,7 @@ message when it stops, that says so, and exit 2.
 A code security configuration is a named set of GitHub's security features. Secret scanning finds keys and tokens pushed to a repository; push protection blocks a push that
 holds one.
 
-|                                        | `dependabot: alerts and security updates`                               | `public: dependabot and secret scanning`                          |
+| Configuration                          | `dependabot: alerts and security updates`                               | `public: dependabot and secret scanning`                          |
 | :------------------------------------- | :---------------------------------------------------------------------- | :---------------------------------------------------------------- |
 | Holds for                              | each private or internal repository created after it became the default | every repository that is public at a run, and each new public one |
 | Dependabot alerts and security updates | enabled                                                                 | enabled                                                           |

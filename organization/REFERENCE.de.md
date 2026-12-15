@@ -165,7 +165,7 @@ Jede Konfiguration passt zu einer Sichtbarkeit. GitHub berechnet Secret Scanning
 oder internen Repository, also muss ein Repository, das nicht mehr öffentlich ist, auch die
 öffentliche Konfiguration verlassen.
 
-|                       | Privat oder intern gemacht                               | Öffentlich gemacht                             |
+| Wann                  | Privat oder intern gemacht                               | Öffentlich gemacht                             |
 | :-------------------- | :------------------------------------------------------- | :--------------------------------------------- |
 | Bis zum nächsten Lauf | behält die öffentliche Konfiguration, Secret Scanning an | behält die erste, Secret Scanning aus          |
 | Beim nächsten Lauf    | `setup` hängt die erste Konfiguration an                 | `setup` hängt die öffentliche Konfiguration an |
@@ -235,7 +235,7 @@ bricht ab, wenn GitHub etwas anderes hält.
 | Schritt         | Was `setup` schreibt                                                                                                         | Es bricht außerdem ab, wenn                                                                      |
 | :-------------- | :--------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------- |
 | 1 Schützen      | die Rulesets `main: only the person` und `tags: only the person`                                                             | zwei Rulesets einen Namen tragen, den es schreibt                                                |
-| 2 Beschränken   | die drei Einstellungen von GitHub Actions                                                                                    |                                                                                                  |
+| 2 Beschränken   | die drei Einstellungen von GitHub Actions                                                                                    | kein weiterer Fall                                                                               |
 | 3 Konfigurieren | beide Konfigurationen, und jede als Default für neue Repositorys ihrer Sichtbarkeit                                          | zwei Konfigurationen einen seiner Namen tragen, oder GitHubs oder die eines Enterprise ihn trägt |
 | 4 Anhängen      | die erste Konfiguration an Repositorys, die nicht mehr öffentlich sind, dann die öffentliche an jedes öffentliche Repository | ein öffentliches Repository am Ende der Wartezeit nicht erzwungen ist                            |
 | 5 Reservieren   | das Ruleset `dependabot: only Dependabot`                                                                                    | wie in Schritt 1                                                                                 |
