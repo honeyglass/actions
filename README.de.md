@@ -8,12 +8,12 @@ Diese Seite sagt, wofür jedes da ist; die Details stehen im eigenen README jede
 
 ## Die vier Werkzeuge
 
-| Werkzeug                                                   | Wofür es da ist                                                                                                                                                               |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [supply-check](supply-check/README.de.md)                  | Prüft ein Repository in CI, bevor es seine Abhängigkeiten installiert, und hält lokale Links und unsichere pnpm-Einstellungen heraus.                                         |
-| [dependabot-auto-merge](dependabot-auto-merge/README.md)   | Mergt die Pull Requests von Dependabot (GitHubs Bot, der Updates vorschlägt), wenn CI grün ist und die Pakete, die du nennst, nur eine Patch- oder Minor-Version weitergehen. |
-| [organization](organization/README.de.md)                  | Schreibt die Einstellungen einer Organisation auf GitHub, etwa wer einen Default-Branch oder einen Tag ändern darf.                                                           |
-| [claude/plugin-validate](claude/plugin-validate/README.md) | Führt in CI `claude plugin validate` auf einem Claude-Code-Plugin aus und schlägt bei dessen Fehlern fehl und bei den Warnungen, die das Plugin nicht als ignoriert listet.   |
+| Werkzeug                                                      | Wofür es da ist                                                                                                                                                               |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [supply-check](supply-check/README.de.md)                     | Prüft ein Repository in CI, bevor es seine Abhängigkeiten installiert, und hält lokale Links und unsichere pnpm-Einstellungen heraus.                                         |
+| [dependabot-auto-merge](dependabot-auto-merge/README.md)      | Mergt die Pull Requests von Dependabot (GitHubs Bot, der Updates vorschlägt), wenn CI grün ist und die Pakete, die du nennst, nur eine Patch- oder Minor-Version weitergehen. |
+| [organization](organization/README.de.md)                     | Schreibt die Einstellungen einer Organisation auf GitHub, etwa wer einen Default-Branch oder einen Tag ändern darf.                                                           |
+| [claude/plugin-validate](claude/plugin-validate/README.de.md) | Führt in CI `claude plugin validate` auf einem Claude-Code-Plugin aus und schlägt bei dessen Fehlern fehl und bei den Warnungen, die das Plugin nicht als ignoriert listet.   |
 
 Das README jedes Werkzeugs sagt, wie du es installierst und nutzt: als GitHub Action, also als
 Step, den ein Workflow in CI ausführt, als Programm, das du selbst ausführst, oder als Paket.

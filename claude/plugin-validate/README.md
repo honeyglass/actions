@@ -1,66 +1,19 @@
 # Claude/plugin-validate
 
-The check runs `claude plugin validate <target> --strict --json` on each plugin root and fails on
-every error and on every warning, except a warning about a file the plugin lists as ignored. That
-is validate's `--strict`, minus the listed files. validate's exit must agree with the parts of the
-report the check reads: an exit 1 whose manifest and files hold neither an error nor a warning, or
-an exit 0 whose parts hold one, is refused, as validate and the check then judged different parts.
+The check runs `claude plugin validate --strict` on each of your Claude Code plugins in CI and
+fails on every error and every warning. A plugin may list files whose warnings the check ignores,
+for a warning of a known shape about that file, such as the one Claude Code causes with its own
+types file.
 
-On each root it validates `.claude-plugin/plugin.json`, which covers the plugin manifest and every
-file of the plugin, and `.claude-plugin/marketplace.json` where the root holds one, which covers
-the marketplace manifest alone.
+## Requirements
 
-## Why
+- **Claude Code in the job**: a step before the check installs Claude Code, so `claude` is on
+  `PATH`.
+- **A plugin root**: each folder you check holds `.claude-plugin/plugin.json`.
 
-`claude plugin validate` type-checks a plugin's TypeScript, but reads no plugin file over 1048576
-bytes (1 MiB). Claude Code writes its own API types into a plugin as `types/claude-code.d.ts`, and
-in 2.1.336 that file is 1,050,109 bytes. validate then skips it and warns `not type-checked: … is
-over 1048576 bytes and was not read`, so `--strict`, which validate's help recommends for CI, fails
-on Claude Code's own file. The warning's `code` is null, so the report offers no stable way to
-accept this one warning. The ignore list below lets a plugin accept it for the file it names, and
-every other warning still fails. Once Claude Code fixes the limit, the check stays and only the
-entry `types/claude-code.d.ts` can go:
-[anthropics/claude-code#114001](https://github.com/anthropics/claude-code/issues/114001).
+## Install
 
-## The ignore list
-
-A plugin lists the files whose warnings the check ignores in its `package.json`, relative to the
-plugin root:
-
-```json
-{
-  "claude-plugin-validate": { "ignore": ["types/claude-code.d.ts"] }
-}
-```
-
-The list is an allow-list with the empty default: without the key nothing is ignored. Only the
-person adds an entry. An entry is a plain relative path: no leading `/`, no `.` or `..` segment,
-no empty segment. The file it names must exist and resolve inside the plugin root, through every
-symlink on its way, and so must `package.json` itself. A list that breaks one of these rules fails
-the check and ignores nothing.
-
-A warning is ignored only when its `code` is null and its text has one of the exact shapes listed
-in [`core/shapes.ts`](core/shapes.ts), which name one file, and that file is the plugin root joined
-with an entry. A warning validate cut (`… [+N chars]`), or one of any other shape, always fails.
-Two shapes are known, both from Claude Code 2.1.336:
-
-| Warning path | Message                                                                 | The file it names                                           |
-| :----------- | :---------------------------------------------------------------------- | :---------------------------------------------------------- |
-| `modules.…`  | `not type-checked: <folder>: <file> is over <N> bytes and was not read` | `<file>`, absolute                                          |
-| `root`       | `<name> at the plugin root is not loaded as project context. <advice>`  | `<name>` at the root, when validate reports it as that file |
-
-## As an action
-
-Run it after the step that installs Claude Code, which puts `claude` on PATH. Pin the action to a
-full commit sha:
-
-```yaml
-- uses: honeyglass/actions/claude/plugin-validate@<40-character commit sha>
-```
-
-| Input     | Default | Meaning                                                  |
-| :-------- | :------ | :------------------------------------------------------- |
-| `targets` | `.`     | the plugin roots, one per line, relative to the checkout |
+Add the check after the step that installs Claude Code. Pin the action to a full commit sha:
 
 ```yaml
 - uses: honeyglass/actions/claude/plugin-validate@<40-character commit sha>
@@ -70,30 +23,50 @@ full commit sha:
       plugins/todo
 ```
 
-The action sets up Node 24, installs its own dependencies frozen in its own folder, and gets no
-token. How it installs and runs stands in [SECURITY.md](../../SECURITY.md), as for supply-check.
+| Input     | Default | What it is                                               |
+| :-------- | :------ | :------------------------------------------------------- |
+| `targets` | `.`     | the plugin roots, one per line, relative to the checkout |
 
-## As a package
+To run the check outside a workflow, install it as a package
+([As a package](REFERENCE.md#as-a-package)).
 
-Install `@honeyglass/actions` as [supply-check's README](../../supply-check/REFERENCE.md#as-a-package)
-says. `@honeyglass/actions/claude/plugin-validate` exports the check's functions, listed in
-[`index.ts`](index.ts). The bin `claude-plugin-validate` runs the check as a process:
+## An example
 
-```sh
-node_modules/.bin/claude-plugin-validate -- <plugin root>...
-node_modules/.bin/claude-plugin-validate --claude <claude binary> --timeout-ms <ms> -- <plugin root>...
+Your plugin holds `types/claude-code.d.ts`, the API types Claude Code writes into a plugin. In
+Claude Code 2.1.336 that file is larger than validate reads, so validate warns about it. The limit is
+reported to Claude Code as [anthropics/claude-code#114001](https://github.com/anthropics/claude-code/issues/114001); once it is fixed, the entry
+below can go.
+
+1. Without an ignore list, the check prints the warning and fails the step.
+2. With this entry in the plugin's `package.json`, the check prints the warning as ignored, names
+   the entry, and passes:
+
+```json
+{ "claude-plugin-validate": { "ignore": ["types/claude-code.d.ts"] } }
 ```
 
-Each validate run may take 60000 ms unless `--timeout-ms` names another limit.
-It prints one line per finding on stdout: each error, each failing warning, each ignored warning
-with the entry that allowed it, and each problem of an ignore list.
+Every other warning still fails ([The ignore list](REFERENCE.md#the-ignore-list)).
 
-| Exit | Meaning                                                                                                                                                                           |
-| :--- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | every warning was ignored, and no error                                                                                                                                           |
-| 1    | an error, a warning no entry allows, or an ignore list the check refuses                                                                                                          |
-| 2    | a refusal on stderr: other arguments, a validate that did not run, ran past its limit or exited other than 0 or 1, or a report the check cannot read or whose exit it contradicts |
+## What the check checks
 
-> [!WARNING]
-> Exit 1 without a line is no answer: Node failed before the program ran, such as on a missing
-> module. A caller treats it as a refusal, never as a pass.
+| What                                            | Protects against                                                                                              | Passes only when                                                                                            |
+| :---------------------------------------------- | :------------------------------------------------------------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------- |
+| errors of validate                              | a broken plugin manifest or plugin file                                                                       | never: every error fails                                                                                    |
+| warnings of validate                            | a plugin that loads with a problem nobody looked at                                                           | the warning names a file on the ignore list, in a [known shape](REFERENCE.md#which-warnings-can-be-ignored) |
+| the [ignore list](REFERENCE.md#the-ignore-list) | a list that hides warnings about files outside the plugin                                                     | each entry is a plain relative path that exists inside the plugin                                           |
+| validate itself                                 | a validate that crashed, hung, or whose exit says something else than the parts of its report the check reads | it exits 0 or 1 in time, and the manifest and file parts of its report agree with that exit                 |
+| `marketplace.json`                              | a broken marketplace manifest, where the root holds one                                                       | it has no error, and no warning the ignore list does not allow                                              |
+
+## When something fails
+
+Each finding is one line: the file validate checked, the kind, where, and the message.
+
+| You see                           | Do this                                                                                                                                                                          |
+| :-------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `error at …`                      | Fix the plugin as the message says.                                                                                                                                              |
+| `warning at …`                    | Fix the plugin. For a warning of a known shape you accept on purpose, such as Claude Code's own types file, ask the person to add the file to the ignore list.                   |
+| `ignored warning at …`            | Nothing: the ignore list allows it.                                                                                                                                              |
+| a line about the ignore list      | Fix what the line names: an entry is a plain relative path that exists inside the plugin, the key has the form `{ "ignore": [...] }`, and `package.json` lies inside the plugin. |
+| a line that starts with `Refused` | Do what its `Next:` line says.                                                                                                                                                   |
+
+"The person" is whoever keeps the ignore lists: only they add an entry.
