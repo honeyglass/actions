@@ -13,9 +13,10 @@ Regel.
 
 ## Eine Schwachstelle melden
 
-Öffne für eine Schwachstelle kein Issue. Melde sie privat: im Tab „Security“ dieses Repositorys
-über „Report a vulnerability“. Nur du und die Personen, die das Repository betreuen, sehen die
-Meldung, bis der Fix veröffentlicht ist.
+Öffne für eine Schwachstelle kein Issue. Melde sie privat, über
+[das Formular dieses Repositorys](https://github.com/honeyglass/actions/security/advisories/new).
+Nur du und die Personen, die das Repository betreuen, sehen die Meldung, bis der Fix
+veröffentlicht ist.
 
 ## Ein Beispiel
 

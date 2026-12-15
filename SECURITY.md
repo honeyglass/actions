@@ -11,9 +11,9 @@ between 2024 and 2026 followed this one pattern. Every rule below says what it p
 
 ## Report a vulnerability
 
-Do not open an issue for a vulnerability. Report it in private: in this repository's Security tab,
-choose Report a vulnerability. Only you and the people who maintain the repository see the report
-until the fix is published.
+Do not open an issue for a vulnerability. Report it in private, through
+[the form of this repository](https://github.com/honeyglass/actions/security/advisories/new).
+Only you and the people who maintain the repository see the report until the fix is published.
 
 ## An example
 
