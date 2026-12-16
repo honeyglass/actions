@@ -80,16 +80,14 @@ Dependabot is GitHub's bot that opens pull requests to update packages and actio
 | Public repositories scan for secrets and refuse a push that brings one                                                                                    | a token that leaks into the history                                                                               | organization          |
 | Public repositories take private reports of a vulnerability                                                                                               | a vulnerability that becomes public before its fix                                                                | organization          |
 
-## What these rules do not cover
+## What you check yourself
 
-| Limit                                                                                            | What you do                                                                                  |
-| :----------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------- |
-| A pull request runs its own version of every workflow file                                       | read every change under `.github/workflows/` before you merge                                |
-| A pull request that removes the supply check step from `ci.yml` still passes CI                  | the same: read the change; the required check passes without the step                        |
-| The organization's commit id rule does not cover a reusable workflow                             | call none: the supply check fails every job that calls one, so write the steps into the file |
-| Any workflow file that a Dependabot event starts can read the merge app's key                    | read every workflow file a pull request adds or changes                                      |
-| Private repositories have no secret scanning                                                     | keep secrets out of every commit, private or public                                          |
-| GitHub turns off the daily re-run workflow after 60 days without activity in a public repository | when the check `dependabot-rerun-active` fails, run the `gh workflow enable` it names        |
+| What you do                                                                                                 | Why                                                                                                                                                                                                                                                                |
+| :---------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Read every change under `.github/workflows/`, and every workflow file a pull request adds, before you merge | a pull request runs its own version of every workflow file: one that removes the supply check step from `ci.yml` still passes CI, as the required check passes without the step, and any workflow file that a Dependabot event starts can read the merge app's key |
+| Call no reusable workflow; write its steps into the file                                                    | the organization's commit id rule does not cover a reusable workflow, and the supply check fails every job that calls one                                                                                                                                          |
+| Keep secrets out of every commit, private or public                                                         | private repositories have no secret scanning                                                                                                                                                                                                                       |
+| When the check `dependabot-rerun-active` fails, run the `gh workflow enable` it names                       | GitHub turns off the daily re-run workflow after 60 days without activity in a public repository                                                                                                                                                                   |
 
 ## When you write a workflow
 
