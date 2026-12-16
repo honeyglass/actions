@@ -330,7 +330,8 @@ Stands in: `organization/ci/configuration.ts`; the steps in
 ## Secret scanning
 
 Secret scanning reports a credential found anywhere in a repository's history. Push protection
-refuses a push that brings one. In a public repository both also cover generic patterns: secrets
+refuses a push that brings one; anyone with write access can bypass it by giving a reason, and
+GitHub then opens an alert. In a public repository both also cover generic patterns: secrets
 that no service issues, such as private keys and connection strings with a password.
 
 | Repository          | Secret scanning and push protection                                                            |

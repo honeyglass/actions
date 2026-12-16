@@ -354,9 +354,10 @@ Steht in: `organization/ci/configuration.ts`; die Schritte in
 ## Secret Scanning
 
 Secret Scanning meldet einen Zugangsschlüssel, der irgendwo in der Historie eines Repositorys
-steht. Push-Schutz verweigert einen Push, der einen mitbringt. In einem öffentlichen Repository
+steht. Push-Schutz verweigert einen Push, der einen mitbringt; wer Schreibrecht hat, kann ihn mit
+einer Begründung umgehen, und GitHub legt dann einen Alert an. In einem öffentlichen Repository
 erfassen beide auch Generic Patterns: Secrets, die kein Dienst ausstellt, etwa private Schlüssel und
-Verbindungs-URLs mit Passwort.
+Verbindungs-Strings mit Passwort.
 
 | Repository         | Secret Scanning und Push-Schutz                                                                                  |
 | :----------------- | :--------------------------------------------------------------------------------------------------------------- |
