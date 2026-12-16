@@ -6,6 +6,32 @@ eines Angreifers ersetzt wird. Das vierte prüft ein Claude-Code-Plugin auf Fehl
 
 Diese Seite sagt, wofür jedes da ist; die Details stehen im eigenen README jedes Werkzeugs.
 
+## Warum actions?
+
+- 🛡️ **Stoppt ein gekapertes Paket, bevor es installiert wird**: supply-check läuft in CI vor
+  `pnpm install`.
+  - verweigert einen lokalen Link, eine URL oder einen Git-Branch, den jemand verschieben kann
+  - verweigert eine Lockfile, die von woanders lädt oder einen Hash weglässt
+  - verweigert pnpm-Einstellungen, die brandneue Versionen oder Build-Skripte hereinlassen
+- 🤖 **Updates, die automatisch mergen, mit Bedacht**: dependabot-auto-merge mergt die Pull
+  Requests von Dependabot.
+  - nur wenn CI grün ist und es eine Patch- oder Minor-Version ist
+  - keine Version, die jünger als 3 Tage ist, wird installiert
+  - ein neuer Herausgeber, ein neuer Maintainer oder ein neues Release einer Action wartet 14 Tage
+- 🏛️ **Ein Befehl für die ganze Organisation**: `setup` schreibt die Einstellungen, und jeder Lauf
+  stellt wieder her, was jemand von Hand geändert hat.
+  - nur ein Organisations-Admin ändert `main` oder einen Tag
+  - Workflow-Tokens dürfen lesen, nicht schreiben
+  - private Meldungen von Schwachstellen in jedem öffentlichen Repository
+- 🔑 **Secrets bleiben draußen**: öffentliche Repositories verweigern einen Push, der eines bringt.
+  - Tokens bekannter Dienste
+  - private Schlüssel und Verbindungs-URLs mit Passwort
+- 📌 **Nichts verschiebt sich unter dir**: jede Action ist auf eine volle Commit-ID festgelegt.
+  - GitHub verweigert eine Action, die per Tag oder Branch festgelegt ist
+  - Dependabot schlägt neue Pins vor, innerhalb derselben Major-Version
+- 🧩 **Prüft auch Claude-Code-Plugins**: plugin-validate lässt CI an den Fehlern eines Plugins
+  scheitern und an Warnungen, die es nicht als ignoriert listet.
+
 ## Sicherheit
 
 Die Regeln, denen jedes Repository von honeyglass gegen Supply-Chain-Angriffe folgt, und wie du

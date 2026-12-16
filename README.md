@@ -6,6 +6,31 @@ fourth checks a Claude Code plugin for errors.
 
 This page says what each one is for; the details stand in each tool's own README.
 
+## Why actions?
+
+- 🛡️ **Stops a hijacked package before it installs**: supply-check runs in CI before `pnpm install`.
+  - refuses a local link, a URL, or a git branch someone can move
+  - refuses a lockfile that downloads from elsewhere or drops a hash
+  - refuses pnpm settings that let brand-new versions or build scripts in
+- 🤖 **Updates that merge automatically, with care**: dependabot-auto-merge merges Dependabot's
+  pull requests.
+  - only when CI is green and the move is a patch or minor version
+  - no version younger than 3 days installs
+  - a new publisher, a new maintainer or a new action release waits 14 days
+- 🏛️ **One command for the whole organization**: `setup` writes the settings, and each run
+  restores what was changed by hand.
+  - only an organization admin changes `main` or a tag
+  - workflow tokens can read, not write
+  - private vulnerability reports in every public repository
+- 🔑 **Secrets stay out**: public repositories refuse a push that brings one.
+  - tokens of known services
+  - private keys and connection strings with a password
+- 📌 **Nothing moves under you**: every action is pinned to a full commit id.
+  - GitHub refuses to run an action pinned by tag or branch
+  - Dependabot proposes new pins, within the same major version
+- 🧩 **Checks Claude Code plugins too**: plugin-validate fails CI on a plugin's errors and on
+  warnings it does not list as ignored.
+
 ## Security
 
 The rules every repository of honeyglass follows against supply chain attacks, and how to report
