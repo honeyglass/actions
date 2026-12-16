@@ -131,9 +131,13 @@ Configurations.
 
 Secret scanning reports a key or a token it finds in a repository. Push protection refuses a push
 that holds one. The second configuration, `public: dependabot and secret scanning`, adds both to the
-Dependabot features of the first, for every public repository. Code scanning and the other paid features stay off,
+Dependabot features of the first, for every public repository. It also turns on generic patterns,
+so both cover secrets that no service issues, such as private keys and connection strings with a
+password. Code scanning and the other paid features stay off,
 as GitHub's [docs](https://docs.github.com/en/billing/concepts/product-billing/github-advanced-security)
-do not name them free for public repositories.
+do not name them free for public repositories. The docs name no price for generic patterns either,
+but GitHub bills Secret Protection only for the active committers of private and internal
+repositories.
 
 It also turns on private vulnerability reporting, so anyone can report a vulnerability to you in
 private, as a draft security advisory.
@@ -208,7 +212,7 @@ honeyglass: code security configuration "public: dependabot and secret scanning"
 honeyglass: code security configuration "dependabot: alerts and security updates" default for new private and internal repositories
 honeyglass: code security configuration "public: dependabot and secret scanning" default for new public repositories
 honeyglass: code security configuration "public: dependabot and secret scanning" attached to every public repository
-honeyglass: secret scanning and push protection enabled in blog, utils, actions, oriko, skills, adx
+honeyglass: secret scanning, its generic patterns and push protection enabled in blog, utils, actions, oriko, skills, adx
 honeyglass: ruleset "dependabot: only Dependabot" replaced
 ```
 

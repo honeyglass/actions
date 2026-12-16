@@ -1,7 +1,7 @@
 /**
  * The organization's two code security configurations: Dependabot alerts and security updates for
- * every new private and internal repository, and with secret scanning, push protection and private
- * vulnerability reporting for every public repository, new or existing.
+ * every new private and internal repository, and with secret scanning and its generic patterns, push
+ * protection and private vulnerability reporting for every public repository, new or existing.
  *
  * setUpConfiguration: the configurations, their defaults and the public one's attachment written,
  * one line each, or a refusal.
@@ -54,14 +54,13 @@ const CODE_SECURITY_FEATURES = {
   code_scanning_delegated_alert_dismissal: 'disabled',
 };
 
-// The features of Secret Protection beside secret scanning and its push protection, disabled in
-// both: in the first as Secret Protection is disabled there ("Secret scanning, … must be disabled
-// when Secret Protection is disabled", the same 422), in the second as GitHub's docs name them paid
-// or do not state them free in a public repository.
+// The features of Secret Protection beside secret scanning, its generic patterns and its push
+// protection, disabled in both: in the first as Secret Protection is disabled there ("Secret
+// scanning, … must be disabled when Secret Protection is disabled", the same 422), in the second as
+// GitHub's docs name them paid or do not state them free in a public repository.
 const OTHER_SECRET_PROTECTION_FEATURES = {
   secret_scanning_delegated_bypass: 'disabled',
   secret_scanning_validity_checks: 'disabled',
-  secret_scanning_non_provider_patterns: 'disabled',
   secret_scanning_generic_secrets: 'disabled',
   secret_scanning_generic_secrets_push_protection: 'disabled',
   secret_scanning_delegated_alert_dismissal: 'disabled',
@@ -97,6 +96,7 @@ const CONFIGURATION = {
   // Enforced, a new repository's owner cannot switch them on, a public repository's free secret
   // scanning included; the public configuration below enables both in public repositories.
   secret_scanning: 'disabled',
+  secret_scanning_non_provider_patterns: 'disabled',
   secret_scanning_push_protection: 'disabled',
   ...OTHER_SECRET_PROTECTION_FEATURES,
   // GitHub offers private vulnerability reporting in a public repository alone, so this
@@ -110,8 +110,8 @@ const CONFIGURATION = {
 };
 
 /**
- * The configuration for public repositories, with secret scanning, its push protection and private
- * vulnerability reporting enabled. Private vulnerability reporting lets anyone report a
+ * The configuration for public repositories, with secret scanning, its generic patterns, its push
+ * protection and private vulnerability reporting enabled. Private vulnerability reporting lets anyone report a
  * vulnerability to the repository's admins in private, as a draft security advisory, so it is not
  * public before its fix. Secret scanning and push protection are free in a public repository by
  * GitHub's docs ("Public repository without GitHub Secret Protection": secret scanning and push
@@ -123,12 +123,16 @@ const CONFIGURATION = {
 const PUBLIC_CONFIGURATION = {
   name: PUBLIC_NAME,
   description:
-    'Dependabot alerts and security updates, secret scanning, push protection and private vulnerability reporting for every public repository; Code Security and the other features of Secret Protection disabled; every other feature as GitHub sets it.',
+    'Dependabot alerts and security updates, secret scanning with generic patterns, push protection and private vulnerability reporting for public repositories; Code Security and other Secret Protection features disabled; every other feature as GitHub sets it.',
   ...DEPENDABOT,
   code_security: 'disabled',
   secret_protection: 'enabled',
   ...CODE_SECURITY_FEATURES,
   secret_scanning: 'enabled',
+  // Generic patterns, secrets of no provider such as private keys and connection strings, which push
+  // protection then refuses too. GitHub's docs state no price for them in a public repository; they
+  // bill Secret Protection by the active committers of private and internal repositories.
+  secret_scanning_non_provider_patterns: 'enabled',
   secret_scanning_push_protection: 'enabled',
   ...OTHER_SECRET_PROTECTION_FEATURES,
   private_vulnerability_reporting: 'enabled',
@@ -151,14 +155,15 @@ const REQUIRED: ReadonlySet<string> = new Set<keyof typeof CONFIGURATION>([
   'enforcement',
 ]);
 
-// The public configuration's measure: Dependabot's three, secret scanning with its push protection,
-// and private vulnerability reporting.
+// The public configuration's measure: Dependabot's three, secret scanning with its generic patterns
+// and its push protection, and private vulnerability reporting.
 const PUBLIC_REQUIRED: ReadonlySet<string> = new Set<keyof typeof PUBLIC_CONFIGURATION>([
   'name',
   'dependency_graph',
   'dependabot_alerts',
   'dependabot_security_updates',
   'secret_scanning',
+  'secret_scanning_non_provider_patterns',
   'secret_scanning_push_protection',
   'private_vulnerability_reporting',
   'enforcement',
@@ -279,6 +284,7 @@ const SecuritySchema = z.object({
   security_and_analysis: z
     .object({
       secret_scanning: z.object({ status: z.string() }).optional(),
+      secret_scanning_non_provider_patterns: z.object({ status: z.string() }).optional(),
       secret_scanning_push_protection: z.object({ status: z.string() }).optional(),
     })
     .optional(),
@@ -296,11 +302,11 @@ const SecuritySchema = z.object({
  * before any default. The defaults must read back as exactly the two set, and a refusal after the
  * first default sets back a default of the first that covered public repositories. The public
  * configuration must stand enforced in every public repository within the time limit, and each
- * public repository must show secret scanning and push protection enabled. Before its first write,
- * after an update that changed a configuration and after each attachment, setup waits until GitHub
- * applies neither configuration, for at most the time limit each. A refusal stops at the step that
- * failed and names, as its state, every setting written before, the ones of earlier steps
- * included.
+ * public repository must show secret scanning, its generic patterns and push protection enabled.
+ * Before its first write, after an update that changed a configuration and after each attachment,
+ * setup waits until GitHub applies neither configuration, for at most the time limit each. A
+ * refusal stops at the step that failed and names, as its state, every setting written before, the
+ * ones of earlier steps included.
  *
  * @param api - the base URL and a token of an admin of the organization
  * @param organization - the organization's login
@@ -584,7 +590,7 @@ const heldSentenceOf = (held: Defaults, found: Defaults) => {
 // The public configuration attached to every public repository and read back until each stands
 // enforced. Before, a repository no longer public that holds it gets the first configuration, and
 // each attachment waits until GitHub applies neither configuration. Then each public repository
-// must show secret scanning and push protection enabled.
+// must show secret scanning, its generic patterns and push protection enabled.
 const attachedOf = async (
   api: Api,
   path: string,
@@ -681,7 +687,8 @@ const attachedOf = async (
       return { ...lateRefusal(api.step, waiting, timing), state: left() };
     await sleep(timing.intervalMs);
   }
-  // Each public repository shows secret scanning and push protection enabled, as GitHub holds them.
+  // Each public repository shows secret scanning, its generic patterns and push protection enabled,
+  // as GitHub holds them.
   for (const { name } of publics) {
     const repository = await requested(
       api,
@@ -694,13 +701,17 @@ const attachedOf = async (
     const off = (
       [
         ['secret_scanning', settings?.secret_scanning?.status],
+        [
+          'secret_scanning_non_provider_patterns',
+          settings?.secret_scanning_non_provider_patterns?.status,
+        ],
         ['secret_scanning_push_protection', settings?.secret_scanning_push_protection?.status],
       ] as const
     ).filter(([, status]) => status !== 'enabled');
     if (off.length > 0) return { ...offRefusal(api.step, name, off), state: left() };
   }
   lines.push(
-    `${organization}: secret scanning and push protection enabled in ${publics.map(({ name }) => shown(name)).join(', ')}`,
+    `${organization}: secret scanning, its generic patterns and push protection enabled in ${publics.map(({ name }) => shown(name)).join(', ')}`,
   );
   return lines;
 };
@@ -858,8 +869,8 @@ const holderRefusal = (step: string, unknown: readonly Attached[]): Refusal => (
   next: "ask the person to look at each repository's configuration status under Settings → Advanced Security → Configurations → Repositories; setup attached nothing",
 });
 
-// The person's to look at: a public repository does not show secret scanning or its push
-// protection enabled, though the public configuration stands enforced there.
+// The person's to look at: a public repository does not show secret scanning, its generic patterns
+// or its push protection enabled, though the public configuration stands enforced there.
 const offRefusal = (
   step: string,
   name: string,

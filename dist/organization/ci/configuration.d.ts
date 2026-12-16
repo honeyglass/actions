@@ -13,11 +13,11 @@ import type { Timing } from '../../dependabot-auto-merge/ci/wait.ts';
  * before any default. The defaults must read back as exactly the two set, and a refusal after the
  * first default sets back a default of the first that covered public repositories. The public
  * configuration must stand enforced in every public repository within the time limit, and each
- * public repository must show secret scanning and push protection enabled. Before its first write,
- * after an update that changed a configuration and after each attachment, setup waits until GitHub
- * applies neither configuration, for at most the time limit each. A refusal stops at the step that
- * failed and names, as its state, every setting written before, the ones of earlier steps
- * included.
+ * public repository must show secret scanning, its generic patterns and push protection enabled.
+ * Before its first write, after an update that changed a configuration and after each attachment,
+ * setup waits until GitHub applies neither configuration, for at most the time limit each. A
+ * refusal stops at the step that failed and names, as its state, every setting written before, the
+ * ones of earlier steps included.
  *
  * @param api - the base URL and a token of an admin of the organization
  * @param organization - the organization's login

@@ -220,12 +220,12 @@ const CONFIGURATION = {
 const { dependabot_reachability: _reachability, ...SENT } = CONFIGURATION;
 
 // The public configuration's body: the product fields instead of advanced_security, Code Security
-// and its features disabled, Secret Protection enabled with secret scanning and push protection
-// alone.
+// and its features disabled, Secret Protection enabled with secret scanning, its generic patterns
+// and push protection alone.
 const PUBLIC_CONFIGURATION = {
   name: PUBLIC_NAME,
   description:
-    'Dependabot alerts and security updates, secret scanning, push protection and private vulnerability reporting for every public repository; Code Security and the other features of Secret Protection disabled; every other feature as GitHub sets it.',
+    'Dependabot alerts and security updates, secret scanning with generic patterns, push protection and private vulnerability reporting for public repositories; Code Security and other Secret Protection features disabled; every other feature as GitHub sets it.',
   dependency_graph: 'enabled',
   dependabot_alerts: 'enabled',
   dependabot_security_updates: 'enabled',
@@ -238,7 +238,7 @@ const PUBLIC_CONFIGURATION = {
   secret_scanning_push_protection: 'enabled',
   secret_scanning_delegated_bypass: 'disabled',
   secret_scanning_validity_checks: 'disabled',
-  secret_scanning_non_provider_patterns: 'disabled',
+  secret_scanning_non_provider_patterns: 'enabled',
   secret_scanning_generic_secrets: 'disabled',
   secret_scanning_generic_secrets_push_protection: 'disabled',
   secret_scanning_delegated_alert_dismissal: 'disabled',
@@ -271,10 +271,11 @@ const PUBLICS = PUBLIC_NAMES.map(publicRepository);
 const attachment = (repository: unknown, status: string) => ({ status, repository });
 
 // A repository's secret scanning settings as GitHub shows them to an admin.
-const security = (scanning = 'enabled', pushProtection = 'enabled') => ({
+const security = (scanning = 'enabled', pushProtection = 'enabled', patterns = 'enabled') => ({
   security_and_analysis: {
     dependabot_security_updates: { status: 'enabled' },
     secret_scanning: { status: scanning },
+    secret_scanning_non_provider_patterns: { status: patterns },
     secret_scanning_push_protection: { status: pushProtection },
   },
 });
@@ -333,7 +334,7 @@ const listedPublic = (id: number, fields: Record<string, unknown> = {}) => ({
 
 // GitHub's answers to the configurations, their defaults and the attachments, with the
 // configurations the organization lists: each creation gets the id of its name, and every public
-// repository stands enforced with secret scanning and push protection enabled.
+// repository stands enforced with secret scanning, its generic patterns and push protection enabled.
 const answerConfiguration = (configurations: unknown[] = [RECOMMENDED]) => {
   answers.set(CONFIGURATION_LIST, { status: 200, body: configurations });
   answers.set(`POST ${CONFIGURATIONS}`, (body: unknown) =>
@@ -390,7 +391,7 @@ const CONFIGURATION_LINES = [
   `honeyglass: code security configuration "${NAME}" default for new private and internal repositories`,
   `honeyglass: code security configuration "${PUBLIC_NAME}" default for new public repositories`,
   `honeyglass: code security configuration "${PUBLIC_NAME}" attached to every public repository`,
-  'honeyglass: secret scanning and push protection enabled in blog, utils, actions, oriko, skills, adx',
+  'honeyglass: secret scanning, its generic patterns and push protection enabled in blog, utils, actions, oriko, skills, adx',
 ];
 
 // The lines of the two rulesets setup writes first, as the state of a later refusal names them.
@@ -2460,13 +2461,18 @@ describe('setup', () => {
     });
   }
 
-  // A public repository whose own settings do not show both features enabled.
+  // A public repository whose own settings do not show all three features enabled.
   const off: [string, unknown, string][] = [
     ['secret scanning disabled', security('disabled'), 'secret_scanning disabled'],
     [
       'push protection disabled',
       security('enabled', 'disabled'),
       'secret_scanning_push_protection disabled',
+    ],
+    [
+      'generic patterns disabled',
+      security('enabled', 'enabled', 'disabled'),
+      'secret_scanning_non_provider_patterns disabled',
     ],
     ['no settings shown', {}, 'secret_scanning left out'],
   ];
