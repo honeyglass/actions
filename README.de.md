@@ -6,7 +6,7 @@ eines Angreifers ersetzt wird. Das vierte prüft ein Claude-Code-Plugin auf Fehl
 
 Diese Seite sagt, wofür jedes da ist; die Details stehen im eigenen README jedes Werkzeugs.
 
-## Warum actions?
+## Warum @honeyglass/actions?
 
 - 🛡️ **Stoppt ein gekapertes Paket, bevor es installiert wird**: supply-check läuft in CI vor
   `pnpm install`.

@@ -6,7 +6,7 @@ fourth checks a Claude Code plugin for errors.
 
 This page says what each one is for; the details stand in each tool's own README.
 
-## Why actions?
+## Why @honeyglass/actions?
 
 - 🛡️ **Stops a hijacked package before it installs**: supply-check runs in CI before `pnpm install`.
   - refuses a local link, a URL, or a git branch someone can move
