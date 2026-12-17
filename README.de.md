@@ -1,10 +1,20 @@
 # @honeyglass/actions
 
-Vier Werkzeuge, die ein Repository auf GitHub schützen und die jeder nutzen kann. Drei davon
-schützen vor Supply-Chain-Angriffen, bei denen Code, von dem ein Repository abhängt, durch den
-eines Angreifers ersetzt wird. Das vierte prüft ein Claude-Code-Plugin auf Fehler.
+Sicherheit habe ich immer ernst genommen, aber die
+[Shai-Hulud-Angriffe](https://blog.github.com/security/supply-chain-security/our-plan-for-a-more-secure-npm-supply-chain/)
+vom September 2025 haben mich sie noch ernster nehmen lassen: Ein Wurm verbreitete sich über
+gekaperte npm-Pakete, stahl die Tokens und Schlüssel der Entwickler, die sie installierten, und
+veröffentlichte sich in deren weitere Pakete. Seitdem habe ich nach und nach die
+Schutzmaßnahmen eingeführt, die dieses Repository enthält. Das Ziel ist, meine Organisation
+honeyglass sicherer zu machen und anderen zu zeigen, wie sie ihre schützen.
 
-Diese Seite sagt, wofür jedes da ist; die Details stehen im eigenen README jedes Werkzeugs.
+Solche Angriffe treffen nicht nur npm, sondern jedes Paket-Ökosystem. Die Werkzeuge decken heute
+npm und GitHub Actions ab; weitere ergänze ich nach und nach, und ein Issue oder ein Pull
+Request, der dabei hilft, ist willkommen.
+
+Vier Werkzeuge, die jeder nutzen kann: Drei schützen vor Supply-Chain-Angriffen, bei denen Code,
+von dem ein Repository abhängt, durch den eines Angreifers ersetzt wird; das vierte prüft ein
+Claude-Code-Plugin auf Fehler. Die Details stehen im eigenen README jedes Werkzeugs.
 
 ## Warum @honeyglass/actions?
 
