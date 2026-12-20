@@ -45,8 +45,8 @@
     "@honeyglass/utils": "github:honeyglass/utils#a6c8b941393ba0831b2909a54dae0a59d40f50bf"
   },
   "devDependencies": {
-    "@types/node": "24.19.4",
-    "prettier": "3.10.2",
+    "@types/node": "24.19.5",
+    "prettier": "3.10.3",
     "typescript": "npm:@typescript/typescript6@6.0.2"
   }
 }
