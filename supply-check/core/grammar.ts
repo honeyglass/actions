@@ -81,6 +81,7 @@ export const GIT_SOURCES: ReadonlyMap<string, ReadonlyMap<string, string>> = new
   ],
   ['honeyglass/adx', new Map([['@honeyglass/utils', 'honeyglass/utils']])],
   ['honeyglass/actions', new Map([['@honeyglass/utils', 'honeyglass/utils']])],
+  ['honeyglass/speclint', new Map([['@honeyglass/utils', 'honeyglass/utils']])],
 ]);
 // A GitHub repository as owner/name before it goes into a URL, as GitHub's runner names it in
 // GITHUB_REPOSITORY; a name of dots alone is a path step there, which climbs. The program

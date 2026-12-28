@@ -37,11 +37,12 @@ Tarball-URL, `jsr:`, ein absolutes `link:` oder ein `link:` auf eine Datei.
 Paketnamen und das eine Repository, das es unter diesem Namen pinnen darf. In honeyglass, als
 Beispiel:
 
-| Repository         | Paketname                              | Darf pinnen                      |
-| :----------------- | :------------------------------------- | :------------------------------- |
-| honeyglass/oriko   | `@honeyglass/utils`, `@honeyglass/adx` | honeyglass/utils, honeyglass/adx |
-| honeyglass/adx     | `@honeyglass/utils`                    | honeyglass/utils                 |
-| honeyglass/actions | `@honeyglass/utils`                    | honeyglass/utils                 |
+| Repository          | Paketname                              | Darf pinnen                      |
+| :------------------ | :------------------------------------- | :------------------------------- |
+| honeyglass/oriko    | `@honeyglass/utils`, `@honeyglass/adx` | honeyglass/utils, honeyglass/adx |
+| honeyglass/adx      | `@honeyglass/utils`                    | honeyglass/utils                 |
+| honeyglass/actions  | `@honeyglass/utils`                    | honeyglass/utils                 |
+| honeyglass/speclint | `@honeyglass/utils`                    | honeyglass/utils                 |
 
 Ein Repository, das die Liste nicht nennt, darf keine Git-Quelle nutzen. Ein gepinnter Commit geht
 nur durch, wenn GitHubs API ihn auf den main-Branch des Repositorys legt, das er pinnt; der Commit

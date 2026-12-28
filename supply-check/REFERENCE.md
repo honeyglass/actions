@@ -36,11 +36,12 @@ URL, `jsr:`, an absolute `link:` or a `link:` to a file.
 **Git sources**: `GIT_SOURCES` in [`core/grammar.ts`](core/grammar.ts) names, per repository,
 each package name and the one repository it may pin under that name. In honeyglass, as an example:
 
-| Repository         | Package name                           | May pin                          |
-| :----------------- | :------------------------------------- | :------------------------------- |
-| honeyglass/oriko   | `@honeyglass/utils`, `@honeyglass/adx` | honeyglass/utils, honeyglass/adx |
-| honeyglass/adx     | `@honeyglass/utils`                    | honeyglass/utils                 |
-| honeyglass/actions | `@honeyglass/utils`                    | honeyglass/utils                 |
+| Repository          | Package name                           | May pin                          |
+| :------------------ | :------------------------------------- | :------------------------------- |
+| honeyglass/oriko    | `@honeyglass/utils`, `@honeyglass/adx` | honeyglass/utils, honeyglass/adx |
+| honeyglass/adx      | `@honeyglass/utils`                    | honeyglass/utils                 |
+| honeyglass/actions  | `@honeyglass/utils`                    | honeyglass/utils                 |
+| honeyglass/speclint | `@honeyglass/utils`                    | honeyglass/utils                 |
 
 A repository the list does not name may use no git source. A pinned commit passes only when
 GitHub's API places it on the main branch of the repository it pins, so a fork's commit fails.
