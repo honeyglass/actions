@@ -2562,6 +2562,7 @@ const GIT_REPOSITORIES: Record<string, string[]> = {
   'honeyglass/oriko': ['honeyglass/utils', 'honeyglass/adx'],
   'honeyglass/adx': ['honeyglass/utils'],
   'honeyglass/actions': ['honeyglass/utils'],
+  'honeyglass/speclint': ['honeyglass/utils'],
 };
 
 // The Dependabot workflows: a repository's workflow files against honeyglass/actions' workflow
