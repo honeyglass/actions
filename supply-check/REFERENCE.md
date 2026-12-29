@@ -14,7 +14,7 @@ question and can be read alone.
 - [As a package](#as-a-package)
 
 "The person" stands for whoever keeps the lists in honeyglass/actions. Only the person adds to a
-list: a git source, an exception or a runner.
+list: a git source, an exception, a runner or a Node version.
 
 ## The dependency values
 
@@ -161,8 +161,12 @@ included. A symlink fails when it points to nothing, or to a path outside the ch
 
 - **`mode`**: `check` or `links`; any other value fails the step before the check runs.
 - **`repository`**: selects the exceptions and git sources; `check` refuses to run without it.
-- **Node and pnpm**: the action sets up Node 24 and turns on Corepack. Both stay on for the steps
-  after it, so your `pnpm install` runs the pnpm that `package.json` names.
+- **Node and pnpm**: the action sets up Node 24 and turns on Corepack, and the check itself always
+  runs on Node 24. Then the action sets up the version of the input `node-version`, 24 by default.
+  That version and pnpm stay on for the steps after it, so your `pnpm install` runs the pnpm that
+  `package.json` names. Give both calls of the action the same `node-version`, as each call sets up
+  Node anew. The input takes `24` or `26`. Any other value fails the step before the check runs, an
+  empty one from a matrix key that does not exist included. Only the person adds a version.
 - **The token**: `check` gets the job's token. Give the job `contents: read`. Without a token,
   GitHub allows 60 requests an hour.
 

@@ -42,7 +42,7 @@ nennt.
 > noch über einen Tag genannt werden. Der Supply-Check lässt jeden Job scheitern, der einen
 > aufruft, also schreibe die Schritte des Jobs in die Datei; siehe [Runner](#runner).
 
-pnpm kommt über Corepack, das mit Node ausgeliefert wird und einen Download mit anderem Hash
+pnpm kommt über Corepack, das mit Node 24 ausgeliefert wird und einen Download mit anderem Hash
 verweigert. Keine Action installiert pnpm, denn die dafür vorgesehene liest die Version und
 verwirft den Hash.
 
@@ -97,7 +97,12 @@ Beide Actions laufen im Job eines Aufrufers. Jede installiert ihre eigenen Abhä
 die Dev-Abhängigkeiten, aus der Lockfile dieses Repositorys, mit `--ignore-scripts` und
 `--ignore-pnpmfile`, bevor sie eine Datei des Aufrufers liest. So entscheidet keine Datei des
 Aufrufers, was die Action installiert oder ausführt. Node kommt ohne Cache, damit kein Speicher,
-den ein anderer Lauf abgelegt hat, in diese Installation gelangt.
+den ein anderer Lauf abgelegt hat, in diese Installation gelangt. Beide Checks laufen auf Node 24:
+Die Eingabe `node-version` von supply-check nennt die Version für die Schritte nach der Action, und
+die Action richtet sie erst nach ihrem Check ein. So entscheidet kein Aufrufer, auf welchem Node der
+Check läuft. Die Eingabe nimmt die Versionen, die der erste Schritt von `supply-check/action.yml`
+auflistet, 24 und 26, und jeder andere Wert lässt diesen Schritt fehlschlagen. Nur ein
+Organisations-Admin fügt eine Version hinzu.
 
 Steht in: `supply-check/action.yml`, `claude/plugin-validate/action.yml`.
 
