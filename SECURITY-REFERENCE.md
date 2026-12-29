@@ -41,8 +41,8 @@ repository runs only when the workflow names it by a full commit id.
 > tag. The supply check fails every job that calls one, so write the job's steps into the file;
 > see [Runners](#runners).
 
-pnpm comes through Corepack, which ships with Node and refuses a download whose hash differs. No
-action installs pnpm, as the one that would reads the version and drops the hash.
+pnpm comes through Corepack, which ships with Node 24 and refuses a download whose hash differs.
+No action installs pnpm, as the one that would reads the version and drops the hash.
 
 A pin nobody moves stops getting fixes. Dependabot proposes new pins:
 
@@ -91,7 +91,11 @@ Stands in: `pnpm-workspace.yaml`, `.github/workflows/ci.yml`, `package.json`.
 Both actions run in a caller's job. Each installs its own dependencies, without the dev ones, from
 this repository's lockfile, with `--ignore-scripts` and `--ignore-pnpmfile`, before it reads any
 file of the caller. So no file of the caller decides what the action installs or runs. Node comes
-without a cache, so no store another run saved reaches that install.
+without a cache, so no store another run saved reaches that install. Both checks run on Node 24: the
+input `node-version` of supply-check names the version for the steps after the action, which the
+action sets up only after its check, so no caller decides on which Node the check runs. The input
+takes the versions listed in the first step of `supply-check/action.yml`, 24 and 26, and any other
+value fails that step. Only an organization admin adds a version to it.
 
 Stands in: `supply-check/action.yml`, `claude/plugin-validate/action.yml`.
 

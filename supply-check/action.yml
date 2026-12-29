@@ -8,6 +8,9 @@
 # repository's pnpm-lock.yaml, frozen, with every integrity hash, without install scripts or a
 # pnpmfile, in the action's own folder, never in the caller's checkout. Then Node runs the check's
 # committed build, dist/supply-check/ci/index.js, in the caller's checkout. No bundle stands in for it.
+#
+# All of this runs on Node 24. Last, the action sets up the Node version of the input node-version
+# for the steps after it, so no caller decides on which Node the check runs.
 name: supply-check
 description: Refuses dependency forms outside the template before the install, and symlinks that leave the checkout after it.
 
@@ -18,10 +21,24 @@ inputs:
   repository:
     description: The owner/name whose approved exceptions and git sources apply; check refuses to run without one.
     default: ${{ github.repository }}
+  node-version:
+    description: The Node version for the steps after the action, 24 or 26; any other value fails the step. The check itself runs on Node 24.
+    default: 24
 
 runs:
   using: composite
   steps:
+    # The versions node-version takes, an allow-list: only the person adds one. setup-node sets up
+    # nothing for an empty or a blank value, so without the list a caller's misspelled matrix key
+    # would leave Node 24 on and the job green on a version nobody asked for. The list holds texts,
+    # as the runner hands on every input as a text and compares two texts whole; against a number it
+    # would read ' 26' as 26. In this step the if alone reads the input, and the script is fixed text,
+    # so no value runs as code.
+    - if: contains(fromJSON('["24", "26"]'), inputs.node-version) == false
+      shell: bash
+      run: |
+        echo 'the input node-version is 24 or 26; any other value fails the step' >&2
+        exit 1
     # Pinned to a commit, not to a tag. A tag can be moved to another commit by anyone who gains
     # write access to the action's repository; a commit id addresses the content and cannot move.
     # No cache, so no store another run saved reaches the install, and the step saves none into
@@ -63,3 +80,11 @@ runs:
             exit 1
             ;;
         esac
+    # The caller's Node version, only once the check has passed, at the pin of the first
+    # setup-node and without a cache as there. Here the input reaches the with of setup-node, and the
+    # text of no run. Node 24's folder stays on PATH behind it, so the pnpm Corepack put there runs on
+    # this version, one without a Corepack of its own included.
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: ${{ inputs.node-version }}
+        package-manager-cache: false

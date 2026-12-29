@@ -32,10 +32,11 @@ Pinne die Action auf einen vollen Commit-SHA:
     mode: links
 ```
 
-| Eingabe      | Standard                   | Was sie ist                                                                                    |
-| :----------- | :------------------------- | :--------------------------------------------------------------------------------------------- |
-| `mode`       | `check`                    | `check` vor der Installation, `links` danach; jeder andere Wert lässt den Schritt fehlschlagen |
-| `repository` | `${{ github.repository }}` | das Repository, dessen freigegebene Ausnahmen und Git-Quellen gelten                           |
+| Eingabe        | Standard                   | Was sie ist                                                                                                                                                    |
+| :------------- | :------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mode`         | `check`                    | `check` vor der Installation, `links` danach; jeder andere Wert lässt den Schritt fehlschlagen                                                                 |
+| `repository`   | `${{ github.repository }}` | das Repository, dessen freigegebene Ausnahmen und Git-Quellen gelten                                                                                           |
+| `node-version` | `24`                       | die Node-Version für die Schritte nach der Action, `24` oder `26`; jeder andere Wert lässt den Schritt fehlschlagen ([Die Action](REFERENCE.de.md#die-action)) |
 
 Um den Check außerhalb eines Workflows auszuführen, etwa in einem Commit-Werkzeug, installiere ihn
 als Paket ([Als Paket](REFERENCE.de.md#als-paket)).
@@ -113,4 +114,4 @@ Ein Treffer ist eine Zeile: die Datei, das Feld, der Wert und in Klammern, warum
 | eine Zeile, die mit `Refused` beginnt                                                      | Tu, was ihre Zeile `Next:` sagt.                                                                                                 |
 
 „The person“ in den Listen ist, wer sie in honeyglass/actions ändern darf: Nur diese Person nimmt
-eine Git-Quelle, eine Ausnahme oder einen Runner auf.
+eine Git-Quelle, eine Ausnahme, einen Runner oder eine Node-Version auf.

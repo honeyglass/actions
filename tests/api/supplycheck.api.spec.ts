@@ -6,7 +6,8 @@
  * field, value and reason stays as asserted there.
  * The check of the Dependabot workflows runs against a fake GitHub as the compare's rows do, its
  * program's check command in temp git repositories with every request sent to a closed port, and
- * the fetch port of CI against a server on this machine.
+ * the fetch port of CI against a server on this machine. The Node versions the action sets up are
+ * read from the text of its action.yml, as no test here runs an action.
  * Run with `pnpm test`, which runs the committed build in 'dist/' through the package's own name.
  */
 import assert from 'node:assert/strict';
@@ -20,6 +21,7 @@ import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { isRefusal, readRefusal } from '@honeyglass/utils/ts';
 import type { Refusal } from '@honeyglass/utils/ts';
+import { parse } from 'yaml';
 import { z } from 'zod';
 import type { Fetch, PathKind, SupplyHit } from '@honeyglass/actions/supply-check';
 import {
@@ -3267,6 +3269,24 @@ describe('the supply check of the runners', () => {
       assert.deepEqual(asked, []);
     });
 
+  test('passes a job with node beside os in its matrix, handed to the supply check as node-version', async () => {
+    const steps = `    steps:
+      - uses: honeyglass/actions/supply-check@${'c'.repeat(40)}
+        with:
+          node-version: \${{ matrix.node }}
+      - run: pnpm install --frozen-lockfile
+      - uses: honeyglass/actions/supply-check@${'c'.repeat(40)}
+        with:
+          mode: links
+          node-version: \${{ matrix.node }}
+`;
+    const job = matrixJob('        os: [ubuntu-latest]\n        node: [24, 26]\n');
+    const files = { [CI]: jobWorkflow(job).replace('    steps:\n', steps) };
+    const { asked, fetch } = recorded(workflowGitHub());
+    assert.deepEqual(await workflowHitsOf({ files, fetch }), []);
+    assert.deepEqual(asked, []);
+  });
+
   const refusedJobs: { what: string; job: string; field: string; value: string }[] = [
     ...['macos-latest', 'windows-latest', 'ubuntu-24.04', 'Ubuntu-Latest', 'self-hosted'].map(
       runner => ({
@@ -3438,6 +3458,67 @@ describe('the supply check of the runners', () => {
     const without = await workflowHitsOf({ files: workflowsOf('public'), fetch: internal });
     assert.ok(isRefusal(answer), `hits in place of a refusal: ${JSON.stringify(answer)}`);
     assert.deepEqual(answer, without);
+  });
+});
+
+describe('the Node versions the action supply-check sets up', () => {
+  const { inputs, runs } = z
+    .object({
+      inputs: z.record(z.string(), z.object({ description: z.string(), default: z.unknown() })),
+      runs: z.object({
+        steps: z.array(
+          z.looseObject({
+            uses: z.string().optional(),
+            run: z.string().optional(),
+            with: z.record(z.string(), z.unknown()).optional(),
+          }),
+        ),
+      }),
+    })
+    .parse(parse(readFileSync(new URL('../../supply-check/action.yml', import.meta.url), 'utf8')));
+  const [refusal, first] = runs.steps;
+  const last = runs.steps.at(-1);
+
+  test('take the input node-version, with a description and the default 24', () => {
+    assert.equal(inputs['node-version']?.default, 24);
+    assert.match(inputs['node-version'].description, /\S/);
+  });
+
+  test('refuse in the first step every node-version but 24 and 26, by the list in its if and a script of fixed text', () => {
+    assert.deepEqual(refusal, {
+      if: `contains(fromJSON('["24", "26"]'), inputs.node-version) == false`,
+      shell: 'bash',
+      run: "echo 'the input node-version is 24 or 26; any other value fails the step' >&2\nexit 1\n",
+    });
+  });
+
+  test('set up Node 24 right after the refusal, at a pinned actions/setup-node, whatever the caller hands in', () => {
+    assert.match(first?.uses ?? '', /^actions\/setup-node@[0-9a-f]{40}$/);
+    assert.deepEqual(first, {
+      uses: first?.uses,
+      with: { 'node-version': 24, 'package-manager-cache': false },
+    });
+  });
+
+  test('end with the version of node-version, at the pin of the first actions/setup-node and without a cache', () => {
+    assert.deepEqual(last, {
+      uses: first?.uses,
+      with: { 'node-version': '${{ inputs.node-version }}', 'package-manager-cache': false },
+    });
+  });
+
+  test('name node-version beside the first actions/setup-node in the refusal and the last step alone', () => {
+    const others = runs.steps.filter(step => step !== first);
+    const named = others.filter(step => JSON.stringify(step).includes('node-version'));
+    assert.deepEqual(named, [refusal, last]);
+  });
+
+  test('put no input into the text of a script, as no script holds an expression', () => {
+    const scripts = runs.steps.flatMap(({ run }) => run ?? []);
+    assert.deepEqual(
+      scripts.filter(run => run.includes('${{')),
+      [],
+    );
   });
 });
 

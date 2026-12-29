@@ -39,11 +39,13 @@ trustPolicy: no-downgrade
 ignorePnpmfile: true'
 modules='a path in a node_modules folder, from which Node loads packages and which only the install may fill'
 bad_mode='the input mode is check or links; any other value fails the step'
-# the run script of action.yml's last step, which the runner hands to bash as it stands
+# the run script of the step of action.yml that runs the program, which the runner hands to bash as
+# it stands
 step=$(cd "$root" && node --input-type=module -e "
 import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
-process.stdout.write(parse(readFileSync('supply-check/action.yml', 'utf8')).runs.steps.at(-1).run);
+const { steps } = parse(readFileSync('supply-check/action.yml', 'utf8')).runs;
+process.stdout.write(steps.find(({ run }) => run?.includes('supply-check/ci/index.js')).run);
 ")
 
 # @description a git repository whose package.json and pnpm-workspace.yaml pass the check as they are.
@@ -78,8 +80,8 @@ expect() {
   fails=$((fails + 1))
 }
 
-# @description runs action.yml's last step in a folder as the runner does, and compares its exit
-# code and whole output.
+# @description runs the step of action.yml that runs the program in a folder as the runner does, and
+# compares its exit code and whole output.
 # @arg $1 string what the case shows
 # @arg $2 string the folder
 # @arg $3 number the exit code the step must end with

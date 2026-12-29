@@ -14,7 +14,7 @@ beantwortet eine Frage und lässt sich allein lesen.
 - [Als Paket](#als-paket)
 
 „The person“ steht für die Person, die die Listen in honeyglass/actions pflegt. Nur diese Person
-nimmt etwas in eine Liste auf: eine Git-Quelle, eine Ausnahme oder einen Runner.
+nimmt etwas in eine Liste auf: eine Git-Quelle, eine Ausnahme, einen Runner oder eine Node-Version.
 
 ## Die Werte der Abhängigkeiten
 
@@ -169,8 +169,13 @@ Symlink schlägt fehl, wenn er ins Leere oder auf einen Pfad außerhalb des Chec
 - **`mode`**: `check` oder `links`; jeder andere Wert lässt den Schritt fehlschlagen, bevor der
   Check läuft.
 - **`repository`**: wählt die Ausnahmen und Git-Quellen; `check` läuft nicht ohne es.
-- **Node und pnpm**: Die Action richtet Node 24 ein und schaltet Corepack an. Beides bleibt für die
-  Schritte danach an, also führt dein `pnpm install` das pnpm aus, das `package.json` nennt.
+- **Node und pnpm**: Die Action richtet Node 24 ein und schaltet Corepack an, und der Check selbst
+  läuft immer auf Node 24. Danach richtet die Action die Version der Eingabe `node-version` ein,
+  standardmäßig 24. Diese Version und pnpm bleiben für die Schritte danach an, also führt dein
+  `pnpm install` das pnpm aus, das `package.json` nennt. Gib beiden Aufrufen der Action dieselbe
+  `node-version`, denn jeder Aufruf richtet Node neu ein. Die Eingabe nimmt `24` oder
+  `26`. Jeder andere Wert lässt den Schritt fehlschlagen, bevor der Check läuft, auch ein leerer aus
+  einem Matrix-Schlüssel, den es nicht gibt. Nur die Person nimmt eine Version auf.
 - **Das Token**: `check` bekommt das Token des Jobs. Gib dem Job `contents: read`. Ohne Token
   erlaubt GitHub 60 Anfragen pro Stunde.
 

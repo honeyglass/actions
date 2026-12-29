@@ -30,10 +30,11 @@ action to a full commit sha:
     mode: links
 ```
 
-| Input        | Default                    | What it is                                                                   |
-| :----------- | :------------------------- | :--------------------------------------------------------------------------- |
-| `mode`       | `check`                    | `check` before the install, `links` after it; any other value fails the step |
-| `repository` | `${{ github.repository }}` | the repository whose approved exceptions and git sources apply               |
+| Input          | Default                    | What it is                                                                                                                            |
+| :------------- | :------------------------- | :------------------------------------------------------------------------------------------------------------------------------------ |
+| `mode`         | `check`                    | `check` before the install, `links` after it; any other value fails the step                                                          |
+| `repository`   | `${{ github.repository }}` | the repository whose approved exceptions and git sources apply                                                                        |
+| `node-version` | `24`                       | the Node version for the steps after the action, `24` or `26`; any other value fails the step ([The action](REFERENCE.md#the-action)) |
 
 To run the check outside a workflow, such as in a commit tool, install it as a package
 ([As a package](REFERENCE.md#as-a-package)).
@@ -109,4 +110,4 @@ A hit is one line: the file, the field, the value, and in brackets why it fails.
 | a line that starts with `Refused`                                                        | Do what its `Next:` line says.                                                                                     |
 
 "The person" in the lists is whoever may change them in honeyglass/actions: only they add a git
-source, an exception or a runner.
+source, an exception, a runner or a Node version.
