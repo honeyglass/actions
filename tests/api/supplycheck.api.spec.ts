@@ -2109,22 +2109,14 @@ describe("the supply check without GitHub's API, as the commit tool and make-rep
     await assertSubquadratic(filesOf, 3, 24);
   });
 
-  test("refuses only the pnpm version of this repository's own manifest and lockfile on their form alone", async () => {
+  test("passes this repository's own manifest and lockfile on their form alone", async () => {
     const files = Object.fromEntries(
       ['package.json', 'pnpm-lock.yaml'].map(name => [
         name,
         readFileSync(new URL(`../../${name}`, import.meta.url), 'utf8'),
       ]),
     );
-    // CI's pinned older check still wants pnpm 12.9.0 here; the next change sets this back to no hit
-    assert.deepEqual(await localHitsOf(files), [
-      {
-        file: 'package.json',
-        field: 'packageManager',
-        value: '"pnpm@12.9.0+sha512.8f64efa0b792986ca98ae568791bcd7722807e274c4f0c1d9853c6211...',
-        reason: 'a value the template does not allow',
-      },
-    ]);
+    assert.deepEqual(await localHitsOf(files), []);
   });
 
   test("refuses utils' tarball that a snapshot dependency names under another name on its form alone", async () => {
