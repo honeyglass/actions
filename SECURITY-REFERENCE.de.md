@@ -27,7 +27,7 @@ eine Action, eine exakte Version für ein Paket.
 | Was                                           | Gepinnt über                                                   | Beispiel                                    |
 | :-------------------------------------------- | :------------------------------------------------------------- | :------------------------------------------ |
 | eine Action aus einem anderen Repository      | ihre volle Commit-ID mit 40 Zeichen, die Version als Kommentar | `actions/checkout@3d3c42e5…b1 # v7.0.1`     |
-| eine Action dieses Repositorys, beim Aufrufer | ihre volle Commit-ID                                           | `honeyglass/actions/supply-check@360a5d3…`  |
+| eine Action dieses Repositorys, beim Aufrufer | ihre volle Commit-ID                                           | `honeyglass/actions/supply-check@8887dcd…`  |
 | ein Paket aus der npm-Registry                | seine exakte Version                                           | `"zod": "4.6.7"`                            |
 | ein Paket von GitHub                          | seine volle Commit-ID                                          | `github:honeyglass/utils#a6c8b94…`          |
 | pnpm                                          | seine Version und den sha512 seines Downloads                  | `"packageManager": "pnpm@12.31.0+sha512.…"` |
