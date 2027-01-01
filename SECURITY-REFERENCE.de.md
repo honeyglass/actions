@@ -24,12 +24,12 @@ Datei enthält die Einzelheiten und die Grenzen jeder Regel.
 Ein Pin nennt eine Abhängigkeit über einen Wert, der sich nicht ändern kann: eine Commit-ID für
 eine Action, eine exakte Version für ein Paket.
 
-| Was                                           | Gepinnt über                                                   | Beispiel                                   |
-| :-------------------------------------------- | :------------------------------------------------------------- | :----------------------------------------- |
-| eine Action aus einem anderen Repository      | ihre volle Commit-ID mit 40 Zeichen, die Version als Kommentar | `actions/checkout@3d3c42e5…b1 # v7.0.1`    |
-| eine Action dieses Repositorys, beim Aufrufer | ihre volle Commit-ID                                           | `honeyglass/actions/supply-check@1a6544e…` |
-| ein Paket aus der npm-Registry                | seine exakte Version                                           | `"zod": "4.6.7"`                           |
-| ein Paket von GitHub                          | seine volle Commit-ID                                          | `github:honeyglass/utils#a6c8b94…`         |
+| Was                                           | Gepinnt über                                                   | Beispiel                                    |
+| :-------------------------------------------- | :------------------------------------------------------------- | :------------------------------------------ |
+| eine Action aus einem anderen Repository      | ihre volle Commit-ID mit 40 Zeichen, die Version als Kommentar | `actions/checkout@3d3c42e5…b1 # v7.0.1`     |
+| eine Action dieses Repositorys, beim Aufrufer | ihre volle Commit-ID                                           | `honeyglass/actions/supply-check@360a5d3…`  |
+| ein Paket aus der npm-Registry                | seine exakte Version                                           | `"zod": "4.6.7"`                            |
+| ein Paket von GitHub                          | seine volle Commit-ID                                          | `github:honeyglass/utils#a6c8b94…`          |
 | pnpm                                          | seine Version und den sha512 seines Downloads                  | `"packageManager": "pnpm@12.31.0+sha512.…"` |
 
 Einen Tag kann jeder auf einen anderen Commit verschieben, der Schreibzugriff auf das Repository der

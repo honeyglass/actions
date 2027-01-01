@@ -28,7 +28,7 @@ jobs:
     steps:
       # Pinned to the same commit of honeyglass/actions as the auto-merge workflow.
       - id: find
-        uses: honeyglass/actions/dependabot-auto-merge/find-reruns@1a6544ea9ca7702d68c0d3951665158b3a070d7a
+        uses: honeyglass/actions/dependabot-auto-merge/find-reruns@360a5d3009a087c44f7653c2337dfdc8be64d654
   # A machine of its own, where no npm code ran, holds the token that re-runs.
   rerun:
     needs: find
@@ -38,7 +38,7 @@ jobs:
       actions: write
       pull-requests: read
     steps:
-      - uses: honeyglass/actions/dependabot-auto-merge/rerun@1a6544ea9ca7702d68c0d3951665158b3a070d7a
+      - uses: honeyglass/actions/dependabot-auto-merge/rerun@360a5d3009a087c44f7653c2337dfdc8be64d654
         with:
           rerun: ${{ needs.find.outputs.rerun }}
           rerun-failed-jobs: ${{ needs.find.outputs['rerun-failed-jobs'] }}
