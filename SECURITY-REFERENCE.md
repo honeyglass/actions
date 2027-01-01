@@ -27,7 +27,7 @@ version for a package.
 | What                                      | Pinned by                                                      | Example                                     |
 | :---------------------------------------- | :------------------------------------------------------------- | :------------------------------------------ |
 | an action of another repository           | its full 40-character commit id, with the version as a comment | `actions/checkout@3d3c42e5…b1 # v7.0.1`     |
-| an action of this repository, in a caller | its full commit id                                             | `honeyglass/actions/supply-check@360a5d3…`  |
+| an action of this repository, in a caller | its full commit id                                             | `honeyglass/actions/supply-check@8887dcd…`  |
 | a package from the npm registry           | its exact version                                              | `"zod": "4.6.7"`                            |
 | a package from GitHub                     | its full commit id                                             | `github:honeyglass/utils#a6c8b94…`          |
 | pnpm                                      | its version and the sha512 of its download                     | `"packageManager": "pnpm@12.31.0+sha512.…"` |
