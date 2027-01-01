@@ -30,7 +30,7 @@ eine Action, eine exakte Version für ein Paket.
 | eine Action dieses Repositorys, beim Aufrufer | ihre volle Commit-ID                                           | `honeyglass/actions/supply-check@1a6544e…` |
 | ein Paket aus der npm-Registry                | seine exakte Version                                           | `"zod": "4.6.7"`                           |
 | ein Paket von GitHub                          | seine volle Commit-ID                                          | `github:honeyglass/utils#a6c8b94…`         |
-| pnpm                                          | seine Version und den sha512 seines Downloads                  | `"packageManager": "pnpm@12.9.0+sha512.…"` |
+| pnpm                                          | seine Version und den sha512 seines Downloads                  | `"packageManager": "pnpm@12.31.0+sha512.…"` |
 
 Einen Tag kann jeder auf einen anderen Commit verschieben, der Schreibzugriff auf das Repository der
 Action bekommt. Eine Commit-ID nicht. Die Organisation honeyglass lässt GitHub das erzwingen: Eine

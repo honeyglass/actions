@@ -30,7 +30,7 @@ export const TEMPLATE = {
         // pnpm loads no pnpmfile, whose code would run at every install, wherever one lies
         ignorePnpmfile: true,
     },
-    packageManager: 'pnpm@12.9.0+sha512.8f64efa0b792986ca98ae568791bcd7722807e274c4f0c1d9853c62116495c584119db98762a2a5343b1684d361b9ae26fdd16d551666d7635346d3fae830ddd',
+    packageManager: 'pnpm@12.31.0+sha512.90cdfee8c65ef9820815252693b0ca14d16bb15283fb5729d82b37dc33c46f69a0dc2539c0cca8a7f737a5a1e20a351d630611ce0809504f824daa7e36f4b9d0',
 };
 // The template's own files, which must hold the template exactly.
 const TEMPLATE_FOLDER = 'templates/repo';
@@ -52,8 +52,8 @@ export const HARMLESS_ENTRIES = {
     // pnpm never runs the build script of a package whose entry is false; the entry only keeps
     // strictDepBuilds from failing the install over it. The check passes what its yaml reads as a
     // boolean false: false, False and FALSE, and under a %YAML 1.1 directive off, no and n in any
-    // case too. pnpm 12.9.0 reads each of them as false, and a tagged false as an error, so no script
-    // runs. Without the directive the check's yaml reads off, no, n, yes, on and y as text, which no
+    // case too. pnpm 12.31.0 reads each of them as false, one tagged !!bool too, so no script runs.
+    // Without the directive the check's yaml reads off, no, n, yes, on and y as text, which no
     // setting allows, while pnpm reads them as booleans.
     allowBuilds: false,
 };

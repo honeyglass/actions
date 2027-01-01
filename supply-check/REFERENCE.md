@@ -74,7 +74,7 @@ holds every setting of the template, with the template's value:
 | `trustPolicy`        | `no-downgrade` | pnpm refuses a version with weaker publish checks than the one before |
 | `ignorePnpmfile`     | `true`         | pnpm loads no pnpmfile, whose code would run at every install         |
 
-`package.json` names the template's `packageManager`, `pnpm@12.9.0` with its sha512, or none; one in a `templates/repo` folder names it. Each
+`package.json` names the template's `packageManager`, `pnpm@12.31.0` with its sha512, or none; one in a `templates/repo` folder names it. Each
 key of a `pnpm` field in `package.json` fails: pnpm settings belong in `pnpm-workspace.yaml`.
 
 **Exceptions**: `EXCEPTIONS` in [`core/template.ts`](core/template.ts) widens a setting for one
