@@ -30,7 +30,7 @@ version for a package.
 | an action of this repository, in a caller | its full commit id                                             | `honeyglass/actions/supply-check@1a6544e…` |
 | a package from the npm registry           | its exact version                                              | `"zod": "4.6.7"`                           |
 | a package from GitHub                     | its full commit id                                             | `github:honeyglass/utils#a6c8b94…`         |
-| pnpm                                      | its version and the sha512 of its download                     | `"packageManager": "pnpm@12.9.0+sha512.…"` |
+| pnpm                                      | its version and the sha512 of its download                     | `"packageManager": "pnpm@12.31.0+sha512.…"` |
 
 A tag can be moved to another commit by anyone who gains write access to the action's repository.
 A commit id cannot. The organization honeyglass has GitHub enforce this: an action from another

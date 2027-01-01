@@ -38,7 +38,7 @@ import {
 import { nodeFetch } from '../../dist/supply-check/ci/tracked.js';
 
 const PNPM =
-  'pnpm@12.9.0+sha512.8f64efa0b792986ca98ae568791bcd7722807e274c4f0c1d9853c62116495c584119db98762a2a5343b1684d361b9ae26fdd16d551666d7635346d3fae830ddd';
+  'pnpm@12.31.0+sha512.90cdfee8c65ef9820815252693b0ca14d16bb15283fb5729d82b37dc33c46f69a0dc2539c0cca8a7f737a5a1e20a351d630611ce0809504f824daa7e36f4b9d0';
 // A package's sha512 stand-in of the length pnpm writes, as the check reads a hash by its form.
 const sri = (letter: string) => `sha512-${letter.repeat(86)}==`;
 // A templates/repo/pnpm-workspace.yaml as its repository holds it, with the
@@ -705,7 +705,7 @@ const passing: Omit<Row, 'hits'>[] = [
     },
     repository: 'honeyglass/blog',
   },
-  // pnpm 12.9.0 reads each of these as false, and runs no build script for it
+  // pnpm 12.31.0 reads each of these as false, and runs no build script for it
   ...[
     { builds: 'a build set to false', directive: '', entries: 'nx: false' },
     { builds: 'two builds set to false', directive: '', entries: 'nx: false\n  esbuild: false' },
@@ -2109,14 +2109,22 @@ describe("the supply check without GitHub's API, as the commit tool and make-rep
     await assertSubquadratic(filesOf, 3, 24);
   });
 
-  test("passes this repository's own manifest and lockfile on their form alone", async () => {
+  test("refuses only the pnpm version of this repository's own manifest and lockfile on their form alone", async () => {
     const files = Object.fromEntries(
       ['package.json', 'pnpm-lock.yaml'].map(name => [
         name,
         readFileSync(new URL(`../../${name}`, import.meta.url), 'utf8'),
       ]),
     );
-    assert.deepEqual(await localHitsOf(files), []);
+    // CI's pinned older check still wants pnpm 12.9.0 here; the next change sets this back to no hit
+    assert.deepEqual(await localHitsOf(files), [
+      {
+        file: 'package.json',
+        field: 'packageManager',
+        value: '"pnpm@12.9.0+sha512.8f64efa0b792986ca98ae568791bcd7722807e274c4f0c1d9853c6211...',
+        reason: 'a value the template does not allow',
+      },
+    ]);
   });
 
   test("refuses utils' tarball that a snapshot dependency names under another name on its form alone", async () => {

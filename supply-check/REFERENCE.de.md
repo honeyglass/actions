@@ -77,7 +77,7 @@ Das Template ist der Satz von pnpm-Einstellungen, den jedes Repository hält. Je
 | `trustPolicy`        | `no-downgrade` | pnpm lehnt eine Version mit schwächeren Prüfungen beim Veröffentlichen ab als die vorige  |
 | `ignorePnpmfile`     | `true`         | pnpm lädt keine pnpmfile, deren Code bei jeder Installation liefe                         |
 
-`package.json` nennt das `packageManager` des Templates, `pnpm@12.9.0` mit seinem sha512, oder
+`package.json` nennt das `packageManager` des Templates, `pnpm@12.31.0` mit seinem sha512, oder
 keines; eine in einem Ordner `templates/repo` nennt es. Jeder Schlüssel eines Felds `pnpm` in `package.json` schlägt fehl: pnpm-Einstellungen
 gehören in `pnpm-workspace.yaml`.
 
